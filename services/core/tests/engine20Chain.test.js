@@ -187,7 +187,7 @@ test("a trade records what the AI said at the code's GO", () => {
   assert.equal(t2.aiAtCodeGo, "NONE");
 });
 
-test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", async () => {
+test("FOMC / CPI (old whole-day list): the GO is refused (EVENT_WINDOW), nothing else changes", async () => {
   const { eventDayLookup } = await import("../logic/engine20/chain.js");
   const sc = scenario();
   const { b5, b10, b1 } = series(sc);
@@ -201,7 +201,7 @@ test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", asyn
   const goDay = day(run(sc).trades[0].entryTimeUtc ? Date.parse(run(sc).trades[0].entryTimeUtc) : 0);
   const out = runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: goDay, event: "CPI" }], day) });
   assert.equal(out.trades.length, 0);
-  assert.ok(out.visits.some((v) => v.saidNo?.engine === "EVENT_DAY" && v.saidNo.reasons[0] === "NO_TRADE_ON_CPI_DAY"));
+  assert.ok(out.visits.some((v) => v.saidNo?.engine === "EVENT_WINDOW" && v.saidNo.reasons[0] === "NO_NEW_TRADE_CPI_WINDOW"));
   assert.equal(runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: "2000-01-01", event: "FOMC" }], day) }).trades.length, 1);
 });
 
@@ -290,4 +290,28 @@ test("Gate 0: runs carry a validity status; the Dec 21 go-live-check run is INVA
     assert.equal((await (await fetch(base)).json()).runs[0].validity.status, "INVALID");
     assert.equal((await (await fetch(`${base}/E20R-20261221T153507-go-live-check`)).json()).validity.status, "INVALID");
   } finally { srv.close(); }
+});
+
+test("Gate 1: FOMC / CPI window (owner Dec 10 rule) — CPI 7:30-9:30 ET, FOMC 1:00 PM ET to next weekday 9:30 ET, DST right", async () => {
+  const { eventWindowLookup, nyTimeMs } = await import("../logic/engine20/chain.js");
+  assert.equal(new Date(nyTimeMs("2026-12-10", 8, 30)).toISOString(), "2026-12-10T13:30:00.000Z"); // EST
+  assert.equal(new Date(nyTimeMs("2026-10-28", 14, 0)).toISOString(), "2026-10-28T18:00:00.000Z"); // EDT
+  const at = eventWindowLookup([{ date: "2026-12-10", event: "CPI" }, { date: "2026-12-11", event: "FOMC" }]); // Fri FOMC -> Mon 9:30
+  const u = (s) => Date.parse(s);
+  assert.equal(at(u("2026-12-10T12:29:00Z")), null);
+  assert.equal(at(u("2026-12-10T12:30:00Z")).event, "CPI");   // 7:30 ET
+  assert.equal(at(u("2026-12-10T14:29:00Z")).event, "CPI");   // 9:29 ET
+  assert.equal(at(u("2026-12-10T14:30:00Z")), null);          // 9:30 ET
+  assert.equal(at(u("2026-12-11T17:59:00Z")), null);          // 12:59 PM ET Friday, before the window
+  assert.equal(at(u("2026-12-11T18:00:00Z")).event, "FOMC");
+  assert.equal(at(u("2026-12-13T23:00:00Z")).event, "FOMC");  // Sunday evening session: still blocked
+  assert.equal(at(u("2026-12-14T14:30:00Z")), null);          // Monday 9:30 ET
+});
+
+test("Gate 1: Engine 6 is re-checked between 10m closes while a GO is active (live checks every ~1 min)", () => {
+  const out = run(scenario());
+  const t = out.trades[0];
+  assert.ok(t.approximations.some((a) => a.startsWith("ENGINE6_CHECKED_EVERY_")));
+  assert.ok(Number.isFinite(t.minutesAfter10mClose) && t.minutesAfter10mClose >= 0 && t.minutesAfter10mClose < 10);
+  assert.ok(out.counters.engine6Checks >= 1);
 });

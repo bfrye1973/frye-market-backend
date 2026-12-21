@@ -36,9 +36,12 @@ const sgn = (side) => (side === "SHORT" ? -1 : 1);
 export const BACKTEST_SWITCHES = Object.freeze({
   STRATEGY1_RISK40_SIZING_ENABLED: "1",
   ENGINE6_V2_LIVE_ENABLED: "1",
-  ENGINE6_GO_LIMIT_BACKUP_ENABLED: "1", // engine6V2Permission approves nothing without it; limits are not modelled (market only)
+  // Gate 1 (Dec 21, Engine 6 manager answer 7): the same values as live. v2.4 is market only and never reads the
+  // GO-limit switch; live has it at 0 since Dec 18 13:50.
+  ENGINE6_GO_LIMIT_BACKUP_ENABLED: "0",
+  ENGINE6_ACTIVE_MOVE_VETO_ENABLED: "0", // live: unset (record shows activeMoveVeto: false); OFF = Engine 29 not read
+  ENGINE6_E4_MEMORY_ENABLED: "0",        // live: unset; the memory code (#1013) is a proposal, OFF
   ENGINE8_KILL_SWITCH: "0",
-  ACTIVE_MOVE: "OFF (owner Dec 20 15:15-15:17: removed from Engine 3 and Engine 6; no Engine 29 feed passed)",
 });
 
 /** Last bar (open time sec or startMs) that has closed by nowMs, from bars sorted by time. */
@@ -129,7 +132,10 @@ function excursions(side, entry, bars) {
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
 export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
-  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
+  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null, eventWindowAt = null } = {}) {
+  // Owner Dec 10 rule (Gate 1, Engine 6 manager answer 13): a time window around the release. The older whole-day
+  // eventDayAt is still accepted for old callers and acts as a window covering the whole session.
+  if (!eventWindowAt) eventWindowAt = (ms) => eventDayAt(ms);
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
   const built = { blockers: [], countGate: { status: "OK" }, strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } } };
@@ -192,8 +198,8 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
 
   for (const seg of segments) {
     const { contract, bars10m, bars5m } = seg;
-    let e3State = null, visit = null, e4Prior = null, e4LastMs = null, visitRow = null;
-    const endVisit = (endMs) => { if (visitRow) { visitRow.endUtc = new Date(endMs).toISOString(); visits.push(visitRow); } visit = null; visitRow = null; e4Prior = null; e4LastMs = null; };
+    let e3State = null, visit = null, e4Prior = null, e4LastMs = null, e4Last = null, visitRow = null;
+    const endVisit = (endMs) => { if (visitRow) { visitRow.endUtc = new Date(endMs).toISOString(); visits.push(visitRow); } visit = null; visitRow = null; e4Prior = null; e4LastMs = null; e4Last = null; };
 
     for (let i = 0; i < bars10m.length; i++) {
       const now = bars10m[i].closeTimeMs;
@@ -223,14 +229,17 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
 
       // ---- Engine 4: every 5m close since the last step ----
       let e4 = null;
-      for (let t = e4LastMs + FIVE; t <= now; t += FIVE) {
-        const j = lastClosedIndex(bars5m, t, FIVE, t10);
-        const step = engine4V8ReplayStep({ prior: e4Prior, visit: { active: true, visitId: ids.visitId, startedAtMs: visit.startedAtMs },
-          zone: { low: z.low, high: z.high, midline: z.midline }, bars5m: bars5m.slice(Math.max(0, j - 299), j + 1), todTable: todTableAt(t), nowMs: t });
-        e4Prior = step.nextState; e4 = step;
-      }
-      e4LastMs = now;
-      if (e4?.side && visitRow.engine4Sides.at(-1) !== e4.side) visitRow.engine4Sides.push(e4.side);
+      const advanceE4 = (toMs) => {
+        for (let t = e4LastMs + FIVE; t <= toMs; t += FIVE) {
+          const j = lastClosedIndex(bars5m, t, FIVE, t10);
+          const step = engine4V8ReplayStep({ prior: e4Prior, visit: { active: true, visitId: ids.visitId, startedAtMs: visit.startedAtMs },
+            zone: { low: z.low, high: z.high, midline: z.midline }, bars5m: bars5m.slice(Math.max(0, j - 299), j + 1), todTable: todTableAt(t), nowMs: t });
+          e4Prior = step.nextState; e4 = step; e4Last = step; e4LastMs = t;
+          if (step?.side && visitRow.engine4Sides.at(-1) !== step.side) visitRow.engine4Sides.push(step.side);
+        }
+        if (!e4) e4 = e4Last; // between 5m closes Engine 4's last read still stands (live publishes it every cycle)
+      };
+      advanceE4(now);
       const go = record.go?.active ? record.go : null;
       const ai = aiAt(now, z);
       if (go && !visitRow.engine3Gos.some((g) => g.key === go.key)) visitRow.engine3Gos.push({ key: go.key, side: go.side, atUtc: new Date(go.startMs).toISOString(), aiAtGo: ai?.aiSide ?? "NONE" });
@@ -245,60 +254,86 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         // AI run: the AI's side at this 10m moment acts as the GO for this cycle only (labelled AI_GO_THIS_CYCLE).
         callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}|AI`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE" };
       }
-      const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(now).toISOString() }; };
-      if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); continue; }
-      const eventDay = eventDayAt(now); // owner Dec 20: no new trades on FOMC / CPI days (backtest rule)
-      if (callGo && eventDay) { say("EVENT_DAY", [`NO_TRADE_ON_${eventDay.event}_DAY`, eventDay.sessionDate]); continue; }
-      if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); continue; }
-      if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); continue; }
 
-      // ---- Engine 6 (market only; the backtest never models a limit) ----
-      const e3For6 = tradeRule === "AI" ? { ...v8, go: callGo, entryOk: true, entryArea: entryArea(callGo.side, z) } : v8;
-      const mgmtIs1m = Number.isFinite(seg.oneMinuteFromMs) && now >= seg.oneMinuteFromMs;
-      const mgmt = mgmtIs1m ? seg.mgmtBars1m : seg.mgmtBars5m, barMs = mgmtIs1m ? MIN : FIVE;
-      const li = lastClosedIndex(mgmt, now, barMs, tSec);
-      const livePrice = li >= 0 && now - (tSec(mgmt[li]) + barMs) <= barMs ? mgmt[li].close : null;
-      const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: now });
-      const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: true };
-      // Gate 0 (Dec 21): give Engine 6 what live gives it. Live passes the Strategy 1 PAPER journal (every trade,
-      // any status) and the open trade's direction (buildStrategySnapshot.js, Engine 6 v2 block). The harness's
-      // journal is the trades it has opened so far: closed ones plus the open one.
-      const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
-        strategyTrades: harnessJournal(trades, open), openTradeDirection: open?.trade?.direction ?? null, killSwitch: false, nowMs: now });
-      if (d6.action === "LIMIT_ALLOW") { say("E6", ["LIMIT_NOT_MODELLED_MARKET_ONLY", `price ${livePrice} past entry area`]); continue; }
-      if (d6.action !== "MARKET_ALLOW") { say("E6", d6.reasons); continue; }
-      // Gate 0: live (engine3V7LiveGate.js) also passes this cycle's Engine 3 v8 record and the clock; v2.4's final checks need both.
-      const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate, engine3V8: e3For6, nowMs: now });
-      if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); continue; }
+      // ---- Engines 6 -> 26B/9 -> 7/8 at one check time t (live re-checks every ~1 min while a GO is active) ----
+      const tryEnter = (t) => {
+        const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(t).toISOString() }; };
+        if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); return false; }
+        const ev = eventWindowAt(t);
+        if (callGo && ev) { say("EVENT_WINDOW", [`NO_NEW_TRADE_${ev.event}_WINDOW`, ev.sessionDate]); return false; }
+        if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); return false; }
+        if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); return false; }
 
-      // ---- Engine 26B + Engine 9 plan ----
-      const target = nextZone(callGo.side, z, zones);
-      if (!target) { say("E26B", ["NO_NEXT_ZONE_IN_DIRECTION"]); continue; }
-      const stop = callGo.stopShown ?? strategy1Stop(callGo.side, z);
-      const { geometry, plan } = buildTradePlan({ side: callGo.side, zone: z, targetZone: target, stop, ids, nowMs: now });
-      if (!geometry?.geometryReady) { say("E26B", [geometry?.status ?? "NO_GEOMETRY"]); continue; }
-      if (!plan?.managementReady) { say("E9", [plan?.planStatus, ...(plan?.blockers ?? [])]); continue; }
+        // Engine 3's record as live publishes it at this cycle: rebuilt every cycle from the same completed 10m bars,
+        // so only its time stamp moves (Engine 6 manager, Gate 1 answer 12).
+        const v8t = { ...v8, asOfMs: t };
+        const e3For6 = tradeRule === "AI" ? { ...v8t, go: callGo, entryOk: true, entryArea: entryArea(callGo.side, z) } : v8t;
+        const mgmtIs1m = Number.isFinite(seg.oneMinuteFromMs) && t >= seg.oneMinuteFromMs;
+        const mgmt = mgmtIs1m ? seg.mgmtBars1m : seg.mgmtBars5m, barMs = mgmtIs1m ? MIN : FIVE;
+        const li = lastClosedIndex(mgmt, t, barMs, tSec);
+        const livePrice = li >= 0 && t - (tSec(mgmt[li]) + barMs) <= barMs ? mgmt[li].close : null;
+        const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: t });
+        const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: visit?.active === true };
+        // Gate 0 (Dec 21): the inputs live gives Engine 6 (buildStrategySnapshot.js, Engine 6 v2 block): the PAPER
+        // journal (here: every trade the harness opened), the open trade's direction, and the two live switches.
+        const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
+          strategyTrades: harnessJournal(trades, open), openTradeDirection: open?.trade?.direction ?? null, killSwitch: false, nowMs: t,
+          activeMoveVeto: switches.ENGINE6_ACTIVE_MOVE_VETO_ENABLED === "1", e4Memory: switches.ENGINE6_E4_MEMORY_ENABLED === "1" });
+        counters.engine6Checks = (counters.engine6Checks ?? 0) + 1;
+        if (d6.action === "LIMIT_ALLOW") { say("E6", ["LIMIT_NOT_MODELLED_MARKET_ONLY", `price ${livePrice} past entry area`]); return false; }
+        if (d6.action !== "MARKET_ALLOW") {
+          if ((d6.reasons ?? []).some((r) => String(r).startsWith("PRICE_PAST_ENTRY_AREA"))) counters.stoodDownPastEntryArea = (counters.stoodDownPastEntryArea ?? 0) + 1;
+          say("E6", d6.reasons); return false;
+        }
+        // Gate 0: live (engine3V7LiveGate.js) also passes this cycle's Engine 3 v8 record; the clock is the replay clock.
+        const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate, engine3V8: e3For6, nowMs: t });
+        if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); return false; }
 
-      // ---- Engine 8 fill (Engine 7 sizes inside it) ----
-      const fill = replayPaperFill({ ticket: ticketFor({ side: callGo.side, goKey: callGo.key, stop, plan, filledKeys }),
-        bars1m: mgmt.slice(Math.max(0, li - 30), li + 1), asOf: now, contract, barMinutes: barMs / MIN, switches: { STRATEGY1_RISK40_SIZING_ENABLED: switches.STRATEGY1_RISK40_SIZING_ENABLED } });
-      if (!fill.filled) { say("E8", fill.reasons); continue; }
-      filledKeys.add(callGo.key);
-      const openingPlan = { ...fill.ticket.engine9OfficialManagementPlan, threeBlockManagement: fill.ticket.threeBlockManagement };
-      const tradeId = `E20T-${trades.length + 1}-${now}`;
-      const trade = { tradeId, direction: callGo.side, status: "OPEN", entry: fill.entry, qty: { remainingQty: fill.contracts }, openingPlan, events: [] };
-      const row = {
-        tradeId, tradeRule, contract, side: callGo.side, goKey: callGo.key, goHow: callGo.how ?? null, visitId: ids.visitId,
-        zone: { low: z.low, high: z.high, midline: z.midline }, targetZone: { low: target.low, high: target.high },
-        entryTimeUtc: fill.time, entryPrice: fill.price, stop, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
-        p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
-        engine4Side: e4?.side ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
-        aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
-        mgmtBars: barMs === MIN ? "1m" : "5m", approximations: [...fill.approximations, "CHAIN_ON_10M_CLOSES", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
-        reasons: { engine6: d6.reasons, engine8: fill.reasons }, exits: [], flags: [],
+        // ---- Engine 26B + Engine 9 plan ----
+        const target = nextZone(callGo.side, z, zones);
+        if (!target) { say("E26B", ["NO_NEXT_ZONE_IN_DIRECTION"]); return false; }
+        const stop = callGo.stopShown ?? strategy1Stop(callGo.side, z);
+        const { geometry, plan } = buildTradePlan({ side: callGo.side, zone: z, targetZone: target, stop, ids, nowMs: t });
+        if (!geometry?.geometryReady) { say("E26B", [geometry?.status ?? "NO_GEOMETRY"]); return false; }
+        if (!plan?.managementReady) { say("E9", [plan?.planStatus, ...(plan?.blockers ?? [])]); return false; }
+
+        // ---- Engine 8 fill (Engine 7 sizes inside it) ----
+        const fill = replayPaperFill({ ticket: ticketFor({ side: callGo.side, goKey: callGo.key, stop, plan, filledKeys }),
+          bars1m: mgmt.slice(Math.max(0, li - 30), li + 1), asOf: t, contract, barMinutes: barMs / MIN, switches: { STRATEGY1_RISK40_SIZING_ENABLED: switches.STRATEGY1_RISK40_SIZING_ENABLED } });
+        if (!fill.filled) { say("E8", fill.reasons); return false; }
+        filledKeys.add(callGo.key);
+        const openingPlan = { ...fill.ticket.engine9OfficialManagementPlan, threeBlockManagement: fill.ticket.threeBlockManagement };
+        const tradeId = `E20T-${trades.length + 1}-${t}`;
+        const trade = { tradeId, direction: callGo.side, status: "OPEN", entry: fill.entry, qty: { remainingQty: fill.contracts }, openingPlan, events: [] };
+        const row = {
+          tradeId, tradeRule, contract, side: callGo.side, goKey: callGo.key, goHow: callGo.how ?? null, visitId: ids.visitId,
+          zone: { low: z.low, high: z.high, midline: z.midline }, targetZone: { low: target.low, high: target.high },
+          entryTimeUtc: fill.time, entryPrice: fill.price, stop, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
+          p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
+          engine4Side: e4?.side ?? null, engine4Source: d6.engine4Source ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
+          aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
+          checkedAtUtc: new Date(t).toISOString(), minutesAfter10mClose: Math.round((t - now) / MIN),
+          mgmtBars: barMs === MIN ? "1m" : "5m",
+          approximations: [...fill.approximations, barMs === MIN ? "ENGINE6_CHECKED_EVERY_1M_WHILE_GO" : "ENGINE6_CHECKED_EVERY_5M_WHILE_GO", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
+          reasons: { engine6: d6.reasons, engine8: fill.reasons }, exits: [], flags: [],
+        };
+        visitRow.traded = true; visitRow.tradeId = tradeId; visitRow.saidNo = null;
+        open = { trade, state: null, mgmt, barMs, row };
+        return true;
       };
-      visitRow.traded = true; visitRow.tradeId = tradeId; visitRow.saidNo = null;
-      open = { trade, state: null, mgmt, barMs, row };
+
+      // The 10m close itself, then every 1m (5m before the 1m data starts) until the next 10m close, while a GO is
+      // active and nothing is open. Engine 3's record only changes at 10m closes; Engine 4 at 5m closes.
+      if (tryEnter(now) || !callGo) continue;
+      const nextClose = bars10m[i + 1]?.closeTimeMs ?? now + TEN;
+      for (let t = now + MIN; t < Math.min(nextClose, seg.toMs + 1); t += MIN) {
+        const step1m = Number.isFinite(seg.oneMinuteFromMs) && t >= seg.oneMinuteFromMs;
+        if (!step1m && (t - now) % FIVE !== 0) continue;
+        manage(t);
+        if (open) break;
+        advanceE4(t);
+        if (tryEnter(t)) break;
+      }
     }
     endVisit(seg.toMs);
     // A trade still open at the end of the contract (the roll, or the window end) is marked at the last close.
@@ -312,6 +347,33 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
     }
   }
   return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, visits, trades, counters };
+}
+
+/** UTC ms of a wall-clock time in New York (DST handled by the runtime's time-zone data). */
+export function nyTimeMs(dateYmd, hh, mm = 0) {
+  const guess = Date.parse(`${dateYmd}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00Z`);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+  const asNy = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:00Z`);
+  return guess + (guess - asNy);
+}
+
+/**
+ * Owner's Dec 10 rule as a time window (Engine 6 manager, Gate 1 answer 13). No NEW trades:
+ *   CPI  (8:30 AM ET release): from 1 h before the release until 9:30 AM ET the same day;
+ *   FOMC (2:00 PM ET decision): from 1 h before the decision until 9:30 AM ET the next weekday.
+ * days: [{ date: "YYYY-MM-DD" (the release's calendar date), event: "CPI"|"FOMC" }] (sessionDate accepted as the date).
+ * Open trades are NOT closed here (that is Engine 8's part of the rule, not built yet); the run labels it.
+ */
+export function eventWindowLookup(days = []) {
+  const nextWeekday = (ymd) => { let t = Date.parse(`${ymd}T12:00:00Z`) + 86400e3; while ([0, 6].includes(new Date(t).getUTCDay())) t += 86400e3; return new Date(t).toISOString().slice(0, 10); };
+  const wins = days.map((d) => {
+    const date = d.date ?? d.sessionDate; const ev = String(d.event).toUpperCase();
+    const release = ev === "FOMC" ? nyTimeMs(date, 14, 0) : nyTimeMs(date, 8, 30);
+    const endMs = ev === "FOMC" ? nyTimeMs(nextWeekday(date), 9, 30) : nyTimeMs(date, 9, 30);
+    return { event: ev, sessionDate: date, fromMs: release - 3600e3, toMs: endMs };
+  });
+  return (ms) => wins.find((w) => ms >= w.fromMs && ms < w.toMs) ?? null;
 }
 
 /** Session-day blackout from a list like data/engine20/event-days-2026.json; sessionDateOf(ms) -> "YYYY-MM-DD". */
