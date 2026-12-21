@@ -93,7 +93,11 @@ export function buildPermissionV2({ node, section, nowMs }) {
   const sameVisit = Boolean(e4?.visitId && v8?.identity?.visitId && e4.visitId === v8.identity.visitId);
   const ea = rec.entryArea ?? v8?.entryArea ?? null;
   const price = num(rec.livePrice);
-  const pv = rec.priceVsEntryArea ?? null;
+  // Engine 6 checks price only after Engine 3/4 pass; the card still shows where price is (display only).
+  const pvCalc = (() => { const lo = num(ea?.low), hi = num(ea?.high); if (price === null || lo === null || hi === null || !side) return null;
+    if (price >= lo && price <= hi) return "INSIDE"; return (side === "LONG" ? price > hi : price < lo) ? "BEYOND_FAVORABLE" : "BEYOND_AGAINST"; })();
+  const pv = rec.priceVsEntryArea ?? pvCalc;
+  const pvChecked = Boolean(rec.priceVsEntryArea);
   const pvWords = { INSIDE: "inside → MARKET order", BEYOND_FAVORABLE: "past the area → no order (limit later, Engine 8)", BEYOND_AGAINST: "moved against → no order", UNKNOWN: "unknown → no order" };
   const priceLine = ea ? `${pts(price)} vs entry area ${pts(ea.low)}–${pts(ea.high)}${pv ? ` · ${pvWords[pv] ?? pv}` : ""}` : "no entry area (no GO)";
   const codes = [...new Set([...(rec.reasons ?? []), ...(allowed ? [] : paper.blockers ?? [])])].filter((c) => c && !SKIP.has(c));
@@ -109,7 +113,7 @@ export function buildPermissionV2({ node, section, nowMs }) {
   add("Engine 3 entry allowed now", go ? v8?.entryOk === true : null, go ? (v8?.entryOk ? "entry OK" : "cage: not now") : null);
   add("Engine 4 volume, same side", go ? Boolean(e4Now || e4Src === "MEMORY") : null, go ? e4Line.replace(/^[✓✗] /, "") : null);
   add("Same zone visit (Engine 3 = Engine 4)", go ? sameVisit : null, go ? (sameVisit ? "same visit" : `E3 ${v8?.identity?.visitId ?? "?"} · E4 ${e4?.visitId ?? "?"}`) : null);
-  add("Price inside the entry area", go && pv ? pv === "INSIDE" : null, go && pv ? pvWords[pv] : null);
+  add("Price inside the entry area", go && pv ? pv === "INSIDE" : null, go && pv ? `${pvWords[pv]}${pvChecked ? "" : " (now; Engine 6 checks it after Engine 4)"}` : null);
   add("One trade per GO, no open trade", go ? !has(/GO_ALREADY_TRADED|OPEN_TRADE|TRADE_HISTORY_UNAVAILABLE/) : null, has(/GO_ALREADY_TRADED/) ? "this GO already traded" : has(/OPEN_TRADE/) ? "a trade is open" : null);
   add("Safety (kill switch, candidate, count, risk)", !has(/KILL_SWITCH|ENGINE26|CANDIDATE|LOCATION_INVALIDATED|COUNT_UNCERTAIN|RISK_LIMIT|OPERATOR|BLACKOUT|INVALIDATION/), null);
   if (rec.activeMoveVeto === true) add("Not against a running move (Engine 29)", !has(/OPPOSES_RUNNING_ACTIVE_MOVE/), rec.activeMove?.state ? `${rec.activeMove.state} ${rec.activeMove.phase ?? ""}`.trim() : null);
