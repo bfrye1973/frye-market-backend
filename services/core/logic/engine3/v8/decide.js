@@ -217,7 +217,8 @@ export const goKey = (z, side, startMs) => `${z.id}|${side}|${startMs}`;
  */
 export function confirmation(b, prev, ema, next5, cfg = V8_CONFIG) {
   const side = !fin(ema) || b.close === ema ? null : b.close < ema ? "SHORT" : "LONG";
-  if (!side || !prev) return { side, checks: [], waiting5m: false, confirmed: false };
+  // The previous candle must be the one right before this one: a missing candle (or the halt) is never bridged.
+  if (!side || !prev || prev.closeTimeMs !== b.startMs) return { side, checks: [], waiting5m: false, confirmed: false };
   const S = side === "SHORT", range = b.high - b.low, body = S ? b.open - b.close : b.close - b.open;
   const checks = [
     { name: "TURN_CANDLE", pass: S ? b.close < prev.low : b.close > prev.high, detail: `10m close ${b.close} vs the previous candle's ${S ? `low ${prev.low}` : `high ${prev.high}`}` },
@@ -307,6 +308,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   const closesSides = [];
   const own = (side, b, how) => {
     owner = side; ownerSinceMs = b.closeTimeMs;
+    closesSides.length = 0; // a take + hold or a strong break ends the negotiation: count crossings from here
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
   const loseOwner = (atMs, why) => {
@@ -325,7 +327,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
 
   // A GO counts only at the moment it forms (latest candle, cage passing -> LIVE in the ledger) or if the ledger says LIVE.
   // One path for every GO. A dead GO stays dead; the next GO needs the next confirmation.
-  const formGo = (side, b, isLast) => {
+  const formGo = (side, b, isLast, next5) => {
     const how = "CONFIRMATION_10M_EMA";
     const key = goKey(z, side, b.closeTimeMs), e = book.get(key);
     const mk = () => ({ key, side, startMs: b.closeTimeMs, startPrice: b.close, confirmedAtMs: b.closeTimeMs + FIVE, how });
@@ -337,11 +339,12 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
       if (e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs + FIVE) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);
     } else if (e) {
       events.push({ atMs: b.closeTimeMs + FIVE, type: "GO_DEAD", side, reason: e.reason, how });
-    } else if (isLast && cg.allowed[side]) {
+    } else if (isLast && cg.allowed[side] && insideZone(next5?.close, z)) {
       start();
       ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "LIVE", reason: "FORMED_WITH_CAGE_OK", atMs: now });
     } else {
-      const reason = isLast ? `BLOCKED_BY_CAGE: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === side)).map((l) => l.name).join(", ")}` : "NOT_SEEN_LIVE_WHEN_IT_FORMED";
+      const failed = cg.locks.filter((l) => !l.pass && (!l.side || l.side === side)).map((l) => l.name);
+      const reason = isLast ? `BLOCKED_BY_CAGE: ${(failed.length ? failed : ["5M_CLOSE_OUTSIDE_ZONE"]).join(", ")}` : "NOT_SEEN_LIVE_WHEN_IT_FORMED";
       events.push({ atMs: b.closeTimeMs + FIVE, type: "GO_DEAD", side, reason, how });
       ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "BLOCKED", reason, atMs: now });
     }
@@ -364,11 +367,11 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
       else pending = { side: takeSide, idx: i, held: 0 };
     }
     if (s !== "AT") { lastSide = s; closesSides.push(s); }
-    // negotiation: inside the zone, the last N closes switched sides of the midline >= M times (a fresh ownership ends it)
+    // negotiation: inside the zone, the last N closes switched sides of the midline >= M times since the last change of owner
     const w = closesSides.slice(-cfg.negotiationWindowCloses);
     let sw = 0;
     for (let k = 1; k < w.length; k++) if (w[k] !== w[k - 1]) sw++;
-    const nowNeg = insideZone(b.close, z) && sw >= cfg.negotiationMinSwitches && ownerSinceMs !== b.closeTimeMs;
+    const nowNeg = insideZone(b.close, z) && sw >= cfg.negotiationMinSwitches;
     if (nowNeg && !negotiating) events.push({ atMs: b.closeTimeMs, type: "NEGOTIATING", note: "Negotiation at the midline, big move likely soon" });
     negotiating = nowNeg;
 
@@ -388,9 +391,15 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
     }
 
     // 4) GO start (§00 4c): a confirmation on this candle, on either side, anywhere the cage allows. Not while negotiating.
-    const c = confirmation(b, bars[i - 1], emas[i], fiveAt.get(b.closeTimeMs) ?? null, cfg);
+    // a GO the ledger ended before this candle's 5m close (e.g. a kill between candles) is over before a new one can form
+    if (go) { const e = book.get(go.key); if (e?.status === "ENDED" && num(e.atMs) !== null && e.atMs <= Math.min(now, b.closeTimeMs + FIVE)) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs); }
+    const next5 = fiveAt.get(b.closeTimeMs) ?? null;
+    const c = confirmation(b, bars[i - 1], emas[i], next5, cfg);
     if (isLast) lastChecks = { side: c.side, atMs: b.closeTimeMs, waiting5m: c.waiting5m, checks: c.checks };
-    if (c.confirmed && !negotiating && go?.side !== c.side) formGo(c.side, b, isLast);
+    // A GO that really formed is in the ledger: it stays a fact even if the feed later revises a candle.
+    const formed = ["LONG", "SHORT"].find((x) => ["LIVE", "ENDED"].includes(book.get(goKey(z, x, b.closeTimeMs))?.status));
+    if (formed) { if (go?.side !== formed) formGo(formed, b, isLast, next5); }
+    else if (c.confirmed && !negotiating && go?.side !== c.side) formGo(c.side, b, isLast, next5);
   }
 
   // at "now": Engine 22 kill and the no-fill clock between candles — written to the ledger so the GO can never come back

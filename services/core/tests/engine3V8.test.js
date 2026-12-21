@@ -54,13 +54,15 @@ const IN = { zone: Z, zones: ZONES, activeMove: null };
 // ---------- the confirmation itself ----------
 
 test("confirmation SHORT: below the 10m EMA, full-body close past the previous low, next 5m closes lower", () => {
-  const prev = { open: 7400, high: 7402, low: 7397, close: 7398 };
-  const b = { open: 7398, high: 7398.5, low: 7391.5, close: 7392 };
+  const prev = { closeTimeMs: T0, open: 7400, high: 7402, low: 7397, close: 7398 };
+  const b = { startMs: T0, open: 7398, high: 7398.5, low: 7391.5, close: 7392 };
   assert.equal(confirmation(b, prev, 7400, { close: 7390 }).confirmed, true);
   assert.equal(confirmation(b, prev, 7400, { close: 7390 }).side, "SHORT");
   assert.equal(confirmation(b, prev, 7400, { close: 7393 }).confirmed, false, "the 5m went the other way");
   assert.equal(confirmation(b, prev, 7400, { close: 7392 }).confirmed, false, "the 5m did not go further");
   assert.equal(confirmation({ ...b, close: 7397.5 }, prev, 7400, { close: 7390 }).confirmed, false, "not past the previous low");
+  assert.equal(confirmation({ ...b, open: 7402, close: 7397.5, low: 7397.25, high: 7402 }, prev, 7400, { close: 7390 }).confirmed, false, "past the previous close is not enough");
+  assert.equal(confirmation({ ...b, startMs: T0 + TEN }, prev, 7400, { close: 7390 }).confirmed, false, "a missing candle is never bridged");
   assert.equal(confirmation({ ...b, high: 7406 }, prev, 7400, { close: 7390 }).confirmed, false, "long wick: not a full body");
   const w = confirmation(b, prev, 7400, null);
   assert.deepEqual([w.confirmed, w.waiting5m], [false, true]);
@@ -69,8 +71,8 @@ test("confirmation SHORT: below the 10m EMA, full-body close past the previous l
 });
 
 test("confirmation LONG is the mirror", () => {
-  const prev = { open: 7392, high: 7394, low: 7390, close: 7393 };
-  const b = { open: 7393, high: 7399.5, low: 7392.5, close: 7399 };
+  const prev = { closeTimeMs: T0, open: 7392, high: 7394, low: 7390, close: 7393 };
+  const b = { startMs: T0, open: 7393, high: 7399.5, low: 7392.5, close: 7399 };
   assert.equal(confirmation(b, prev, 7391, { close: 7401 }).confirmed, true);
   assert.equal(confirmation(b, prev, 7391, { close: 7398 }).confirmed, false);
 });
@@ -175,7 +177,8 @@ test("Engine 22 kill ends the GO on either side, blocks new ones, and the dead G
   const killed = x.all.find((r) => r.cage.engine22.state === "KILLED");
   assert.equal(killed.go.lastEnded?.reason, "ENGINE22_COUNT_KILLED");
   assert.deepEqual(killed.allowedCalls, ["WAIT"]);
-  assert.equal(x.r.call, "WAIT", x.r.reasons.join(" | "));
+  const deadKey = `z|SHORT|${killed.go.lastEnded.startMs}`;
+  for (const r of x.all.slice(x.all.indexOf(killed))) assert.notEqual(r.go.key, deadKey, "the killed GO never comes back");
 });
 
 test("no GO and no entry while NEGOTIATING", () => {
@@ -284,4 +287,72 @@ test("small parts: candle normalising, stop, next zone, strong break, Active Mov
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING" }).state, "RUNNING_UP");
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING", feedStatus: "STALE" }).state, "UNKNOWN");
   assert.deepEqual([V8_CONFIG.confirmEmaLen, V8_CONFIG.trendEmaLen, V8_CONFIG.trendRunCloses], [10, 10, 6]);
+});
+
+// ---------- review findings on f83d851 ----------
+
+test("a missing 10m candle cannot create a GO", () => {
+  const closes = [...FROM_ABOVE, 7436, 7425, 7412, 7418, 7416], i = NA + 3;
+  const over = { [i]: { open: 7423, high: 7423.5, low: 7417.5 } };
+  const bars = candles(closes, over), b5 = fives(bars, { [i + 1]: 7417 });
+  const now = bars[i].startMs + TEN + 6 * MIN;
+  const gap = decideV8({ ...IN, bars10m: bars.filter((_, k) => k !== i - 1), bars5m: b5, now });
+  assert.equal(gap.call, "WAIT", gap.reasons.join(" | "));
+  assert.ok(!gap.ledgerUpdates.some((e) => e.status === "LIVE"));
+});
+
+test("negotiation: a confirmation during it gives no GO; a strong break ends it and it does not come straight back", () => {
+  // 7404 / 7412 / 7404: two switches; the last candle is a full-body turn under the EMA with a 5m follow-through
+  const n = TAIL + 14, tail = [7404, 7403, ...Array(10).fill(7407), 7410.5, 7407, 7402];
+  const over = { [n - 1]: { open: 7410.5, high: 7411, low: 7406.75 }, [n]: { open: 7407, high: 7407.25, low: 7401.75 } };
+  const x = goShort([...tail, 7401], IN, { over, first5: { [n + 1]: 7401 } });
+  const r = x.at(n);
+  assert.equal(r.facts.zoneRead.lastChecks.checks.every((c) => c.pass), true, "fixture: the candles do confirm " + JSON.stringify(r.facts.zoneRead.lastChecks));
+  assert.equal(r.facts.zoneRead.negotiating, true, "fixture: negotiating");
+  assert.equal(r.call, "WAIT");
+  assert.ok(!r.ledgerUpdates.length);
+  const y = goShort([7413, 7406, 7412, 7401, 7400.5]);
+  assert.equal(y.at(TAIL + 3).facts.zoneRead.owner, "SHORT", "strong break owns the zone");
+  assert.equal(y.at(TAIL + 4, false).facts.zoneRead.negotiating, false, "the negotiation is over");
+});
+
+test("the ledger is a fact: LIVE survives a revised candle, ENDED and BLOCKED never form again", () => {
+  const bars = candles([...FROM_ABOVE, 7436, 7424, 7414]), last = bars.at(-1), T = last.startMs + TEN;
+  const b5 = (c) => fives([...bars, { startMs: T, open: 7414, close: c }]);
+  const p = { ...IN, bars10m: bars, now: T + 6 * MIN };
+  const key = `z|SHORT|${T}`, led = (status) => [{ key, side: "SHORT", startMs: T, status, reason: "X", atMs: T + 5.5 * MIN }];
+  assert.equal(decideV8({ ...p, bars5m: b5(7410) }).call, "SHORT");
+  assert.equal(decideV8({ ...p, bars5m: b5(7420), ledger: led("LIVE") }).call, "SHORT", "the 5m was revised after the GO formed");
+  for (const s of ["ENDED", "BLOCKED"]) {
+    const r = decideV8({ ...p, bars5m: b5(7410), ledger: led(s) });
+    assert.equal(r.call, "WAIT", s);
+    assert.ok(!r.ledgerUpdates.some((e) => e.status === "LIVE"), s);
+  }
+});
+
+test("between candles: the 60-min clock and a kill both end the GO; after a short kill the next confirmation can form", () => {
+  const bars = candles([...FROM_ABOVE, 7436, 7424, ...Array(6).fill(7424)]), s = bars[NA + 1].startMs + TEN;
+  const ledger = [{ key: `z|SHORT|${s}`, side: "SHORT", startMs: s, status: "LIVE", atMs: s + 6 * MIN }];
+  const upTo = (t) => bars.filter((b) => b.startMs + TEN <= t);
+  const r = decideV8({ ...IN, bars10m: upTo(s + 50 * MIN), bars5m: [], now: s + 60 * MIN, ledger });
+  assert.equal(r.go.lastEnded?.reason, "NO_FILL_60_MIN");
+  assert.ok(r.ledgerUpdates.some((e) => e.status === "ENDED"));
+  const b2 = candles([...FROM_ABOVE, 7436, 7424, 7414]), T = b2.at(-1).startMs + TEN;
+  const killed = [{ key: `z|SHORT|${T - TEN}`, side: "SHORT", startMs: T - TEN, status: "LIVE", atMs: T - 4 * MIN }, { key: `z|SHORT|${T - TEN}`, side: "SHORT", startMs: T - TEN, status: "ENDED", reason: "ENGINE22_COUNT_KILLED", atMs: T + MIN }].slice(1);
+  const n = decideV8({ ...IN, bars10m: b2, bars5m: fives([...b2, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: killed });
+  assert.equal(n.call, "SHORT", n.reasons.join(" | "));
+  assert.equal(n.go.startMs, T);
+});
+
+test("outside the zone: above the top, below the bottom, or a 5m close that already left it -> no GO", () => {
+  assert.deepEqual(cg({ price: 7431, ema: 7440 }).allowed, { LONG: false, SHORT: false }, "above the top");
+  const bars = candles([...FROM_ABOVE, 7436, 7424, 7414, 7402]), T = bars.at(-1).startMs + TEN;
+  const r = decideV8({ ...IN, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7402, close: 7376 }]).map((b) => (b.startMs === T ? { ...b, close: 7388, low: 7388 } : b)), now: T + 6 * MIN });
+  assert.equal(r.call, "WAIT");
+  assert.ok(r.ledgerUpdates.some((e) => /5M_CLOSE_OUTSIDE_ZONE/.test(e.reason)), JSON.stringify(r.ledgerUpdates));
+});
+
+test("absence: 110 minutes away still keeps the owner", () => {
+  const x = goShort([7404, 7400, 7392, 7384, ...Array(10).fill(7382), 7395, 7397]);
+  assert.equal(x.r.facts.zoneRead.owner, "SHORT");
 });

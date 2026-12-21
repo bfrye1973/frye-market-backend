@@ -1,5 +1,5 @@
 // Strategy 1 — one stop number (owner Dec 19 2026, 14:36 AZ): the trade uses the stop Engine 3 v8 shows
-// (go.stopShown, 0.25% beyond the far edge). If Engine 3 shows a stop for an active GO on the trade's side
+// (go.stopShown, 11 points past the far edge). If Engine 3 shows a stop for an active GO on the trade's side
 // and it differs from Engine 26B's, Engine 26B's geometry takes Engine 3's stop, and the trade is still
 // taken. If Engine 3 shows none, the plan's own stop is kept. Only with STRATEGY1_RISK40_SIZING_ENABLED=1.
 // Pure: returns a new geometry object, never changes the input.

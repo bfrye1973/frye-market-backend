@@ -10,7 +10,7 @@ const rec = (over = {}) => ({ schema: "engine3.v8.record.v1", shadow: true, heal
   identity: { contract: "ESH7", visitId: "E26V-1" }, lastCompleted10mCloseUtc: new Date(NOW).toISOString(), go: { active: false, lastEnded: null },
   cage: { aiExceptionCalls: ["LONG_HOLDING_ABOVE_ZONE"], engine22: { state: "OK" }, locks: [
     { name: "ENGINE22_COUNT_OK", pass: true, detail: "ok" }, { name: "AT_THE_ZONE", pass: true, detail: "" }, { name: "FRESH_DATA", pass: true, detail: "" },
-    { name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "LONG", pass: true, detail: "UP RUNNING" }, { name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "SHORT", pass: false, detail: "UP RUNNING" },
+    { name: "NOT_AGAINST_1H_EMA", side: "LONG", pass: true, detail: "UP RUNNING" }, { name: "NOT_AGAINST_1H_EMA", side: "SHORT", pass: false, detail: "UP RUNNING" },
     { name: "LOCATION", side: "LONG", pass: false, detail: "" }, { name: "LOCATION", side: "SHORT", pass: false, detail: "" }] },
   facts: { price: 7366.5, engine22: { submicro: { wave: "W5", direction: "UP", nextLevel: { price: 7400 }, invalidation: { price: 7300 } } },
     activeMove: { value: "UP", phase: "RUNNING" }, trend: { ok: true, len: 10, ema: 7349, last1hClose: 7366, side: "ABOVE" },
@@ -31,7 +31,7 @@ test("WAIT card: call + why in one line, Engine 22 first, zone, cage checklist w
   assert.equal(c.facts[1].label, "Engine 22");
   assert.ok(c.facts[1].value.includes("Submicro W5 up"));
   assert.ok(c.facts.find((f) => f.label === "AI vs code").value.includes("DISAGREE"));
-  const move = c.cage.find((x) => x.lock === "Not against the running move");
+  const move = c.cage.find((x) => x.lock === "Not against the 1h EMA10 run");
   assert.equal(move.blocks, "blocks SHORT");
   assert.equal(c.cage.find((x) => x.lock === "Inside the zone, with room").blocks, "blocks LONG + SHORT");
 });
@@ -49,7 +49,7 @@ test("GO card shows side, how, start, age and the entry area; missing record = b
 
 test("v8 checklist and Engine 6 names say v8 / v2, not v7; AI reason is wide; closed market is grey", async () => {
   const { checklistV8, relabelPermissionForV8 } = await import("../logic/traderView/engine3V8Card.js");
-  const r = rec({ go: { active: true, side: "LONG", how: "TAKE_AND_HOLD", startMs: NOW, startPrice: 7356, ageMin: 0 }, entryOk: true });
+  const r = rec({ go: { active: true, side: "LONG", how: "CONFIRMATION_10M_EMA", startMs: NOW, startPrice: 7356, ageMin: 0 }, entryOk: true });
   r.cage.locks.push({ name: "AT_THE_ZONE", pass: true });
   const cl = checklistV8({ v8: r, participationSec: { status: "READY", v8: { side: "BUYERS" } } });
   assert.ok(cl.every((s) => !/v7/.test(s.label)));

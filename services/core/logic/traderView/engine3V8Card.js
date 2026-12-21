@@ -8,10 +8,10 @@
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const pts = (x) => (num(x) === null ? "—" : Number(x).toFixed(2));
 const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) : null);
-const HOW = { TAKE_AND_HOLD: "took the midline + one 10m close held", STRONG_BREAK_OUT_OF_NEGOTIATION: "strong break out of a negotiation", TAKE: "took the midline", CONFIRMATION_10M_EMA: "confirmed: 10m turn past the 10 EMA + the next 5m candle" };
+const HOW = { CONFIRMATION_10M_EMA: "confirmed: 10m turn past the 10 EMA + the next 5m candle" };
 const LOCK_WORDS = {
   ENGINE22_COUNT_OK: "Engine 22 count OK", NOT_AT_END_OF_WAVE5: "Not at the end of wave 5", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "1h line ready",
-  NOT_AGAINST_RUNNING_ACTIVE_MOVE: "Not against the running move", NOT_AGAINST_1H_EMA: "Not against the 1h EMA10 run", RIGHT_SIDE_OF_10M_EMA: "Right side of the 10m EMA10", WAVE5_NEEDS_1H_TURN: "Wave 5 almost done: 1h turn first", LOCATION: "Inside the zone, with room",
+  NOT_AGAINST_1H_EMA: "Not against the 1h EMA10 run", RIGHT_SIDE_OF_10M_EMA: "Right side of the 10m EMA10", WAVE5_NEEDS_1H_TURN: "Wave 5 almost done: 1h turn first", LOCATION: "Inside the zone, with room",
 };
 const REASON_WORDS = {
   NO_SIDE_HAS_TAKEN_THE_MIDLINE: "nobody has taken the midline yet", NOT_AT_THE_ZONE: "price is not at a zone", NO_ZONE: "no zone from Engine 26",

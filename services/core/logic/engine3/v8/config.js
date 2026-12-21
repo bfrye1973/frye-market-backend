@@ -25,7 +25,7 @@ export const V8_CONFIG = Object.freeze({
   negotiationWindowCloses: 4,
   negotiationMinSwitches: 2,
   // Strong break out of a negotiation (owner 11:29): a 10m candle closing at least this share of the zone width past the midline
-  // with a full body is its own confirmation (GO on that close; Engine 4 volume still has to confirm). OWNER_START.
+  // with a full body ends the negotiation at once (that side owns the zone; a GO still needs the confirmation). OWNER_START.
   strongBreakPctOfWidth: 0.15,
   strongBreakMinBodyPctOfRange: 0.6,
   // 1h trend line (owner Dec 21 13:53 "Take out that 30 minute 10 EMA", 13:57 "make 6 straight candles it turns on"): after 6
