@@ -1540,3 +1540,7 @@ Newest at the bottom. One short entry per work session.
 - New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
 - Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
 - Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
+
+## 2026-12-21 07:50 AZ — Engine 3 Manager: end-of-wave-5 lock (owner)
+- Live 07:20: v8 GO LONG at 7417 (zone 7390–7428) while Engine 22 Submicro W5 UP had already touched its 1.0 target 7403.5 (02:50); price fell back under the midline. No trade (Engine 6 v2 stood down; Engine 4 waiting). The Engine 3 AI was down (API 400 since 21:20 Dec 20).
+- New cage lock `NOT_AT_END_OF_WAVE5` (per side). Tests 121 pass. Needs the owner's merge OK (price is at a zone).
