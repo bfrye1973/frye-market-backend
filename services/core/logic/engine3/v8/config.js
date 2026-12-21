@@ -31,6 +31,9 @@ export const V8_CONFIG = Object.freeze({
   trendMinBars30m: 20,
   // GO ends after this many minutes with no fill (rulebook P14 (d), owner Dec 18 10:11). OWNER_LOCKED.
   goMaxNoFillMin: 60,
+  // Zone story (owner Dec 21 12:30-12:33): price that leaves the zone and comes back within this many minutes keeps the
+  // same story: whoever owned the zone still owns it (never an old GO). Longer away = a new story. OWNER_LOCKED.
+  awayFromZoneMaxMin: 120,
   // Missing data (owner Dec 18 10:10): the last completed 10m candle may be at most this old, else WAIT. CODE_SAFETY.
   maxBarAgeMin: 12,
   // Cage: never against a running ES Active Move (Engine 29 feed). Phases that are NOT running (do not block). OWNER_LOCKED (Dec 17).

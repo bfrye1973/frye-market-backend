@@ -15,8 +15,9 @@
 // THE STRICT CODE CALLER (live version until the AI earns the job), completed 10m candles only (5m never decides):
 //   - a side TAKES the midline (it was on the other side first, then a 10m close across) and the next 10m close HOLDS
 //     -> that side owns the zone. Out of a NEGOTIATION (closes switching sides) a STRONG break candle is its own confirmation;
-//   - OWNERSHIP LASTS THE WHOLE VISIT, NO CLOCK (owner Dec 21, ENGINE3.md §00 4b): lost only when the other side takes and
-//     holds the midline, price leaves the zone (new visit), reaches the next zone, or Engine 22 kills the count.
+//   - OWNERSHIP LASTS THE WHOLE ZONE STORY, NO CLOCK INSIDE THE ZONE (owner Dec 21, ENGINE3.md §00 4b): lost only when the
+//     other side takes and holds the midline, price reaches the next zone, Engine 22 kills the count, or price is away from
+//     the zone for more than 2 hours. Leaving and coming back within 2 hours keeps the owner (never an old GO).
 //     A GO ending with no fill or a GO blocked by a lock does NOT take ownership away;
 //   - FIRST GO: right after the take + hold, a 10m close on the owner's side, inside the drawn zone, no more than 25% past the midline;
 //   - LATER GOs while the side still owns the zone and no GO is live: a 10m close past the midline AND past the previous 10m
@@ -243,12 +244,20 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   if (!last) health.push("NO_10M_CANDLES");
   else if (now - last.closeTimeMs > cfg.maxBarAgeMin * MIN) health.push("STALE_10M_CANDLES");
 
-  // the visit: the latest run of 10m candles touching the drawn zone; it must start inside the window we were given
+  // the zone story (owner Dec 21, §00 4b): the latest run of 10m candles touching the drawn zone, joined with earlier runs
+  // when price was away from the zone for no more than cfg.awayFromZoneMaxMin (it remembers who owns the zone, never an
+  // old GO). It must start inside the window we were given.
   let L = -1, S = -1;
   if (z && last) {
     for (let i = bars.length - 1; i >= 0; i--) if (overlaps(bars[i], z)) { L = i; break; }
     S = L;
-    while (S > 0 && overlaps(bars[S - 1], z)) S--;
+    while (S > 0) {
+      if (overlaps(bars[S - 1], z)) { S--; continue; }
+      let p = S - 1;
+      while (p >= 0 && !overlaps(bars[p], z)) p--;
+      if (p < 0 || bars[S].startMs - bars[p].closeTimeMs > cfg.awayFromZoneMaxMin * MIN) break;
+      S = p;
+    }
     if (L >= 0 && S === 0) health.push("VISIT_START_NOT_IN_WINDOW");
   }
   const healthy = health.length === 0;

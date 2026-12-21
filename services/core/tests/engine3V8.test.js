@@ -92,7 +92,10 @@ test("Case 003 (Dec 17 night): price holds just above the TOP of the zone, never
   const bars = candles(closes, { [closes.length - 5]: { low: 7224.5 } });
   const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, closes.length - hold.length);
   assert.equal(r.call, "WAIT");
-  assert.ok(r.reasons.includes("NO_SIDE_HAS_TAKEN_THE_MIDLINE"));
+  // owner Dec 21 (§00 4b): buyers took and held the midline on the way up and price came back within 2 h -> buyers still
+  // own the zone; the code still WAITs because the close is outside the drawn zone
+  assert.equal(r.facts.zoneRead.owner, "LONG");
+  assert.ok(r.reasons.some((x) => /LONG not yet: INSIDE_DRAWN_ZONE/.test(x)), r.reasons.join(" | "));
   assert.deepEqual(r.cage.aiExceptionCalls, ["LONG_HOLDING_ABOVE_ZONE"], "with the move, holding just above the zone top: only the AI may call it");
   assert.ok(!r.allowedCalls.includes("LONG"), "the code caller itself stays inside the drawn zone");
 });
@@ -420,4 +423,27 @@ test("a later GO blocked by location says so (more than 25% of the width past th
   const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
   assert.equal(all.at(-1).call, "WAIT");
   assert.ok(all.at(-1).reasons.some((x) => /SHORT not yet: NEAR_MIDLINE/.test(x)), all.at(-1).reasons.join(" | "));
+});
+
+test("price leaves the zone and comes back within 2 h: the sellers still own it (owner Dec 21 12:30-12:33)", () => {
+  // sellers own (GO at 7403, expires); a drop BELOW the zone for 50 min (whole 10m candles under 7390), back in, turn-down candle
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7392, 7385, 7383, 7382, 7384, 7383, 7395, 7401, 7404, 7399.75];
+  const bars = candles([...DEC21_BASE, ...visit], { 9: {}, });
+  for (let k = 9; k <= 13; k++) { const b = bars[DEC21_BASE.length + k]; b.high = Math.min(b.high, 7389); b.low = Math.min(b.low, b.close - 1); }
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  const back = all[14];
+  assert.equal(back.facts.zoneRead.owner, "SHORT", back.reasons.join(" | "));
+  assert.ok(!back.reasons.includes("NO_SIDE_HAS_TAKEN_THE_MIDLINE"));
+  assert.equal(all.at(-1).call, "SHORT", all.at(-1).reasons.join(" | "));
+  assert.equal(all.at(-1).go.how, "OWNER_STILL_HOLDS_ZONE");
+});
+
+test("price away from the zone for more than 2 h: a new story (nobody owns it until a side takes and holds the midline)", () => {
+  const away = Array.from({ length: 14 }, () => 7383); // 140 min fully below the zone
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7392, ...away, 7395, 7401, 7404, 7400];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  for (let k = 9; k < 9 + away.length; k++) { const b = bars[DEC21_BASE.length + k]; b.high = 7386; b.low = 7380; b.open = 7383; }
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.equal(all.at(-1).facts.zoneRead.owner, null);
+  assert.equal(all.at(-1).call, "WAIT");
 });
