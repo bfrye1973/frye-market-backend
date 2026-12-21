@@ -216,4 +216,36 @@ test("1m download pieces never skip a day, even when the provider's end date is 
   const counts = perSessionCounts(bars);
   for (const d of ["2099-01-06", "2099-01-12", "2099-01-13", "2099-01-19", "2099-01-20"]) assert.ok(counts[d] >= 1380, `${d}: ${counts[d]}`);
   assert.equal(new Set(bars.map((b) => b.time)).size, bars.length, "no duplicate bars");
+
+test("zones route: versions in effect per session, same rule as the job, low/high put in order", async () => {
+  const { zoneVersionsInEffect, makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
+  const { zonesAtFactory } = await import("../jobs/engine3V8Backtest.js");
+  const hist = [
+    { sha: "a", committed: "2099-01-05T10:00:00-07:00", zones: [{ low: 10, high: 20 }] },          // 17:00Z -> from Jan 5 22:00Z
+    { sha: "b", committed: "2099-01-06T23:30:00Z", zones: [{ low: 40, high: 30 }] },               // after the open -> from Jan 7 22:00Z
+    { sha: "c", committed: "2099-01-07T23:59:00Z", zones: [{ low: 1, high: 2 }] },                 // same session open as d -> never used
+    { sha: "d", committed: "2099-01-08T05:00:00Z", zones: [{ low: 5, high: 6 }] },                 // -> from Jan 8 22:00Z
+  ];
+  const v = zoneVersionsInEffect(hist);
+  assert.deepEqual(v.map((x) => x.sha), ["a", "b", "d"]);
+  assert.equal(v[0].fromMs, Date.parse("2099-01-05T22:00:00Z"));
+  assert.equal(v[1].fromMs, Date.parse("2099-01-07T22:00:00Z"));
+  assert.deepEqual(v[1].zones[0], { low: 30, high: 40 });
+  assert.equal(v[0].toMs, v[1].fromMs);
+  assert.equal(v.at(-1).toMs, null);
+  // every version shown is the one the job used for that session
+  const at = zonesAtFactory(hist);
+  for (const ms of [Date.parse("2099-01-06T03:00:00Z"), Date.parse("2099-01-07T12:00:00Z"), Date.parse("2099-01-08T01:00:00Z"), Date.parse("2099-01-09T01:00:00Z")]) {
+    const shown = v.find((x) => x.fromMs <= ms && (x.toMs === null || ms < x.toMs));
+    assert.equal(shown.sha, at(ms).sha, new Date(ms).toISOString());
+  }
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const express = (await import("express")).default;
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e20z-")), "z.json"); fs.writeFileSync(f, JSON.stringify({ versions: hist }));
+  const app = express(); app.use("/api/v1", makeEngine20BacktestRouter({ zonesFile: f }));
+  const srv = app.listen(0);
+  try {
+    const j = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/engine20/backtest/zones`)).json();
+    assert.equal(j.ok, true); assert.equal(j.versions.length, 3); assert.equal(j.priceBasis, "RAW_CONTRACT");
+  } finally { srv.close(); }
 });
