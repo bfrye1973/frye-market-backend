@@ -13,6 +13,11 @@ on:
       - "services/core/logic/engine9/v2/**"
       - "services/core/logic/engine26/strategy1/evaluateStrategy1Geometry.js"
       - "services/core/logic/trading/engine8ReplayFill.js"
+      - "services/core/logic/trading/engine8MarketPrice.js"
+      - "services/core/logic/trading/engine8Paper.js"
+      - "services/core/logic/strategy1/**"
+      - "services/core/jobs/engine9ManageTradesV2.js"
+      - "services/core/tests/fixtures/engine20/**"
       - "services/core/logic/engine7/v3/**"
       - ".github/workflows/engine20.yml"
   workflow_dispatch: {}
@@ -38,3 +43,6 @@ jobs:
           node --check services/core/server.js
       - name: Engine 20 tests (every engine20*.test.js; synthetic data; the real engine functions)
         run: node --test services/core/tests/engine20*.test.js
+      - name: Gate 2 engine-level case suites (docs/engine20/MUST_PASS_CASES.md; the Gate 2 chain cases run in the step above)
+        if: ${{ !cancelled() }}  # run even if the step above fails, so a case break is always shown
+        run: node --test services/core/tests/engine3V8.test.js services/core/tests/engine4V8.test.js services/core/tests/engine4V8Replay.test.js services/core/tests/engine6V2Wiring.test.js services/core/tests/engine8ReplayFill.test.js services/core/tests/engine9V2Advance.test.js
