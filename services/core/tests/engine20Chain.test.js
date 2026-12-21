@@ -205,6 +205,19 @@ test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", asyn
   assert.equal(runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: "2000-01-01", event: "FOMC" }], day) }).trades.length, 1);
 });
 
+test("1m download pieces never skip a day, even when the provider's end date is exclusive (Dec 20 run fix)", async () => {
+  const { load1m, perSessionCounts } = await import("../jobs/engine20Backtest.js");
+  // a provider that returns 1m bars from 00:00Z of startDate up to (not including) 00:00Z of endDate
+  const load = async (_s, _r, from, to) => {
+    const out = []; for (let t = Date.parse(`${from}T00:00:00Z`) / 1000; t < Date.parse(`${to}T00:00:00Z`) / 1000; t += 60) out.push({ time: t });
+    return out;
+  };
+  const bars = await load1m(load, "ESX", "2099-01-05", "2099-01-20");
+  const counts = perSessionCounts(bars);
+  for (const d of ["2099-01-06", "2099-01-12", "2099-01-13", "2099-01-19", "2099-01-20"]) assert.ok(counts[d] >= 1380, `${d}: ${counts[d]}`);
+  assert.equal(new Set(bars.map((b) => b.time)).size, bars.length, "no duplicate bars");
+});
+
 test("zones route: versions in effect per session, same rule as the job, low/high put in order", async () => {
   const { zoneVersionsInEffect, makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
   const { zonesAtFactory } = await import("../jobs/engine3V8Backtest.js");

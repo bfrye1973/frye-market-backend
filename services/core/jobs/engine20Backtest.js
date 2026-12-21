@@ -60,13 +60,15 @@ async function loadBars(symbol, resolution, from, to) {
   return fetchFuturesAggs({ resolvedSymbol: symbol, resolution, startDate: from, endDate: to, limit: 50000 });
 }
 /** 1m bars in 7-day pieces (provider limit 50,000 rows a call), one request at a time (be gentle with production). */
-async function load1m(load, symbol, from, to, failed = []) {
+export async function load1m(load, symbol, from, to, failed = []) {
   const out = []; let d = new Date(`${from}T00:00:00Z`);
   const end = new Date(`${to}T00:00:00Z`);
   while (d <= end) {
     const e = new Date(Math.min(end.getTime(), d.getTime() + 6 * 86400e3));
     const piece = `${symbol} ${d.toISOString().slice(0, 10)}..${e.toISOString().slice(0, 10)}`;
-    try { out.push(...(await load(symbol, "1min", d.toISOString().slice(0, 10), e.toISOString().slice(0, 10)))); }
+    // The provider's endDate stops at the START of that day, so ask one day further: no day is ever skipped (overlap is de-duplicated).
+    const askTo = new Date(e.getTime() + 86400e3).toISOString().slice(0, 10);
+    try { out.push(...(await load(symbol, "1min", d.toISOString().slice(0, 10), askTo))); }
     catch (err) { failed.push({ piece, error: String(err?.message || err).slice(0, 160) }); } // that piece is managed on 5m; reported with the run
     d = new Date(e.getTime() + 86400e3);
   }
