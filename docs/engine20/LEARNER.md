@@ -59,12 +59,14 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 | 5 | No GO against a running Engine 22 Minute W5 | GOs fading a fifth wave | Engine 3 (+ Engine 22) ; owner | **PROPOSED, too few to judge** (L1 fix 2) |
 | 6 | Entry area 20% past the midline instead of 25% | Late entries | Engine 3 entry test sheet | **PROPOSED for Engine 3's entry test only** (L1 fix 3) |
 | 8 | 4H SMI as a filter (direction, location or turn) | Owner idea: does the 4H SMI hold with the trends | Engine 3 / owner | **REJECTED** (L2): no setting helps in every month |
+| 9 | Strategy 2: 4H SMI trend-ride (separate strategy) | Owner's way of trading the trend | owner | **NOT PROVEN** (L3): the owner's rules as read lose; positive versions are fragile and best-of-122 |
 | 7 | Skip the first GO at a zone (need an earlier GO there in the last 24–72 h) | Fast losers on a fresh zone | Engine 3 ; owner | **WATCH**, too few to judge (L1 fix 4) |
 
 ## Owner decisions
 - Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
 
-## Variants tried so far: 118
+## Variants tried so far: 240
+- L3 (Dec 20 evening): 122 Strategy 2 (trend-ride) variants.
 - L2 (Dec 20 evening): 24 full-chain 4H SMI variants + 4 split looks.
 - L1 (Dec 20 evening): 55 full-chain variants, 18 EMA-ride scan variants, 17 split looks on the 94-GO uniform sample. Every result in L1 is shown with its family; nothing was picked from a larger hidden set.
 
@@ -306,3 +308,155 @@ Owner: "look how well it holds with the trends, especially in the last two month
 - The strict location filter and the turn filter cut the trades to 7–16 and lose points.
 - On top of E4 memory 60 (+668.5), the best SMI setting adds +95.75 (location X 20/40: +764, DD 268 → 225.75), again all from October. Not worth a rule.
 - If the owner wants to keep watching it: log the 4H SMI side and level with every live GO from Dec 21 and re-check after 30 new trades.
+
+---
+
+## L3. Learner — Strategy 2 (4H SMI trend-ride), a separate "what if" strategy (Dec 20 2026, evening; owner 18:53)
+Owner: "you only trade in the direction of the four hour SMA [the 4H SMI pane] so if it's going up, you do not short, you only buy the pullbacks back into the zones or follow the 1 hr 10/20 ema and don't get out until it crosses. Once you get out, 4hr SMA is still going up, you buy pullbacks back into zone."
+
+**Rules as tested (point in time, Oct 20 – Dec 18):**
+- **Direction:** 4H SMI (dashboard formula, K 50 / D 5 / EMA 5), last completed 4h bar only, bars aligned to the 23:00Z session open. "cross" = main above / below its signal; "slope" = main above / below the previous bar's main. Only longs while UP, only shorts while DOWN. Pending pullbacks are reset when the direction changes.
+- **Zone pullback entry:** zones as drawn that day. A 10m bar coming from the trend side reaches the zone's near edge + buffer (max(15% width, 2 pts)).
+  - (a) after price reaches the midline, the first 10m close back past the midline;
+  - (b) a real Engine 3 v8 GO at that zone in the trend direction;
+  - (c) a 10m close back past the near edge after reaching it.
+  - A 10m close through the far edge cancels the pullback (a break). Fill at the trigger 10m close.
+- **1H EMA entry:** (dip) a completed 1H bar that touches the 1H EMA20 and closes back on the trend side; (cross) the 1H EMA10 crosses the EMA20 in the trend direction.
+- **Stop:** "zone" = 0.25% beyond the far edge (Strategy 1); "pull" = the pullback's extreme ∓ 2 pts (the dip bar's, or the last 3 hours' for the cross entry).
+- **Exit**, on a completed 1H bar:
+  - x1020: EMA10 on the wrong side of the EMA20;
+  - xnew: a new EMA10 / EMA20 cross after entry (the literal "until it crosses");
+  - c20: a 1H close through the EMA20;
+  - c10: a 1H close through the EMA10.
+  - Optional exit on a 4H SMI flip. The stop always stays; there are no targets.
+- **Everything else:**
+  - Re-entry is allowed after any exit. One trade at a time.
+  - Size: 3 MES if the risk is ≤ 40 pts, else 1. Points are totals across contracts, gross ($5/pt per MES).
+  - No new entries on FOMC / CPI days.
+- **Bars and limits:**
+  - Indicators use the Engine 11 back-adjusted 10m series (1H = 6 × 10m on UTC hours). Prices, zones and stops are raw contract prices.
+  - Managed on 10m bars: the stop is checked on 10m highs / lows, stop first if a bar touches both.
+  - A trade open at the ESZ6 → ESH7 roll is marked at the last ESZ6 close (one case, Dec 11, 0 pts).
+  - Quick scan, not the Engine 20 chain.
+
+**Comparison:** Strategy 1 baseline 24 trades, +346.25, DD 268. Strategy 1 + fix 1 (E4 memory 60): 31 trades, +668.5, DD 268.
+
+**The owner's rules as I read them (main version: SMI cross, zone entry (a), zone stop, exit x1020): 48 trades, 40% winners, −334.25 pts (−$1,671), average win +58.1 / loss −49.6, max DD 826, losing streak 5, 13 h a trade; Oct −70 / Nov −336.5 / Dec +72.25. It does not work.** With the literal "new cross" exit: 35 trades, −495.5, DD 1,222. Many entries come on a pullback that has already turned the 1H EMAs, so the trend exit fires within an hour or the stop is hit.
+
+| Version | Trades | Win % | Pts | $ | Avg win / loss | Max DD | LS | Hrs | Oct / Nov / Dec |
+|---|---|---|---|---|---|---|---|---|---|
+| Main: cross, zone (a), zone stop, x1020 | 48 | 40 | −334.25 | −1,671 | 58.1 / −49.6 | 826.25 | 5 | 13.3 | −70 / −336.5 / +72.25 |
+| … exit c20 / c10 | 57 / 62 | 40 / 44 | −305.75 / −212 | | | 762 / 462 | 4 | 8.2 / 4.2 | |
+| … exit xnew (literal "until it crosses") | 35 | 29 | −495.5 | −2,477 | 108.6 / −63.3 | 1,222 | 9 | 21 | −276 / −267.75 / +48.25 |
+| cross, zone (c) touch + close back, zone stop, x1020 | 74 | 43 | −470.5 | | | 603 | 5 | 13.4 | |
+| cross, Engine 3 GO (b), zone stop, x1020 | 5 | 40 | −60.75 | | | 225.5 | 3 | 26.5 | |
+| slope, zone (a), zone stop, xnew | 28 | 43 | +552.25 | +2,761 | 118.2 / −54.1 | 320.75 | 4 | 29.5 | −136.25 / +640.25 / +48.25 |
+| slope, zone (a), pull stop, c10 | 54 | 37 | +245.5 | | 59.4 / −27.7 | 303.75 | 4 | 3.2 | −199.5 / +220 / +225 |
+| slope, Engine 3 GO (b), pull stop, c10 | 9 | 56 | +473.25 | | 120 / −31.7 | 66.75 | 2 | 8.1 | +10.5 / +221.25 / +241.5 |
+| **slope, 1H EMA20 dip, pull stop, c10 (best single)** | 77 | 38 | **+1,144** | **+5,720** | 104.8 / −40.3 | **435.25** | 5 | 9.9 | **−226** / +645 / +725 |
+| … same, exit c20 / x1020 / xnew | 60 / 38 / 32 | 32 / 32 / 31 | +419.75 / +353.25 / +387 | | | 315 / 399 / 399 | 7 / 6 / 6 | | Dec −254 at x1020 / xnew |
+| … same with SMI **cross** direction, exits c10 / c20 / x1020 / xnew | 76 / 56 / 37 / 32 | | −67.75 / +104.5 / −249 / −228 | | | 372–572 | 5–8 | | |
+| slope, zone (c) + 1H dip, pull stop, c10 | 159 | 36 | +1,562.25 | +7,811 | 82.2 / −32.1 | 776 | 12 | 6.3 | −327.5 / +717.25 / +1,172.5 |
+| 1H EMA10/20 cross entry (any direction mode) | 11–17 | 9–41 | −416 to +458 | | | 198–419 | 3–8 | | |
+
+**Grid (the first 104 variants; every exit choice was run with and without the SMI-flip exit):**
+- **Direction:** slope median +280 (36 of 48 positive); cross median −212 (16 of 56).
+- **Stop:** pullback −2 median +174 (40 of 60); zone stop median −151 (12 of 44).
+- **Exit:** c10 median +180; x1020 −61; c20 −26.
+- **Entry:** Engine 3 GO (b) median +202 on only 5–9 trades; 1H dip +353; zone (a) +92; zone (c) −238.
+- **SMI-flip exit:** changes little.
+
+**Verdict: NOT PROVEN. Do not trade it.**
+1. **The owner's rules as read lose money** (−334; −496 with the literal cross exit).
+2. **Every positive version needs the SMI "slope" direction.** The same entries with the SMI cross (the pane's usual reading) lose or are flat. That is a fragile dependence on one definition.
+3. **The best version is the best of 122 and depends on three trades.** Dec 16 (+648.75), Nov 9 (+421.5) and Nov 4 (+383.25) add up to +1,453, more than its +1,144 total; the other 74 trades lose about 310. October loses at every positive setting. Max drawdown is 435–776, against Strategy 1's 268.
+4. **Sample: 77–159 trades is meaningful for the count, but one regime.** Two months of mostly two-way trade with a few big runs. A trend-ride makes its money from the few big runs and bleeds in between, as it did here (31–38% winners).
+
+What would make it worth a second look:
+- the owner's exact definitions (is "SMA" the SMI slope or its cross; which 1H cross exits);
+- a longer window (the 4-month run, Aug – Dec);
+- the real Engine 20 chain with 1m bars.
+
+**Trades of the best single version (slope, 1H EMA20 dip, pullback stop, exit on a 1H close through the EMA10).** Raw contract prices:
+
+| In (AZ) | Side | C | Entry | Stop | Exit | Reason | Out (AZ) | Pts | Hours |
+|---|---|---|---|---|---|---|---|---|---|
+| 10-20 13:00 | LONG | 3c | 7759 | 7744.25 | 7772.75 | 1H close < EMA10 | 10-20 23:00 | 41.25 | 10h |
+| 10-21 01:00 | LONG | 3c | 7774.75 | 7763.25 | 7763.25 | STOP | 10-21 01:40 | -34.5 | 0.7h |
+| 10-21 04:00 | LONG | 3c | 7770 | 7756 | 7756 | STOP | 10-21 07:10 | -42 | 3.2h |
+| 10-21 08:00 | LONG | 3c | 7776 | 7749 | 7774.75 | 1H close < EMA10 | 10-21 16:00 | -3.75 | 8h |
+| 10-22 08:00 | SHORT | 1c | 7698.5 | 7744.5 | 7711.25 | 1H close < EMA10 | 10-22 16:00 | -12.75 | 8h |
+| 10-23 00:00 | SHORT | 3c | 7701.25 | 7711.75 | 7711.75 | STOP | 10-23 01:30 | -31.5 | 1.5h |
+| 10-23 02:00 | SHORT | 3c | 7701 | 7714.25 | 7691.25 | 1H close < EMA10 | 10-23 08:00 | 29.25 | 6h |
+| 10-23 09:00 | SHORT | 3c | 7692.75 | 7699.25 | 7686.5 | 1H close < EMA10 | 10-25 16:00 | 18.75 | 55h |
+| 10-25 17:00 | SHORT | 3c | 7664.75 | 7691.75 | 7672 | 1H close < EMA10 | 10-25 21:00 | -21.75 | 4h |
+| 10-26 00:00 | SHORT | 3c | 7666.75 | 7683 | 7683 | STOP | 10-26 01:50 | -48.75 | 1.8h |
+| 10-26 04:00 | SHORT | 3c | 7663.25 | 7688 | 7688 | STOP | 10-26 05:00 | -74.25 | 1h |
+| 10-26 23:00 | LONG | 3c | 7717.5 | 7704.75 | 7708 | 1H close < EMA10 | 10-27 00:00 | -28.5 | 1h |
+| 10-27 02:00 | LONG | 3c | 7715.5 | 7697.75 | 7723.25 | 1H close < EMA10 | 10-27 07:00 | 23.25 | 5h |
+| 10-27 07:00 | LONG | 3c | 7723.25 | 7716.25 | 7716.25 | STOP | 10-27 07:10 | -21 | 0.2h |
+| 10-27 08:00 | LONG | 3c | 7748.5 | 7710.5 | 7762.25 | 1H close < EMA10 | 10-28 08:00 | 41.25 | 24h |
+| 10-29 01:00 | SHORT | 3c | 7747.75 | 7767.25 | 7759.75 | 1H close < EMA10 | 10-29 02:00 | -36 | 1h |
+| 10-29 04:00 | LONG | 3c | 7768.5 | 7754.75 | 7754.75 | STOP | 10-29 05:00 | -41.25 | 1h |
+| 10-29 08:00 | SHORT | 3c | 7746.25 | 7763.75 | 7763.75 | STOP | 10-29 08:40 | -52.5 | 0.7h |
+| 10-29 10:00 | SHORT | 3c | 7754.5 | 7763.75 | 7754 | 1H close < EMA10 | 10-29 13:00 | 1.5 | 3h |
+| 10-29 14:00 | SHORT | 1c | 7710.25 | 7759.75 | 7643 | 1H close < EMA10 | 11-01 17:00 | 67.25 | 75h |
+| 11-01 21:00 | LONG | 3c | 7651.25 | 7642.25 | 7642.25 | STOP | 11-02 00:40 | -27 | 3.7h |
+| 11-02 03:00 | LONG | 3c | 7652.5 | 7637.75 | 7637.75 | STOP | 11-02 05:40 | -44.25 | 2.7h |
+| 11-02 07:00 | LONG | 3c | 7650.75 | 7633.75 | 7633.75 | STOP | 11-02 10:50 | -51 | 3.8h |
+| 11-03 14:00 | LONG | 3c | 7596.25 | 7586.25 | 7586.25 | STOP | 11-03 17:20 | -30 | 3.3h |
+| 11-03 23:00 | SHORT | 3c | 7567.5 | 7572.75 | 7572.75 | STOP | 11-03 23:10 | -15.75 | 0.2h |
+| 11-04 00:00 | LONG | 3c | 7580.5 | 7562.25 | 7708.25 | 1H close < EMA10 | 11-04 19:00 | 383.25 | 19h |
+| 11-04 23:00 | LONG | 3c | 7694.75 | 7689 | 7689 | STOP | 11-05 07:40 | -17.25 | 8.7h |
+| 11-05 08:00 | SHORT | 1c | 7593.75 | 7726.75 | 7409 | 1H close < EMA10 | 11-06 03:00 | 184.75 | 19h |
+| 11-06 11:00 | SHORT | 3c | 7416.5 | 7453.75 | 7434 | 1H close < EMA10 | 11-06 12:00 | -52.5 | 1h |
+| 11-06 13:00 | SHORT | 3c | 7426.25 | 7438.25 | 7420.75 | 1H close < EMA10 | 11-08 18:00 | 16.5 | 53h |
+| 11-08 20:00 | LONG | 3c | 7444.5 | 7420.25 | 7426.75 | 1H close < EMA10 | 11-08 23:00 | -53.25 | 3h |
+| 11-09 00:00 | SHORT | 3c | 7422.75 | 7437 | 7428 | 1H close < EMA10 | 11-09 02:00 | -15.75 | 2h |
+| 11-09 04:00 | LONG | 3c | 7439 | 7424.25 | 7579.5 | 1H close < EMA10 | 11-10 04:00 | 421.5 | 24h |
+| 11-10 15:00 | LONG | 3c | 7555 | 7540.25 | 7604.5 | 1H close < EMA10 | 11-11 17:00 | 148.5 | 26h |
+| 11-11 20:00 | LONG | 3c | 7619.75 | 7611.25 | 7611.25 | STOP | 11-11 21:00 | -25.5 | 1h |
+| 11-12 03:00 | LONG | 3c | 7617.5 | 7602.5 | 7612.25 | 1H close < EMA10 | 11-12 04:00 | -15.75 | 1h |
+| 11-12 08:00 | LONG | 1c | 7620.75 | 7579 | 7622.5 | 1H close < EMA10 | 11-12 13:00 | 1.75 | 5h |
+| 11-12 17:00 | LONG | 3c | 7642.25 | 7617.25 | 7621.5 | 1H close < EMA10 | 11-12 21:00 | -62.25 | 4h |
+| 11-13 03:00 | LONG | 3c | 7621.75 | 7600.25 | 7600.25 | STOP | 11-13 07:50 | -64.5 | 4.8h |
+| 11-13 08:00 | SHORT | 1c | 7585.25 | 7655.5 | 7584.75 | 1H close < EMA10 | 11-13 14:00 | 0.5 | 6h |
+| 11-15 19:00 | SHORT | 1c | 7563.25 | 7603.5 | 7564.5 | 1H close < EMA10 | 11-16 02:00 | -1.25 | 7h |
+| 11-17 06:00 | SHORT | 3c | 7439.25 | 7458 | 7412.5 | 1H close < EMA10 | 11-17 17:00 | 80.25 | 11h |
+| 11-17 19:00 | SHORT | 1c | 7368 | 7415 | 7403.75 | 1H close < EMA10 | 11-18 01:00 | -35.75 | 6h |
+| 11-18 05:00 | SHORT | 3c | 7388.5 | 7409 | 7367.25 | 1H close < EMA10 | 11-18 12:00 | 63.75 | 7h |
+| 11-20 08:00 | LONG | 1c | 7204.25 | 7136.25 | 7136.25 | STOP | 11-20 08:30 | -68 | 0.5h |
+| 11-23 02:00 | LONG | 3c | 7120.25 | 7088 | 7088 | STOP | 11-23 05:50 | -96.75 | 3.8h |
+| 11-23 07:00 | LONG | 1c | 7198.75 | 7080.5 | 7235.25 | 1H close < EMA10 | 11-24 02:00 | 36.5 | 19h |
+| 11-24 08:00 | LONG | 1c | 7228.25 | 7150.25 | 7176.5 | 1H close < EMA10 | 11-24 09:00 | -51.75 | 1h |
+| 11-24 11:00 | LONG | 1c | 7224.75 | 7167.25 | 7193.25 | 1H close < EMA10 | 11-24 13:00 | -31.5 | 2h |
+| 11-27 10:00 | LONG | 3c | 7291.75 | 7266 | 7335.5 | 1H close < EMA10 | 11-30 03:00 | 131.25 | 65h |
+| 11-30 04:00 | LONG | 3c | 7352 | 7331.5 | 7332.5 | 1H close < EMA10 | 11-30 05:00 | -58.5 | 1h |
+| 11-30 06:00 | LONG | 3c | 7346.75 | 7317.75 | 7330.75 | 1H close < EMA10 | 11-30 07:00 | -48 | 1h |
+| 11-30 09:00 | LONG | 3c | 7341 | 7312.5 | 7346.5 | 1H close < EMA10 | 11-30 14:00 | 16.5 | 5h |
+| 11-30 15:00 | LONG | 3c | 7358 | 7334 | 7366.75 | 1H close < EMA10 | 12-01 03:00 | 26.25 | 12h |
+| 12-01 08:00 | LONG | 3c | 7406 | 7367.25 | 7367.25 | STOP | 12-01 08:20 | -116.25 | 0.3h |
+| 12-01 09:00 | LONG | 1c | 7411.25 | 7357.25 | 7406.75 | 1H close < EMA10 | 12-01 17:00 | -4.5 | 8h |
+| 12-02 02:00 | LONG | 3c | 7394.5 | 7385.75 | 7394.75 | 1H close < EMA10 | 12-02 03:00 | 0.75 | 1h |
+| 12-02 03:00 | LONG | 3c | 7394.75 | 7389.25 | 7414 | 1H close < EMA10 | 12-02 14:00 | 57.75 | 11h |
+| 12-02 19:00 | LONG | 3c | 7409 | 7383 | 7410.75 | 1H close < EMA10 | 12-02 23:00 | 5.25 | 4h |
+| 12-03 08:00 | SHORT | 3c | 7380.75 | 7390.5 | 7390.5 | STOP | 12-03 08:40 | -29.25 | 0.7h |
+| 12-03 20:00 | SHORT | 1c | 7344.25 | 7412.25 | 7359.5 | 1H close < EMA10 | 12-04 04:00 | -15.25 | 8h |
+| 12-04 07:00 | SHORT | 3c | 7361.5 | 7398.25 | 7325.5 | 1H close < EMA10 | 12-06 17:00 | 108 | 58h |
+| 12-07 03:00 | SHORT | 3c | 7305.75 | 7321.75 | 7304.75 | 1H close < EMA10 | 12-07 05:00 | 3 | 2h |
+| 12-07 05:00 | SHORT | 3c | 7304.75 | 7316.5 | 7240.5 | 1H close < EMA10 | 12-07 20:00 | 192.75 | 15h |
+| 12-07 21:00 | SHORT | 3c | 7242.75 | 7250.75 | 7250.75 | STOP | 12-07 21:50 | -24 | 0.8h |
+| 12-08 04:00 | SHORT | 3c | 7247.75 | 7260.75 | 7260.75 | STOP | 12-08 04:40 | -39 | 0.7h |
+| 12-08 07:00 | SHORT | 3c | 7244.5 | 7266 | 7266 | STOP | 12-08 07:50 | -64.5 | 0.8h |
+| 12-08 08:00 | SHORT | 3c | 7247.75 | 7279.5 | 7255 | 1H close < EMA10 | 12-08 11:00 | -21.75 | 3h |
+| 12-11 06:00 | SHORT | 3c | 7052.25 | 7084 | 7048 | 1H close < EMA10 | 12-11 07:00 | 12.75 | 1h |
+| 12-11 08:00 | SHORT | 3c | 7038.5 | 7078.5 | 7078.5 | STOP | 12-11 08:40 | -120 | 0.7h |
+| 12-11 15:00 | LONG | 3c | 7082.75 | 7061.25 | 7082.75 | ROLL_MARK | 12-13 16:10 | 0 | 49.2h |
+| 12-14 08:00 | LONG | 3c | 7170.5 | 7142.25 | 7159.5 | 1H close < EMA10 | 12-14 09:00 | -33 | 1h |
+| 12-15 00:00 | SHORT | 3c | 7104.75 | 7113.75 | 7113.75 | STOP | 12-15 00:20 | -27 | 0.3h |
+| 12-15 02:00 | SHORT | 3c | 7096.75 | 7118 | 7108.25 | 1H close < EMA10 | 12-15 06:00 | -34.5 | 4h |
+| 12-15 07:00 | SHORT | 3c | 7097.25 | 7120.5 | 7005.25 | 1H close < EMA10 | 12-15 21:00 | 276 | 14h |
+| 12-16 06:00 | LONG | 3c | 7006.25 | 6989.25 | 6989.25 | STOP | 12-16 07:40 | -51 | 1.7h |
+| 12-16 11:00 | LONG | 3c | 7008 | 6988.25 | 7224.25 | 1H close < EMA10 | 12-17 23:00 | 648.75 | 36h |
+
+Main version (owner's rules as read), 48 trades: mostly 1-hour exits on the EMA10 / EMA20 condition (31) and stops (14). Biggest win: Nov 15 19:30 short 7577.5 → 7384.25 (+193.25 a contract). Biggest losers: zone-stop hits of 29–42 pts × 3 contracts (Oct 30, Nov 2, Nov 3, Nov 4, Nov 5 ×2, Nov 9 ×2, Nov 13, Nov 19 ×2, Nov 27).
