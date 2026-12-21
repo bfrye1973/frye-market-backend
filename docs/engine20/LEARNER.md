@@ -673,3 +673,49 @@ Open last trade: Aug–Dec is a long from Dec 16 worth +366 at Dec 18 (G 0–3);
 - Stop / 50-pt skip on this rule: **REJECTED.**
 - Untested idea for the owner: exit on the closed-4h cross (as in L6 A) and use gap ≥ 3 only for entry. Not run here.
 - Chart: `/home/claude/work/smi-gap-rule.png` (not in the repo). Scripts: `/tmp/smi-learner/gap.mjs`, `gap1–3.mjs` (not in the repo, no bars committed).
+
+## L8 — Gap entry + closed-4h exit (Dec 20 2026, owner OK 20:24 AZ)
+
+Rule: exit as in L6 A, i.e. go flat at the next 1h open once the **closed** 4h SMI is against the trade, judged from the first 4h close after entry, so 1h flicker never exits. Entry when flat: live (forming-4h, closed-1h) gap ≥ G in the SMI's direction, filled at the next 1h open. Same data, costs, and no-lookahead rules as L7. Base SHA 0f78f91. **Variants: 14** (running total for L7 + L8: 78). Sample: 25–73 trades a period = early read; any slice under 30 = too few to judge.
+
+**Did it beat Version A in both periods? No.** The best L8 version (gap 3 + pullback 10) beats A in Aug–Dec but not in Mar–Jul.
+
+| Rule | Period | Trades | Net | PF (with / without open last) | Win % | Avg win / loss | Biggest loss | Max DD | Late (avg pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| L6 A (pullback10, 4h-candle stop, 50 cap, 4h exit) | Mar–Jul | 47 | +469 | 1.74 / 1.74 | 32 | +73 / −20 | −48 | 158 | 15 |
+| | Aug–Dec | 36 | +680 | 2.61 / 1.92 | 39 | +79 / −19 | −47 | 96 | 24 |
+| L7 gap 3 (flat on 1h cross) | Mar–Jul | 73 | +188 | 1.11 / 1.14 | 37 | +71 / −37 | −90 | 287 | 19 |
+| | Aug–Dec | 57 | +769 | 1.72 / 1.38 | 49 | +66 / −37 | −96 | 216 | 20 |
+| L8 gap 2 | Mar–Jul | 73 | +116 | 1.06 / 1.09 | 42 | +65 / −45 | −186 | 485 | 13 |
+| | Aug–Dec | 55 | +530 | 1.35 / 1.11 | 47 | +78 / −52 | −206 | 374 | 19 |
+| **L8 gap 3** | Mar–Jul | 65 | +294 | 1.19 / 1.23 | 46 | +61 / −44 | −118 | 316 | 17 |
+| | Aug–Dec | 51 | +452 | 1.32 / 1.06 | 45 | +82 / −51 | −206 | 332 | 24 |
+| L8 gap 5 | Mar–Jul | 49 | +60 | 1.05 | 41 | +68 / −45 | −118 | 273 | 28 |
+| | Aug–Dec | 46 | +273 | 1.19 / 0.97 | 43 | +85 / −55 | −207 | 314 | 36 |
+| L8 scaled (0.75 × median gap of 20 4h) | Mar–Jul | 71 | +240 | 1.16 / 1.19 | 41 | +61 / −37 | −116 | 271 | 17 |
+| | Aug–Dec | 51 | +362 | 1.25 / 0.99 | 45 | +79 / −52 | −206 | 315 | 27 |
+| (a) L8 gap 3 + 4h-candle stop + 50 skip | Mar–Jul | 63 | +370 | 1.37 | 37 | +60 / −25 | −50 | 320 | 17 |
+| | Aug–Dec | 51 | +18 | 1.02 | 24 | +84 / −25 | −51 | 265 | 28 |
+| **(b) L8 gap 3 + pullback 10 (best)** | Mar–Jul | 39 | +348 | 1.42 / 1.42 | 46 | +66 / −40 | −124 | 248 | 19 |
+| | Aug–Dec | 29 | +944 | 3.53 / 2.75 | 59 | +77 / −31 | −74 | 106 | 34 |
+| (b) + stop + 50 skip | Mar–Jul | 41 | +310 | 1.55 | 34 | +62 / −21 | −48 | 151 | 18 |
+| | Aug–Dec | 25 | +466 | 2.44 / 1.54 | 40 | +79 / −22 | −47 | 107 | 29 |
+
+Other variants tried (not in the table):
+- Pullback 5: Mar–Jul −16 (PF 0.98), Aug–Dec +868 (PF 2.98).
+- Pullback 15: Mar–Jul +304 (PF 1.37), Aug–Dec +543 (PF 2.42).
+- Stop + 50 skip with gap 2: +400 / +290. With gap 5: +245 / +399.
+- Require the closed 4h SMI to agree at entry (gap 2 / 3 / 5): +119 / +365 / −15 in Mar–Jul, +505 / +414 / +246 in Aug–Dec.
+
+**Findings**
+1. Plain gap entry + 4h exit is worse than L7 in Aug–Dec and worse than A in both periods. Without a stop, a trade stays open through a fake until the 4h close: biggest loss −206. Gap 3 is the best of 2 / 3 / 5 in Mar–Jul. All three are below A.
+2. (a) Stop + 50 skip helps Mar–Jul (+294 → +370) and hurts Aug–Dec (+452 → +18). It does not help in both periods: **REJECTED**.
+3. (b) Pullback 10 on top of gap 3 helps in both periods compared with L8 gap 3 (+294 → +348, +452 → +944), so it is kept. Aug–Dec holds in both halves: Aug 20 – Oct 16 has 17 trades, +263, PF 2.56; Oct 19 – Dec 18 has 12 trades, +681, PF 4.34 / 2.90. Both halves are too few to judge alone. The Mar–Jul neighbours are weak: pullback 5 loses (−16), pullback 15 gives +304. Pullback 10 is not a broad plateau there.
+4. Compared with A, (b) wins Aug–Dec (+944 vs +680, PF 3.53 / 2.75 vs 2.61 / 1.92) and loses Mar–Jul (+348 vs +469, PF 1.42 vs 1.74, biggest loss −124 vs −48, DD 248 vs 158). The difference from A is gap ≥ 3 in place of the 2h hold, and no stop. The missing stop is what makes the Mar–Jul losses bigger.
+
+**Status**
+- L8 plain gap entry (2 / 3 / 5 / scaled): **REJECTED**. It is worse than A in both periods.
+- (a) stop + 50 skip: **REJECTED**. It helps one period only.
+- (b) gap 3 + pullback 10, no stop: **PROPOSED for paper side by side with A**. It is not a replacement for A. Early read; it beats A in one period only.
+- A stays the best rule tested in both periods.
+- Chart: `/home/claude/work/smi-gap3-4hexit.png` (not in the repo). Scripts: `/tmp/smi-learner/g8.mjs`, `g8b.mjs`, `gapplot8.py` (not in the repo, no bars committed).
