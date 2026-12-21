@@ -307,7 +307,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   let owner = null, ownerSinceMs = null, pending = null, go = null, ended = null, lastChecks = null, negotiating = false;
   const closesSides = [];
   const own = (side, b, how) => {
-    owner = side; ownerSinceMs = b.closeTimeMs;
+    if (owner !== side) { owner = side; ownerSinceMs = b.closeTimeMs; }
     closesSides.length = 0; // a take + hold or a strong break ends the negotiation: count crossings from here
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
@@ -318,7 +318,10 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   // Ending a GO (owner Dec 21, §00 4b): the side keeps the zone; only reaching the next zone ends it. An Engine 22 kill
   // ends the GO and blocks every new trade (the cage), but does not change who owns the zone (owner 13:15).
   const LOSES_ZONE = new Set(["REACHED_NEXT_ZONE"]);
+  // Every end is written to the ledger, whatever the reason: a dead GO never depends on the candles or the zone list being
+  // read the same way again next cycle.
   const endGo = (why, atMs) => {
+    if (book.get(go.key)?.status !== "ENDED") ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason: why, atMs });
     ended = { side: go.side, startMs: go.startMs, endMs: atMs, reason: why };
     events.push({ atMs, type: "GO_ENDED", side: go.side, reason: why });
     go = null;
@@ -360,14 +363,15 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
     }
     // 2) a new take: a 10m close across the midline from the other side (a strong break out of a negotiation owns at once)
     const takeSide = s === "ABOVE" && lastSide === "BELOW" ? "LONG" : s === "BELOW" && lastSide === "ABOVE" ? "SHORT" : null;
-    if (takeSide && takeSide !== owner) {
+    // also when the owner takes it back: its hold or strong break ends the negotiation the same way
+    if (takeSide) {
       events.push({ atMs: b.closeTimeMs, type: "TOOK_MIDLINE", side: takeSide, close: b.close });
       if (cfg.heldCloses <= 0) { pending = null; own(takeSide, b, "TAKE"); }
       else if (wasNegotiating && strongBreak(takeSide, b, z, cfg)) { pending = null; own(takeSide, b, "STRONG_BREAK_OUT_OF_NEGOTIATION"); }
       else pending = { side: takeSide, idx: i, held: 0 };
     }
     if (s !== "AT") { lastSide = s; closesSides.push(s); }
-    // negotiation: inside the zone, the last N closes switched sides of the midline >= M times since the last change of owner
+    // negotiation: inside the zone, the last N closes switched sides of the midline >= M times since a side last took and held it
     const w = closesSides.slice(-cfg.negotiationWindowCloses);
     let sw = 0;
     for (let k = 1; k < w.length; k++) if (w[k] !== w[k - 1]) sw++;
@@ -402,14 +406,13 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
     else if (c.confirmed && !negotiating && go?.side !== c.side) formGo(c.side, b, isLast, next5);
   }
 
-  // at "now": Engine 22 kill and the no-fill clock between candles — written to the ledger so the GO can never come back
-  const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now); };
+  // at "now": Engine 22 kill and the no-fill clock between candles
   // a GO the ledger already ended (e.g. by an Engine 22 kill between candles) stays dead, even if the kill has cleared
   if (go) { const e = book.get(go.key); if (e?.status === "ENDED" && num(e.atMs) !== null && e.atMs <= now) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs); }
   // Engine 22 kill (owner Dec 7 / Dec 21 13:15 "we can't take a trade. It doesn't matter what side we're on"): the open GO
   // ends (dead for good, kept in the ledger) and the cage blocks every new GO, both sides, while the count is killed.
-  if (go && engine22?.countKilled === true) endNow("ENGINE22_COUNT_KILLED");
-  if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
+  if (go && engine22?.countKilled === true) endGo("ENGINE22_COUNT_KILLED", now);
+  if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", now);
 
   const reasons = [];
   if (pending) reasons.push(`WAITING_FOR_HOLD: ${pending.side} took the midline, needs ${cfg.heldCloses} more 10m close holding`);

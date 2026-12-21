@@ -302,10 +302,10 @@ test("a missing 10m candle cannot create a GO", () => {
 });
 
 test("negotiation: a confirmation during it gives no GO; a strong break ends it and it does not come straight back", () => {
-  // 7404 / 7412 / 7404: two switches; the last candle is a full-body turn under the EMA with a 5m follow-through
-  const n = TAIL + 14, tail = [7404, 7403, ...Array(10).fill(7407), 7410.5, 7407, 7402];
-  const over = { [n - 1]: { open: 7410.5, high: 7411, low: 7406.75 }, [n]: { open: 7407, high: 7407.25, low: 7401.75 } };
-  const x = goShort([...tail, 7401], IN, { over, first5: { [n + 1]: 7401 } });
+  // sellers own it, one close above the midline, then a weak turn back below: two switches and the candles do confirm
+  const n = TAIL + 13, tail = [7404, 7403, ...Array(10).fill(7407), 7410.5, 7405.5];
+  const over = { [n - 1]: { open: 7407, high: 7411, low: 7406.75 }, [n]: { open: 7410.5, high: 7410.75, low: 7405.25 } };
+  const x = goShort([...tail, 7405], IN, { over, first5: { [n + 1]: 7405 } });
   const r = x.at(n);
   assert.equal(r.facts.zoneRead.lastChecks.checks.every((c) => c.pass), true, "fixture: the candles do confirm " + JSON.stringify(r.facts.zoneRead.lastChecks));
   assert.equal(r.facts.zoneRead.negotiating, true, "fixture: negotiating");
@@ -355,4 +355,54 @@ test("outside the zone: above the top, below the bottom, or a 5m close that alre
 test("absence: 110 minutes away still keeps the owner", () => {
   const x = goShort([7404, 7400, 7392, 7384, ...Array(10).fill(7382), 7395, 7397]);
   assert.equal(x.r.facts.zoneRead.owner, "SHORT");
+});
+
+test("every end is saved: a GO that ended never comes back when the zone list or a candle reads differently later", () => {
+  // SHORT GO, then price reaches the next zone below, then comes back into the zone
+  const x = goShort([7404, 7396, 7388, 7383, 7392, 7393]);
+  const s = x.all.find((r) => r.call === "SHORT").go;
+  const nz = { id: "below", low: 7360, high: 7388 };
+  const bars = candles([...FROM_ABOVE, 7436, 7424, 7414, 7404, 7396, 7388, 7383, 7392, 7393]);
+  const led = [{ key: s.key, side: "SHORT", startMs: s.startMs, status: "LIVE", atMs: s.confirmedAtMs }];
+  const now = s.startMs + 45 * MIN, p = { ...IN, bars10m: bars.filter((b) => b.startMs + TEN <= now), bars5m: [], now };
+  const a = decideV8({ ...p, zones: [IN.zone, nz], ledger: led });
+  assert.equal(a.call, "WAIT");
+  assert.equal(a.go.lastEnded.reason, "REACHED_NEXT_ZONE");
+  const end = a.ledgerUpdates.filter((e) => e.key === s.key);
+  assert.deepEqual(end.map((e) => [e.status, e.reason]), [["ENDED", "REACHED_NEXT_ZONE"]]);
+  assert.equal(decideV8({ ...p, zones: [], ledger: led }).call, "SHORT", "fixture: without the saved end it would come back");
+  const again = decideV8({ ...p, zones: [], ledger: end });
+  assert.equal(again.call, "WAIT", "the zone list failed for one cycle");
+  assert.ok(!again.ledgerUpdates.some((e) => e.key === s.key), "saved once");
+});
+
+test("the other side's hold ends the GO for good, even if that candle is revised", () => {
+  const closes = [...FROM_ABOVE, 7436, 7424, 7414, 7404, 7404, 7414, 7415], bars = candles(closes);
+  const T = bars[NA + 2].startMs + TEN, key = `z|SHORT|${T}`;
+  const led = [{ key, side: "SHORT", startMs: T, status: "LIVE", atMs: T + 6 * MIN }];
+  const p = { ...IN, bars5m: [], now: bars.at(-1).startMs + TEN + MIN };
+  const a = decideV8({ ...p, bars10m: bars, ledger: led });
+  assert.equal(a.go.lastEnded?.reason, "OTHER_SIDE_TOOK_AND_HELD_MIDLINE", a.reasons.join(" | "));
+  const end = a.ledgerUpdates.filter((e) => e.key === key);
+  assert.equal(end[0]?.status, "ENDED");
+  const revised = bars.map((b, i) => (i === bars.length - 1 ? { ...b, close: 7404, low: 7403 } : b));
+  assert.equal(decideV8({ ...p, bars10m: revised, ledger: led }).call, "SHORT", "fixture: without the saved end it would come back");
+  assert.equal(decideV8({ ...p, bars10m: revised, ledger: end }).call, "WAIT");
+});
+
+test("an opposite GO that forms saves the end of the open one", () => {
+  const closes = [...FROM_ABOVE, 7436, 7424, 7414], bars = candles(closes), T = bars.at(-1).startMs + TEN;
+  const key = `z|LONG|${T - TEN}`, led = [{ key, side: "LONG", startMs: T - TEN, status: "LIVE", atMs: T - 4 * MIN }];
+  const r = decideV8({ ...IN, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: led });
+  assert.equal(r.call, "SHORT", r.reasons.join(" | "));
+  assert.deepEqual(r.ledgerUpdates.map((e) => [e.side, e.status]), [["LONG", "ENDED"], ["SHORT", "LIVE"]]);
+});
+
+test("negotiation ends the same way for the side that already owns the zone: a strong break, or a hold", () => {
+  const x = goShort([7404, 7403, 7412.5, 7405, 7412, 7401, 7400]);
+  assert.equal(x.at(TAIL + 4).facts.zoneRead.negotiating, true, "fixture");
+  assert.equal(x.at(TAIL + 4).facts.zoneRead.owner, "SHORT", "fixture: sellers already own it");
+  const r = x.at(TAIL + 5);
+  assert.equal(r.facts.zoneRead.negotiating, false);
+  assert.equal(r.facts.zoneRead.ownerSinceMs ?? null, x.at(TAIL + 2).facts.zoneRead.ownerSinceMs ?? null, "they own it since the first time");
 });
