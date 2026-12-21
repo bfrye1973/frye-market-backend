@@ -62,6 +62,11 @@ function asOfPrice(currentPrice, bars1m, now) {
   return { price: null, source: "NO_AS_OF_PRICE" };
 }
 
+function withIds(by, ids) {
+  const one = (x) => (x ? { ...x, ...ids } : null);
+  return { BUYERS: one(by?.BUYERS), SELLERS: one(by?.SELLERS) };
+}
+
 export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = readArchive, readZoneFeedFn = readZoneFeedFile } = {}) {
   const now = Number(args.evaluationTimeMs);
   const config = args.config ?? ENGINE4_V8_CONFIG;
@@ -128,6 +133,9 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     heldCount: vw.heldCount ?? 0,
     confirmedAtBarCloseMs: vw.confirmedAtBarCloseMs ?? null,
     bar1: vw.bar1 ?? null, bar2: vw.bar2 ?? null,
+    // Memory facts for Engine 6 (used only with ENGINE6_E4_MEMORY_ENABLED): last confirmation per side, this visit only.
+    lastConfirmedBySide: usable ? withIds(vw.lastConfirmedBySide, { candidateId: args.engine26LocationCandidate?.candidateId ?? null, zoneId: location.zoneId ?? null })
+      : { BUYERS: null, SELLERS: null },
     reason: (usable || vw.state === "OFF" ? vw.reason : `${vw.reason} [not usable: ${warnings.join(",")}]`) + (liquidity.available ? `; ${liquidity.summary}` : ""),
     visitId: sv.view.visitId, visitSource: sv.source, visitActive: sv.view.active, visitStartedAt: sv.view.startedAtMs ? new Date(sv.view.startedAtMs).toISOString() : null,
     candidateId: args.engine26LocationCandidate?.candidateId ?? null, zoneId: location.zoneId ?? null,

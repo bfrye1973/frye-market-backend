@@ -67,6 +67,7 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
     visitStartedAt: visit?.startedAtMs ? new Date(visit.startedAtMs).toISOString() : null,
     confirmedAtBarCloseMs: confirmed ? s.confirmedAtBarCloseMs ?? null : null,
     bar1: confirmed ? s.bar1 ?? null : null, bar2: confirmed ? s.bar2 ?? null : null,
+    lastConfirmedBySide: step?.lastConfirmedBySide ? Object.fromEntries(Object.entries(step.lastConfirmedBySide).map(([k, x]) => [k, x ? { ...x, candidateId: ids.candidateId, zoneId: ids.zoneId, visitId: ids.visitId } : null])) : null, // Engine 4 memory facts
   };
 }
 

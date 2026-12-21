@@ -104,3 +104,21 @@ Owner: "build it right", start using it within days, not weeks. Code: `services/
 - **Match:** zone + side, with Engine 26's visit ID as backup. GO candle close = `go.startMs`; why a GO ended = `go.lastEnded.reason`.
 - **No 20-minute freshness rule.** It was proposed Dec 18 and dropped: in the Dec 11–18 replay it blocked 0 of 7 confirmed GOs. Same visit + same side, GO ends after 60 min with no fill, and Engine 6 uses only a GO record ≤ 3 min old already keep it fresh.
 - **Blocked-GO case list:** every GO that volume blocked is logged in `docs/engine4/BLOCKED_GO_CASES.md` (time, zone, side, Engine 4's read with both bars vs normal, price +30 / +60 min). If winners keep piling up there, a narrow change is tested on replay first and the owner decides. No change before that.
+
+### Engine 4 "memory" at Engine 3's GO (Dec 20 2026, from Engine 20). Engine 4 facts LIVE Dec 21 (owner); Engine 6 rule OFF until its switch
+Joint with Engine 6's sheet: project doc `ENGINE6_E4_MEMORY_RULE_SHEET_2026-12-20.md`. Engine 6 code is behind `ENGINE6_E4_MEMORY_ENABLED` (default OFF); with it off nothing changes.
+
+**Problem.** The volume usually comes first, and Engine 3's GO comes 10–40 minutes later. By then Engine 4 is back to NONE and Engine 6 stands down (Dec 17, zone 7082–7130, GO LONG 03:20 AZ, no trade; price went to 7375).
+
+**Rule.** For a GO LONG, Engine 6 accepts BUYERS; for a GO SHORT, SELLERS. Either Engine 4's current read confirms that side (today's rule), or Engine 4 **confirmed that side earlier in this same visit** and:
+- it was a real confirmation: 2 completed 5m bars in a row on that side, inside the visit;
+- it was no more than **60 minutes** ago (owner to choose 60 or 30, and whether to count from the confirming bar or from the last bar Engine 4 still said it);
+- same visit, candidate and zone as Engine 3's GO;
+- Engine 4 is not confirming the other side right now;
+- no newer confirmation of the other side in the visit (owner to confirm; recommended yes).
+
+**Who owns what.**
+- **Engine 4 owns the memory (facts only).** It publishes `lastConfirmedBySide: { BUYERS, SELLERS }`. Each side holds `{ side, confirmedAtBarCloseMs, lastSaidAtBarCloseMs, bar1, bar2, visitId, candidateId, zoneId }` or null, for the current visit only, and is cleared on a new visit. Engine 4's own read does not change.
+- **Engine 6 owns the rule:** window, which time it counts from, same side and visit, and the opposite cancel. It keeps no copy of its own. Reason codes: `engine4Source CURRENT | MEMORY`, `ENGINE4_FROM_MEMORY`, `ENGINE4_MEMORY_*`.
+
+**Evidence (Engine 20, Oct 20 – Dec 18, FOMC/CPI out, 5m management, no cancel):** 24 trades / +346.25 pts / PF 1.49 → 31 / +668.5 / PF 1.89; same 10 losers and 268 max drawdown. Engine 20 to re-run after #1009 with: 60 vs 30, confirming bar vs last said, cancel vs no cancel (`engine4MemoryOptions`).
