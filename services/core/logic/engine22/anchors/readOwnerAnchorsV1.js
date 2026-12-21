@@ -181,6 +181,17 @@ export function minuteIi1218FromUtcV1(anchors) {
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
     callStatus: d.callStatus ?? null} : null;
 }
+// Owner 2026-12-19 13:13-13:14 AZ: Minute (i) UP developing; "minute 1 will end when submicro 1-5 end" (WAVE_RULES P1, owner-locked);
+// (i) wave (5) boxes on the Minute card. No new price anchors: points = minute.r1218.* (start, (1)-(4)), the end = submicro.r1218.w5.high.
+export const MINUTE_I_TIED_1219_DECISION_ID = "minute-i-tied-submicro-20261219";
+export function minuteITied1219FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_I_TIED_1219_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : []} : null;
+}
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;

@@ -1348,6 +1348,77 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
+    // Owner 12/18 ~11:00 AZ (decision submicro-w5-up-20261218): Submicro W5 UP, end CANDIDATE. Only completed 10m bars that START at or
+    // after the decision time count (the general A8 ladder skips this stage): a high that reaches a box = TOUCHED, the highest high = W5
+    // high so far. A 10m CLOSE above the W5 end candidate = W5 still extending (not a kill); a 10m CLOSE below W4 = end-confirm condition
+    // met (the owner confirms); a 10m CLOSE below W2 = count dead, owner recounts (alerts, not stops). A wick alone is none of these.
+    {
+      const cd=nov29?.submicro;
+      if(cd?.submicroW5Up1218===true){
+        const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),X=finite(cd.w5Extending?.price),C=finite(cd.endConfirm?.price),D=finite(cd.countDeadLine?.price);
+        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+        for(const b of bars){
+          if(cd.countDead)break;
+          if(!(Number.isFinite(decMs)&&b.t>=decMs))continue;
+          const iso=new Date(b.t+600000).toISOString();
+          if(Number.isFinite(b.h)){
+            cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.h>=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString(),touchedAt:iso,touchedAtUtc:iso,touchEvidence:{verified:true,evidenceClass:"COMPLETED_CANDLE",rule:"BAR_HIGH_AT_OR_ABOVE_LEVEL"}}:lv);
+            const cur=finite(cd.highSoFar?.price);
+            if(cur===null||b.h>cur){const az=new Date(b.t-7*3600000).toISOString();cd.highSoFar={price:b.h,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`W5 high so far ${b.h.toFixed(2)}`};}
+          }
+          if(!Number.isFinite(b.c))continue;
+          if(D!==null&&b.c<D){
+            const lbl=`10m close ${b.c.toFixed(2)} below W2 ${D.toFixed(2)}: count dead, owner recounts`;
+            cd.countDead={reason:"SUBMICRO_W5_CLOSE_BELOW_W2",line:D,closeUtc:iso,close:b.c,label:lbl};cd.countVoid={reason:"SUBMICRO_W5_COUNT_DEAD",since:iso,close:b.c,line:D,label:lbl};
+            cd.status="COUNT_DEAD";cd.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;
+            const br={...cd.countDeadLine,status:"BROKEN",brokenAtUtc:iso};cd.countDeadLine=br;cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;
+          }else if(C!==null&&b.c<C&&cd.endConfirm?.status!=="MET"){
+            cd.endConfirm={...cd.endConfirm,status:"MET",metAtUtc:iso,close:b.c,label:`${cd.endConfirm.label} — condition met at ${iso} (close ${b.c.toFixed(2)}); waiting for the owner's yes`};
+            cd.status="SUBMICRO_W5_END_CONFIRM_MET_OWNER_TO_CONFIRM";
+          }else if(X!==null&&b.c>X&&cd.w5Extending?.status!=="BROKEN"){
+            cd.w5Extending={...cd.w5Extending,status:"BROKEN",brokenAtUtc:iso,close:b.c};cd.status="SUBMICRO_W5_EXTENDING";
+            cd.headline=`SUBMICRO W5 UP — STILL EXTENDING: 10m close ${b.c.toFixed(2)} above the end candidate ${X.toFixed(2)}`;
+          }
+        }
+      }
+    }
+    // Owner 12/19 13:13-13:14 AZ (decision minute-i-tied-submicro-20261219; WAVE_RULES P1 owner-locked "Minute (i) ends when Submicro 1-5
+    // ends"): Minute (i) UP developing. Its (5) boxes are TOUCHED by completed 10m highs after the (4) bar (highest high = (i) high so far);
+    // from the decision time a 10m CLOSE below the (i) start = count dead. Runs after the Submicro W5 block: when the Submicro end-confirm
+    // line is MET and the Submicro W5 is not extending, the card switches to the prebuilt (ii) DOWN card (afterEndConfirm); the Minute (ii)
+    // block below then evaluates it. If the Submicro W5 is extending, the (i) end waits for the Submicro W5 end to be updated.
+    {
+      const mc=nov29?.minute,sc=nov29?.submicro;
+      if(mc?.minuteITied1219===true){
+        const H=finite(mc.hardLimit?.price),decMs=Date.parse(mc.ownerDecision?.fromUtc??""),p=mc.w4Inner;
+        const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
+        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+        for(const b of bars){
+          if(mc.countDead)break;
+          const iso=new Date(b.t+600000).toISOString();
+          if(Number.isFinite(fromMs)&&b.t>fromMs&&Number.isFinite(b.h)){
+            mc.levels=(mc.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.h>=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString(),touchedAt:iso,touchedAtUtc:iso,touchEvidence:{verified:true,evidenceClass:"COMPLETED_CANDLE",rule:"BAR_HIGH_AT_OR_ABOVE_LEVEL"}}:lv);
+            const cur=finite(mc.highSoFar?.price);
+            if(cur===null||b.h>cur){const az=new Date(b.t-7*3600000).toISOString();mc.highSoFar={price:b.h,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`(i) high so far ${b.h.toFixed(2)}`};}
+          }
+          if(H!==null&&Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)&&b.c<H){
+            const lbl=`10m close ${b.c.toFixed(2)} below the (i) start ${H.toFixed(2)}: count dead, owner recounts`;
+            mc.countDead={reason:"MINUTE_I_CLOSE_BELOW_I_START",line:H,closeUtc:iso,close:b.c,label:lbl};
+            mc.status="COUNT_DEAD";mc.headline=`MINUTE — COUNT DEAD: ${lbl}`;mc.hardLimit={...mc.hardLimit,status:"BROKEN",brokenAtUtc:iso};mc.invalidation=mc.hardLimit;mc.mustHold=mc.hardLimit;
+          }
+        }
+        const ext=sc?.w5Extending?.status==="BROKEN",met=sc?.submicroW5Up1218===true&&sc.endConfirm?.status==="MET";
+        if(!mc.countDead&&met&&!ext&&mc.afterEndConfirm&&typeof mc.afterEndConfirm==="object"){
+          const metAt=sc.endConfirm.metAtUtc??null,pub=[mc.publishedAtUtc,metAt].filter(Boolean).sort().pop()??mc.publishedAtUtc;
+          nov29.minute={...mc.afterEndConfirm,status:"MINUTE_II_DOWN_DEVELOPING",publishedAtUtc:pub,
+            iEndConfirmed:{price:sc.w5High?.price??mc.iEnd?.price??null,dateAz:sc.w5High?.dateAz??null,timeAz:sc.w5High?.timeAz??null,confirmedAtUtc:metAt,
+              rule:"Submicro end-confirm line met (owner 12/19 13:14 AZ: minute 1 will end when submicro 1-5 end)",ownerToConfirm:true},
+            previousView:{stage:mc.stage,levels:mc.levels,highSoFar:mc.highSoFar??null}};
+        }else if(met&&ext)mc.iEnd={...mc.iEnd,status:"WAITING_SUBMICRO_W5_END_UPDATE",note:"Submicro W5 still extending: the (i) end waits for the Submicro W5 end to be updated"};
+      }
+    }
     // Owner 12/17 17:45-18:03 AZ (decision minute-ii-submicro-a-20261217): Minute (ii) DOWN and Submicro A DOWN, both from the Minute (i)
     // end bar. Only completed 10m bars AFTER the (i) end bar count (the general A8 ladder skips these stages): a low that reaches a box =
     // TOUCHED, the lowest low = low so far. From the decision time: a 10m CLOSE above the (i) end = (i) not done (Minute) / A wrong
@@ -1355,7 +1426,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     // A wick alone is neither. Recomputed from the bars window each evaluation.
     for(const deg of ["minute","submicro"]){
       const cd=nov29?.[deg];
-      if(cd?.minuteIiSubmicroA1217!==true&&!(deg==="minute"&&cd?.minuteIi1218===true))continue; // 12/18: the Minute-only card, same lines
+      if(cd?.minuteIiSubmicroA1217!==true&&!(deg==="minute"&&(cd?.minuteIi1218===true||cd?.minuteIi1219===true)))continue; // 12/19: the switched-in (ii) card // 12/18: the Minute-only card, same lines
       const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null,P=deg==="submicro"?finite(cd.parentMustHold?.price):null;
       const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),p=deg==="minute"?cd.w1?.high:cd.aStart;
       const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
@@ -1389,41 +1460,6 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           const lbl=`10m close ${b.c.toFixed(2)} below the Minute (i) start ${P.toFixed(2)}: Minute count dead, Submicro A void, owner recounts`;
           cd.countVoid={reason:"SUBMICRO_A_PARENT_MINUTE_COUNT_DEAD",since:closeUtc,close:b.c,line:P,label:lbl};
           cd.status="COUNT_VOID";cd.headline=`SUBMICRO — ${lbl}`;cd.parentMustHold={...cd.parentMustHold,status:"BROKEN",brokenAtUtc:closeUtc};
-        }
-      }
-    }
-    // Owner 12/18 ~11:00 AZ (decision submicro-w5-up-20261218): Submicro W5 UP, end CANDIDATE. Only completed 10m bars that START at or
-    // after the decision time count (the general A8 ladder skips this stage): a high that reaches a box = TOUCHED, the highest high = W5
-    // high so far. A 10m CLOSE above the W5 end candidate = W5 still extending (not a kill); a 10m CLOSE below W4 = end-confirm condition
-    // met (the owner confirms); a 10m CLOSE below W2 = count dead, owner recounts (alerts, not stops). A wick alone is none of these.
-    {
-      const cd=nov29?.submicro;
-      if(cd?.submicroW5Up1218===true){
-        const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),X=finite(cd.w5Extending?.price),C=finite(cd.endConfirm?.price),D=finite(cd.countDeadLine?.price);
-        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
-        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
-        for(const b of bars){
-          if(cd.countDead)break;
-          if(!(Number.isFinite(decMs)&&b.t>=decMs))continue;
-          const iso=new Date(b.t+600000).toISOString();
-          if(Number.isFinite(b.h)){
-            cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.h>=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString(),touchedAt:iso,touchedAtUtc:iso,touchEvidence:{verified:true,evidenceClass:"COMPLETED_CANDLE",rule:"BAR_HIGH_AT_OR_ABOVE_LEVEL"}}:lv);
-            const cur=finite(cd.highSoFar?.price);
-            if(cur===null||b.h>cur){const az=new Date(b.t-7*3600000).toISOString();cd.highSoFar={price:b.h,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`W5 high so far ${b.h.toFixed(2)}`};}
-          }
-          if(!Number.isFinite(b.c))continue;
-          if(D!==null&&b.c<D){
-            const lbl=`10m close ${b.c.toFixed(2)} below W2 ${D.toFixed(2)}: count dead, owner recounts`;
-            cd.countDead={reason:"SUBMICRO_W5_CLOSE_BELOW_W2",line:D,closeUtc:iso,close:b.c,label:lbl};cd.countVoid={reason:"SUBMICRO_W5_COUNT_DEAD",since:iso,close:b.c,line:D,label:lbl};
-            cd.status="COUNT_DEAD";cd.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;
-            const br={...cd.countDeadLine,status:"BROKEN",brokenAtUtc:iso};cd.countDeadLine=br;cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;
-          }else if(C!==null&&b.c<C&&cd.endConfirm?.status!=="MET"){
-            cd.endConfirm={...cd.endConfirm,status:"MET",metAtUtc:iso,close:b.c,label:`${cd.endConfirm.label} — condition met at ${iso} (close ${b.c.toFixed(2)}); waiting for the owner's yes`};
-            cd.status="SUBMICRO_W5_END_CONFIRM_MET_OWNER_TO_CONFIRM";
-          }else if(X!==null&&b.c>X&&cd.w5Extending?.status!=="BROKEN"){
-            cd.w5Extending={...cd.w5Extending,status:"BROKEN",brokenAtUtc:iso,close:b.c};cd.status="SUBMICRO_W5_EXTENDING";
-            cd.headline=`SUBMICRO W5 UP — STILL EXTENDING: 10m close ${b.c.toFixed(2)} above the end candidate ${X.toFixed(2)}`;
-          }
         }
       }
     }

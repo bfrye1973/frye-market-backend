@@ -1,3 +1,4 @@
+import { withEngine3StopForTrade } from "../logic/strategy1/engine3StopForTrade.js";
 import {verifyEngine22HistoryMount} from "../logic/engine22/history/verifyHistoryMountV1.js";
 import {existsSync,statSync} from "node:fs";
 import {join as joinWaveHistoryPath} from "node:path";
@@ -161,9 +162,9 @@ import {
 } from "../logic/engine6/strategy1PermissionContract.js";
 
 import {
-  buildEngine7ProposedSizingPreview,
-  buildEngine7PositionSizingCompatibility,
-} from "../logic/engine7/v2/buildProposedSizingPreview.js";
+  buildEngine7SizingPreviewV3,
+  buildEngine7PositionSizingCompatibilityV3,
+} from "../logic/engine7/v3/buildEngine7Sizing.js";
 
 import {
   ES_PAPER_RISK_CONFIG,
@@ -9680,7 +9681,7 @@ const engine26 = buildEngine26PaperTradePlan({
     engine26ProposedGeometry =
       engine26.engine26ProposedGeometry || null;
     engine7SizingPreview =
-      buildEngine7ProposedSizingPreview({
+      buildEngine7SizingPreviewV3({
         engine26ProposedGeometry,
 
     engine6PaperPermission:
@@ -11542,6 +11543,19 @@ if (
      * This second deterministic build replaces it with the completed
      * Engine 27E Minute readiness object.
      */
+// Strategy 1 one stop number (owner Dec 19 14:36, switch STRATEGY1_RISK40_SIZING_ENABLED): the trade uses
+// Engine 3 v8's shown stop; the plan's stop only when Engine 3 shows none. Everything downstream
+// (Engine 7, Engine 9, Engine 8, the ticket) reads this one geometry.
+if (scalp.engine26ProposedGeometry) {
+  try {
+    scalp.engine26ProposedGeometry = withEngine3StopForTrade(
+      scalp.engine26ProposedGeometry,
+      scalp.confluence?.context?.reaction?.engine3V8 ?? null
+    );
+  } catch (err) {
+    console.error("[STRATEGY1 ENGINE3 STOP ERROR]", err?.message || err);
+  }
+}
 const engine26BMinuteGeometry =
   scalp.engine26ProposedGeometry ||
   null;
@@ -11569,26 +11583,29 @@ const engine27EMinuteReadiness =
  * Engine 7A performs no identity repair and creates no management
  * or execution authority.
  */
+const engine7MinuteInputs = {
+  engine26ProposedGeometry:
+    engine26BMinuteGeometry,
+
+  engine6PaperPermission:
+    engine6MinutePaperPermission,
+
+  engine27MinuteReadiness:
+    engine27EMinuteReadiness,
+
+  riskConfig:
+    ES_PAPER_RISK_CONFIG,
+
+  snapshotTime:
+    engine26BMinuteGeometry
+      ?.snapshotTime ||
+    result?.now ||
+    nowIso(),
+};
+
+// Engine 7: the owner's 40-point rule on the planned entry (the trade's size is decided at the fill).
 scalp.engine7SizingPreview =
-  buildEngine7ProposedSizingPreview({
-    engine26ProposedGeometry:
-      engine26BMinuteGeometry,
-
-    engine6PaperPermission:
-      engine6MinutePaperPermission,
-
-    engine27MinuteReadiness:
-      engine27EMinuteReadiness,
-
-    riskConfig:
-      ES_PAPER_RISK_CONFIG,
-
-    snapshotTime:
-      engine26BMinuteGeometry
-        ?.snapshotTime ||
-      result?.now ||
-      nowIso(),
-  });
+  buildEngine7SizingPreviewV3(engine7MinuteInputs);
 
 scalp.engine9OfficialManagementPlan =
   buildEngine9OfficialManagementPlan({
@@ -11617,7 +11634,7 @@ scalp.engine9OfficialManagementPlan =
     
 
 scalp.engine7PositionSizing =
-  buildEngine7PositionSizingCompatibility({
+  buildEngine7PositionSizingCompatibilityV3({
     engine7Sizing:
       scalp.engine7SizingPreview || null,
 

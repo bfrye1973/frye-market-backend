@@ -1443,6 +1443,103 @@ Newest at the bottom. One short entry per work session.
 - Owner 13:12: the AI makes the full call at every zone in shadow (option A); cost ~$1–3/day approved. Built: `logic/engine3/v8/ai/{prompt,parseCall}.js`, `routes/engine3V8Ai.js` (picture-job consumer, caps, saves to `/var/data/replay/engine3/v8/ai/<date>/<hhmm>.json`), examples doc (Cases 001–004, range circles, negotiation). Switch `ENGINE3_V8_AI_ENABLED` (default OFF).
 - Engine 6 (new Claude Engine 6 Manager, #446): reads the v8 record directly; Brian approved his original order rule for Engine 8 (market inside entryArea, limit at its edge if price ran past, none if against, cancel when the GO ends).
 
+## 2026-12-18 — Engine 4 Lead: after-hours floor 1.3×
+- Branch engine4-afterhours-1p3-20261218: v8 `afterHoursMinRelVol 1.3` (regular 1.0×), `minRelVolFor()`, tests 34/34. Read Engine 3 v8 (#962/#966/#968/#970) to line up: Engine 3 GO = 10m take + hold; Engine 6 still needs Engine 4 volume. Waits on owner: merge outside a zone.
+## 2026-12-18 14:06 AZ — Engine 3 Manager: Trader View v8 card preview (PR #973)
+- Built the Engine 3 v8 Trader View card with the owner's 8 items. Off by default; shows only with `?engine3=v8` or `TRADER_VIEW_ENGINE3=v8`. Display only.
+- Engine 4 (#446) asked for the GO candle close time and the GO end reason: both already in the v8 record (`go.startMs` = GO candle close time; `go.lastEnded.reason`). Visit match: zone + side first, visit ID as backup (agreed).
+- Waits on owner: approve the preview, then merge #973 (outside a zone) and set `TRADER_VIEW_ENGINE3=v8`; the dashboard app also needs to show the new fields (cage, AI).
+
+## 2026-12-18 — Engine 4 Lead: fresh-at-GO rule sheet (proposed)
+- ENGINE4.md: PROPOSED "Engine 4 must be fresh at Engine 3's GO" (last same-side bar ≤ 20 min before the GO close). Replay Dec 11–18: blocks 0 of 7 confirmed GOs; safety rail only. #971 merged (after hours 1.3×). Waits on owner: approve or drop the sheet.
+
+## 2026-12-19 — Engine 4 Lead: Engine 3 answer (issue #446), owner-approved
+- Volume stays required on every GO; 20-min freshness rule dropped. Started `docs/engine4/BLOCKED_GO_CASES.md` (3 cases: 2 missed winners in thin volume, 1 saved 31-pt loss). PR #974 updated to record the decision.
+
+## 2026-12-19 — Engine 22 Recorder: Minute (i) UP developing, end tied to the Submicro W5 end (branch `engine22-minute-i-tied-submicro-20261219`)
+- Owner 12/19 13:13–13:14 AZ; new owner-locked line in WAVE_RULES P1: "Minute (i) ends when Submicro 1–5 ends". Minute card only (E7); supersedes `minute-ii-20261218` (#965).
+- (i) wave (5) boxes from (4) 7218.50 (P3, 0.25 rounding): 7286.25 / 7328.25 (touched 12/18 07:40 / 08:40 AZ) / 7396.00 / 7421.25 / 7546.50. No (ii) boxes until the Submicro end-confirm line (10m close < 7346.75) is met with W5 not extending; then the card switches to the prebuilt (ii) DOWN card (retrace of 6922.25 → the Submicro W5 end; shared builder) in the same touch pass. The Submicro W5 touch block now runs before the Minute blocks (moved, unchanged).
+- No new price anchors (minute.r1218.* + submicro.r1218.w5.high). Placeholder go-live 2026-12-21T01:00Z; weekend: the owner merges.
+
+## 2026-12-19 — Engine 22 Recorder: Minute (i) recorded touches (reviewer #981 note 1; branch `engine22-minute-i-recorded-touches-20261219`)
+- The 12/18 touches of the Minute (i) (5) boxes (7286.25 at 07:40 AZ, 7328.25 at 08:40 AZ; 10m highs 7287.25 / 7335.50) are recorded in decision `minute-i-tied-submicro-20261219` (`recordedTouches`) and written into the card at build; "(i) high so far 7383.75 (12/18 10:20)" from the Submicro W5 end anchor. Window touching never downgrades or re-times them. Weekend (0 bars) and Monday-window tests added.
+- Not done: ESH7 level labels — the dashboard's roll display already shifts every price in card text by +63.75 (`engine22RollDisplay.js`), so ESH7 labels would show double-shifted (7286.25 → 7350.00). Labels stay stored-frame (dashboard shows ESH7). Reviewer note 3 (window-based touches on all recent cards) logged in STATE.md as a design item.
+## 2026-12-19 — Engine 8: Strategy 1 40-point sizing rule (switch OFF)
+- Owner Dec 9 rule, built for Sunday 4 PM AZ paper: risk ≤ 40 pts → 3 contracts; > 40 → 1 contract, P1 only; no valid stop → no trade. Switch `STRATEGY1_RISK40_SIZING_ENABLED` (OFF by default).
+- (Superseded by the Dec 19 14:15 rework below.) Engine 8's trade manager now manages a 1-contract trade (on main it skipped it: unmanaged). Ironbeam copy never exceeds PAPER contracts.
+- Rule sheet: `docs/strategy1/RISK40_SIZING_RULE_SHEET.md`. Adds (P2/P3 by limit) not built: Engine 8 limit-order work (#629).
+- Related suites: same 23 failures as main (pre-existing), +15 new passing tests.
+- Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.
+- Dec 19 14:15 owner (via Engine 3 review on #983): risk from the REAL entry (market fill / limit price), one stop number (v8 `stopShown` = 26B stop, else no trade). Reworked: Engine 7 checks the stop agreement; Engine 8 decides 3 vs 1 at the fill using Engine 9's `toStrategy1SingleContractP1Plan`.
+- Dec 19 14:36 owner: a stop mismatch must never block a trade. The trade uses Engine 3 v8's shown stop (it replaces 26B's), and the plan's stop only when Engine 3 shows none (`logic/strategy1/engine3StopForTrade.js`, applied in the snapshot before Engine 7).
+
+## 2026-12-19 — Engine 9 Manager (Claude, new): audit, rebuild design, Stage 1 (branch `engine9-rebuild-tests-20261219`)
+- Owner made Claude the Engine 9 Manager (writes the rebuild); ChatGPT Engine 9 helps write and double-checks every exact SHA. Thread #986.
+- Audit (project doc `claude/ENGINE9_FULL_CODE_AUDIT_2026-12-19.md`): reproduced two permanent management freezes in 28A (ambiguous same-bar stop/target; trade older than the ~3-day 1m window). Root cause: state rebuilt from bar history every cycle. Design v2 (answers ChatGPT A–I): #986 comment 7876654697.
+- Render step 0 (read-only): risk40 OFF, halfway breakeven ON, `ENGINE8_KILL_SWITCH` set (value unseen); 28A step `code=1` every cycle since 2026-12-17 15:15Z; 0 open PAPER trades. New finding J: the kill switch also stops protective management.
+- Stage 1 (tests + docs only, no trading change): `docs/engines/ENGINE9.md` draft rule sheet (R1–R12, states, pending D1–D5); golden plan tests (8) and golden lifecycle tests (8, hand-computed from the owner rules, pass on v1); reproducers R1/R2/J + P1>P2 as `todo`; shared harness `tests/helpers/engine9LifecycleHarness.js`; CI `.github/workflows/engine9.yml`.
+- Next: ChatGPT Engine 9 review at the exact SHA; Stage 2 (Plan v2 + durable state + Engine 8 outbox reconcile, no routing).
+- Waits on owner: approve ENGINE9.md and decide D1–D5; confirm whether `ENGINE8_KILL_SWITCH` is on.
+
+## 2026-12-19 — Engine 9 Manager: Stage 1b consumer goldens (branch `engine9-consumer-goldens-20261219`)
+- #988 merged on Brian's word (17:42 AZ). Owner turned PAPER back on: `ENGINE8_KILL_SWITCH` off, `STRATEGY1_RISK40_SIZING_ENABLED=1` (17:06 AZ); first cycle after the restart: 28A `code=0`, execution `code=0`, run-all ok. Scheduled read-only check after the Sunday open.
+- Stage 1b: `engine9ConsumerGoldens.test.js` runs the REAL chain (E7 → E9 → E8 adapter → executor → E10 journal → What-If / Trader View / Owner Exit → 28A) in isolated processes (`tests/helpers/engine9ChainRunner.mjs`). Cases: LONG 3, SHORT 3, 40-pt over (1 contract, P1 only, same planId), 40-pt at exactly 40.00 (3 kept), Engine 7 = 2. Full-output goldens in `tests/fixtures/engine9/`; consumer list pinned (CG6); CI now runs Engine 9 when any consumer file changes.
+- Finding CG5: an Engine 7 approval of < 3 contracts is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`), because the plan is always 3 blocks. Waits on Brian / Engine 7.
+- Next: ChatGPT review at the exact SHA; then Stage 2 (Plan v2 + state + outbox, no routing).
+
+## 2026-12-19 — Engine 9 Manager: v2 written (branch `engine9-v2-rebuild-20261219`, OFF by default)
+- Brian: "rewrite the entire script now". v2 = `logic/engine9/v2/{rules,buildPlan,advanceManagement,stateStore}.js` + `jobs/engine9ManageTradesV2.js` + `jobs/engine9ManagementStep.js` (run-all step 0 now calls the step; it runs v1 unchanged unless `ENGINE9_MANAGEMENT_MODE` is set). 1,225 lines vs v1's 3,747.
+- Tests: plan drop-in vs v1 on 3,000 random inputs (same planId); management core passes every hand-computed golden G1–G8 and fixes R1 / R2 / J / the 1025 → 1024 loosening; property tests (500 random paths: stop never loosens; any split into cycles = one cycle); runner end to end in LEGACY / SHADOW / ACTIVE. Two v2 bugs were caught by these tests and fixed before the PR (an unconfirmed target exit was treated as done; v1's breakeven record was back-applied in shadow).
+- Not wired yet: the snapshot plan (v1) and Engine 8's 3 → 1 reshape. They wait for #992, then a small PR. D4 also needs Engine 8's exit route to accept exits under the kill switch.
+- Waits on owner: merge (OFF, safe), then `ENGINE9_MANAGEMENT_MODE=SHADOW_COMPARE`; D1 / D2 / D4 / D5; ChatGPT exact-SHA review.
+
+## 2026-12-20 — Engine 9 Manager (Claude): Engine 20 alignment
+- Replied AGREE on #986 (7893755629).
+- R9 fixed in ENGINE9.md: the real fill decides; ≤ 40 → 3, even if planned 1; always 3 or 1 (#992). R13 kept as the fallback.
+- v2 `advanceManagement({ barMs })` added for 5m backtest weeks; live default unchanged.
+- #993 head 06f4fc6, #990 head c8d43cb. Tests: 113 pass, 0 fail.
+- **Waiting on:** ChatGPT review; Brian's merge of #990 then #993; Engine 20 to fix passover §3.5.
+## 2026-12-19 — Engine 7 Manager (Claude): rule sheet approved (#987)
+- Owner made Claude the Engine 7 Manager (rewrites Engine 7). ChatGPT Engine 7 checks the rules and reviews every PR at its exact SHA.
+- Audit of Engine 7 on `ef3ddf9`: the math is correct for its rules, but it's a 1,615-line file. Findings: two sizing owners when RISK40 is on (Engine 8 rescales Engine 7's fields); a 2-contract result has no plan; silent $50 (ES) fallback; Engine 7 built twice per snapshot; no rule sheet. `engine26Engine7Engine9CombinedVerification` already fails on main.
+- Owner decisions:
+  - RISK40 (≤ 40.00 pts from the real entry → 3 MES; over → 1 MES, P1 only; no valid stop → no trade). $200 per contract is the limit for 3.
+  - Forced-3 data collection retired.
+  - A 2-contract trade = C1 at P1, C2 at P2.
+  - Engines 8/9 will ask Engine 7 at the fill; no edits to their code without the owner or their owners.
+  - Hold-outside-zone setup uses the 0.25% far-edge stop (decision A).
+  - Stop moves confirmed (halfway breakeven, 50% lock after P1).
+  - RISK40 activation for PAPER by Sun Dec 20 16:00 AZ (recorded on #987).
+- `docs/engines/ENGINE7.md` added (owner-approved Dec 19 17:08 AZ). No code changed.
+- Next: ChatGPT final check of the sheet; then PR A (characterization tests + repair the broken combined test), no behaviour change.
+- Waits on owner: how Sunday's activation is done (the existing #983 switch vs waiting for the rebuild).
+
+## 2026-12-20 — Engine 22 Wave Reader: hindsight history builder for the Engine 3 backtest (#986)
+- Built `services/core/logic/engine22/backtest/buildHindsightHistoryV1.js` + job `services/core/jobs/buildEngine22HindsightHistory.js` + owner labels `services/core/data/engine22/backtest/owner-wave-points-20261220.json` (20 points, MINOR + MINUTE; running rows kept as `notPoints`).
+- Bars: the ES live-contract 10m feed (ESH7) from Aug 24 onward. Every owner price matches a 10m bar exactly in that feed. The Engine 11 `continuous=back_adjusted` series does not match (1.5–16.5 pts off before the roll).
+- Dry run on real bars (scratch only, nothing committed): 5,268 lines per degree; all points confirmed. Flags: Minute (iv) 11/12 7749 is in (i) territory (7724), so the RULEBOOK kill fires 11/11; the Minute (iv) 12/11 7182.50 is not the wave high (7193.25 at 09:30 AZ, and 7185.50 on 12/14 before the (v)), so the W5 kill fires 12/14 01:30Z.
+- Waits on owner: the confirmation rule (23.6% / 10 / 25), the W4 overlap policy (RULEBOOK vs OWNER_ACCEPTED), and whether (iv) 12/11 should be 7193.25. After that: merge, then one run on the server.
+- Owner answers (12/20 11:34 / 11:37 AZ, via the Engine 22 Manager): the 23.6% rule is approved; the 11/12 (iv) overlap is OK (OWNER_ACCEPTED, kill = W3 start 7899.75); (iv) 12/11 is now 7193.25 @ 09:30 AZ (owner said 7191.50 @ 9:15, which is not on the feed). Re-run: no count killed anywhere in the window. Remaining note: a 12/14 wick to 7197.75 before the (v) (no close above 7193.25). Waits on owner merge, then one run on the server.
+- Reviewer (PR #997 PASS WITH FIXES): the W4 kill line used the not-yet-confirmed (iv) point (a peek). Owner 12/20 12:52 AZ chose option C: the rulebook W1-end line holds while the W4 runs, and the count is revived at the (iv) confirmation close. Result: Minute W4 killed 11/11 17:20Z, revived 11/13 15:00Z; nothing else killed. A truncation test with a W4 overlap is added.
+
+## 2026-12-20 13:20 AZ — Engine 3 Manager: two owner decisions for the backtest
+- Hold-just-outside setup (Case 003): stop is the normal 0.25% beyond the far edge; the midline stop is dropped (it came before the 40-point rule). ENGINE3.md §00 item 5 updated.
+- The AI caller runs in the Strategy 1 backtest on past days (owner yes); answers saved so reruns don't call the API again. Engine 3 replay entry point ETA Mon Dec 22.
+
+## 2026-12-20 — Engine 8: replayPaperFill for the Engine 20 backtest (#986)
+- Owner 14:39 AZ: build it now. New pure `logic/trading/engine8ReplayFill.js` → `replayPaperFill({ ticket, bars1m, asOf, contract, barMinutes, switches })`.
+- Same functions as live: `selectMarketFill` (last closed bar close, 2-min freshness, now with an optional bar length for 5m days), Engine 7 `sizeStrategy1ActualEntry`, `withEngine7ActualSize`. Market only; one trade at a time; duplicates refused. 5m days flagged `FILL_ON_5M_APPROX`.
+- Live fill unchanged (the `barMs` default is 1 minute). Refactoring live to call `replayPaperFill` is a separate later PR.
+
+## 2026-12-20 15:20 AZ — Engine 3 Manager: Active Move lock removed (owner)
+- Owner 15:18: remove the "never against a running ES Active Move (Engine 29)" rule; Engine 6 removes its backstop too.
+- v8 cage: lock deleted (decide.js); AI prompt no longer says "never against a running move". Active Move still read (facts + AI-only hold-outside exception). Case 001 still blocked by 30m EMA10 + location. ENGINE3.md §00 item 2 updated. Tests 48 pass.
+
+## 2026-12-20 — Engine 20 (Backtesting): full-chain harness (#986)
+- Owner named Backtesting **Engine 20** (old `engine15*` untouched). All six engines AGREE on #986. Owner decisions today: Engine 3 is backtested on the #997 hindsight wave labels; zones as they were each day; raw contract prices (Engine 11); Active Move rule removed (E3 #1005 merged, E6 #972 pending); #993 merged.
+- New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
+- Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
+- Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
 ## 2026-12-18 — Engine 6 Manager (Claude): v2.2 fixes after ChatGPT's audit (branch `engine6-v2-fixes-20261218`)
 - 13:47 Brian set `ENGINE3_V8_ENABLED=yes`, `ENGINE6_GO_LIMIT_BACKUP_ENABLED=1`, `ENGINE6_V2_LIVE_ENABLED=1` on backend-1 (via Claude). ChatGPT's audit of #969 (#960 7852910612) found 2 critical, 1 blocking and 3 high wiring issues. Claude turned `ENGINE6_V2_LIVE_ENABLED=0` and `ENGINE6_GO_LIMIT_BACKUP_ENABLED=0` (live 13:50 AZ). `ENGINE3_V8_ENABLED=yes` stays (shadow).
 - Fixed F01–F05 with regressions (23 v2 tests); F06 safety map written, two items left open. Next: ChatGPT re-audit at the exact head; PR B (Ironbeam limit copy). Switch back on only after re-audit and Brian's OK.

@@ -57,7 +57,8 @@ test("Case 001 (Dec 16 23:05 / Dec 17 00:05): up from BELOW the zone, never reac
   assert.ok(all.every((x) => x.call === "WAIT"), "WAIT at every candle");
   assert.deepEqual(r.allowedCalls, ["WAIT"], "below the zone: LOCATION blocks both sides; above the 30m EMA10 blocks SHORT");
   const short = r.cage.locks.filter((l) => l.side === "SHORT" && !l.pass).map((l) => l.name);
-  assert.ok(short.includes("LOCATION") && short.includes("NOT_AGAINST_30M_EMA") && short.includes("NOT_AGAINST_RUNNING_ACTIVE_MOVE"));
+  assert.ok(short.includes("LOCATION") && short.includes("NOT_AGAINST_30M_EMA"));
+  assert.ok(!short.includes("NOT_AGAINST_RUNNING_ACTIVE_MOVE")); // removed by the owner Dec 20 15:18; Case 001 is still blocked by LOCATION + 30m EMA10
   // with the Engine 29 feed stale, the 30m EMA10 lock still blocks the SHORT
   const stale = live(bars, { zone: Z_DEC16, zones: ZONES, activeMove: { value: "UNKNOWN", reason: "FEED_STALE" } }).r;
   assert.equal(stale.cage.locks.find((l) => l.side === "SHORT" && l.name === "NOT_AGAINST_30M_EMA").pass, false);
@@ -258,8 +259,10 @@ test("30m EMA10 lock both ways; unknown Active Move = no vote (the EMA lock stil
   assert.deepEqual(c.allowed, { LONG: true, SHORT: false });
   c = cage({ z, price: 7110, atZone: true, healthy: true, activeMove: { value: "UNKNOWN" }, trend: trendDn });
   assert.deepEqual(c.allowed, { LONG: false, SHORT: true });
+  // Owner Dec 20 15:18: no Active Move lock any more — a running DOWN move no longer blocks the LONG the 30m line allows.
   c = cage({ z, price: 7110, atZone: true, healthy: true, activeMove: DOWN_RUNNING, trend: trendUp });
-  assert.deepEqual(c.allowed, { LONG: false, SHORT: false });
+  assert.deepEqual(c.allowed, { LONG: true, SHORT: false });
+  assert.ok(!c.locks.some((l) => l.name === "NOT_AGAINST_RUNNING_ACTIVE_MOVE"));
 });
 
 test("Location lock binds both sides: inside the zone and no more than 25% past the midline", () => {

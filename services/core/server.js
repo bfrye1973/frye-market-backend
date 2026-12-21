@@ -14,6 +14,7 @@ import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3C
 import { makeMarketReader, makeEngine3MarketReaderRouter, defaultMarketReaderDeps } from "./routes/engine3MarketReader.js"; // Engine 3 Market Reader AI (cockpit numbers; shadow; switch OFF)
 import { makeEngine29ChartReader, makeEngine29ChartReaderRouter } from "./routes/engine29ChartReader.js"; // Engine 29 Chart Reader AI (#914; shadow; switch OFF)
 import { makeEngine3V8Router } from "./routes/engine3V8.js"; // Engine 3 v8 routes (read only; ENGINE3_V8_ENABLED)
+import { makeEngine20BacktestRouter } from "./routes/engine20Backtest.js"; // Engine 20 backtest runs (read only)
 import { makeEngine3V8AiCaller, makeEngine3V8AiRouter } from "./routes/engine3V8Ai.js"; // Engine 3 v8 AI caller (shadow; ENGINE3_V8_AI_ENABLED)
 import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3Next.js"; // NEW Engine 3 routes + Engine 22 alert wake watcher (switch OFF)
 import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // Engine 22 Knowledge Base (text in git, owner pictures on disk)
@@ -286,6 +287,7 @@ const engine29ChartReader = makeEngine29ChartReader(); // 0 new data calls: Engi
 app.use("/api/v1", makeEngine29ChartReaderRouter({ reader: engine29ChartReader })); // GET /api/v1/engine29/chart-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine3V8Router()); // GET /api/v1/engine3/v8/{latest,day,ledger} — Engine 3 v8 (shadow)
 app.use("/api/v1", makeEngine3V8AiRouter({ caller: () => engine3V8AiCaller })); // GET /api/v1/engine3/v8/ai/{latest,day}
+app.use("/api/v1", makeEngine20BacktestRouter()); // GET /api/v1/engine20/backtest/runs[/:runId] (saved runs, read only)
 app.use("/api/v1", makeEngine3NextRouter()); // GET /api/v1/engine3/next/* — new Engine 3: latest, day log, wakes (off unless ENGINE3_NEXT_ENABLED=yes)
 // Engine 22 Wave Reader AI (shadow): reads Engine 3's pictures at every 10m close + on Engine 22 events; off unless
 // ENGINE22_WAVE_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the pictures). Never trades.

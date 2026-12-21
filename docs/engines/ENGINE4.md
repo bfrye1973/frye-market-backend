@@ -93,3 +93,14 @@ Owner: "build it right", start using it within days, not weeks. Code: `services/
 **Replays (Dec 14):** Dec 11 short: market + map agreed SELLERS at 12:14 at 7097.25 (8.75 below mid); v8 never confirmed; no trigger data existed then. Dec 14: market + map SELLERS from 10:40 (breadth 15%, stock volume 18%); v8 confirmed BUYERS at 10:45 -> shadow kept WAITING (market against).
 
 **Found while building (Dec 14):** Engine 6's live gate (`engine3V7LiveGate.js`, NEXT block) requires `v8.state === "CONFIRMED"`, but v8 publishes `BUYERS_CONFIRMED` / `SELLERS_CONFIRMED`, so every valid v8 confirmation is blocked as `ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID` (proof: Dec 14 10:45 snapshot). Reported to the owner; the fix belongs to the gate owner.
+
+### After-hours volume floor (owner Dec 18 2026: "lets move to 1.3")
+- After hours (Sunday open, overnight, pre-market, post-close) a bar needs **≥ 1.3× normal** for its time slot to count. Regular session stays **1.0×**.
+- Why: the Dec 17 00:05 short confirmed on a 1.11× bar. Dec 6–18 big overnight moves started at a median 2.2× (12 of 16 at ≥ 1.5×), so they still pass.
+- Dec 16–17 night check: 2-bar confirmations 23 → 15; the 00:05 sellers read is gone; the 02:30–02:40 buyers run is kept.
+
+### Engine 4 at Engine 3 v8's GO (owner-approved Dec 19 2026, via the Engine 3 Manager, issue #446)
+- **Volume is required on every GO.** LONG needs Engine 4 = BUYERS confirmed, SHORT needs SELLERS. NONE = no trade; opposite side = no trade. Engine 6 needs Engine 4's "yes", not just "no objection" (owner: "you have to have engine 4 with volume").
+- **Match:** zone + side, with Engine 26's visit ID as backup. GO candle close = `go.startMs`; why a GO ended = `go.lastEnded.reason`.
+- **No 20-minute freshness rule.** It was proposed Dec 18 and dropped: in the Dec 11–18 replay it blocked 0 of 7 confirmed GOs. Same visit + same side, GO ends after 60 min with no fill, and Engine 6 uses only a GO record ≤ 3 min old already keep it fresh.
+- **Blocked-GO case list:** every GO that volume blocked is logged in `docs/engine4/BLOCKED_GO_CASES.md` (time, zone, side, Engine 4's read with both bars vs normal, price +30 / +60 min). If winners keep piling up there, a narrow change is tested on replay first and the owner decides. No change before that.

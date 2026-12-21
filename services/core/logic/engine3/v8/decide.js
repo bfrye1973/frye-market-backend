@@ -121,11 +121,10 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     { name: "FRESH_DATA", pass: !!healthy, detail: healthy ? "10m candles, zone and visit in view" : health.join(", ") },
     { name: "TREND_LINE_READY", pass: !!trend?.ok, detail: trend?.ok ? `30m EMA${trend.len} ${trend.ema}` : (trend?.reason ?? "no trend line") },
   ];
-  const amBlocksAll = am.state === "UNKNOWN" && cfg.activeMoveStaleBlocks;
-  const amDetail = `Active Move ${am.value}${am.phase ? " " + am.phase : ""}${am.state === "UNKNOWN" ? ` (${am.reason ?? "unknown"} — ${cfg.activeMoveStaleBlocks ? "blocks" : "no vote"})` : ""}`;
+  // Owner Dec 20 15:18: the "never against a running ES Active Move" lock is REMOVED (Engine 6 removed it too).
+  // The Active Move is still read: shown in the facts for the AI, and used by the AI-only hold-outside exception below.
   const lim = r2(cfg.maxPastMidlinePctOfWidth * (z?.width ?? 0));
   for (const side of ["LONG", "SHORT"]) {
-    locks.push({ name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side, pass: !amBlocksAll && am.state !== (side === "SHORT" ? "RUNNING_UP" : "RUNNING_DOWN"), detail: amDetail });
     locks.push({ name: "NOT_AGAINST_30M_EMA", side, pass: !!trend?.ok && trend.side !== (side === "SHORT" ? "ABOVE" : "BELOW"),
       detail: trend?.ok ? `last 30m close ${trend.last30mClose} is ${trend.side} the 30m EMA${trend.len} ${trend.ema}` : "trend line not ready" });
     locks.push({ name: "LOCATION", side, pass: !!z && insideZone(price, z) && withinLocation(side, price, z, cfg),

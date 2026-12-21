@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2490,6 +2490,77 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
     submicroW5Up1218: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
   return { ...cards, submicro };
 }
+// Owner 12/19 13:13-13:14 AZ (decision minute-i-tied-submicro-20261219; WAVE_RULES P1 owner-locked line): "sir its ghoing up now down minute
+// started at low 6922 or what ever low was"; "minute 1 will end when submicro 1-5 end"; "i i want to see minute wave 1 fibs in minute card".
+// MINUTE only: (i) UP DEVELOPING from the (i) start, inner (1)-(4) complete, (5) UP in progress (= the live Submicro 1-5). Levels = the (i)
+// wave (5) boxes (P3: (4) low + length x ratio, 0.25 rounding): (1) x 0.618 / 1.0 / 1.618 and ((0) -> (3)) x 0.618 / 1.0. NO (ii) boxes
+// while (i) runs. The (i) end is TIED to the Submicro W5 end (anchor submicro.r1218.w5.high: one place): the touch layer switches this card
+// to the prebuilt (ii) DOWN card (afterEndConfirm, retrace of the (i) start -> that end) once the Submicro end-confirm line is met and the
+// Submicro W5 is not extending. Kill: a 10m close below the (i) start. Roles minute.r1218.* (points) + submicro.r1218.w5.high (end).
+export const MINUTE_I_TIED_1219_STAGE = "MINUTE_I_UP_TIED_TO_SUBMICRO_1219";
+export const MINUTE_II_1219_STAGE = "MINUTE_II_DOWN_AFTER_I_1219";
+export function applyMinuteITied1219V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const i0 = g("minute.r1218.i.start"), w0 = g("minute.r1218.w1.start"), w1 = g("minute.r1218.w1.end"), w2 = g("minute.r1218.w2.low"),
+    w3 = g("minute.r1218.w3.high"), w4 = g("minute.r1218.w4.low"), end = g("submicro.r1218.w5.high");
+  if (![i0, w0, w1, w2, w3, w4, end].every(ok)) return cards;
+  if (!(i0.price <= w0.price && w0.price < w2.price && w2.price < w1.price && w1.price < w3.price && w1.price < w4.price && w4.price < w3.price)) return cards;
+  const L1 = tick(w1.price - w0.price), L3 = tick(w3.price - w2.price), L03 = tick(w3.price - w0.price);
+  if (L3 < L1) return cards; // (3) never the shortest ((5) still running)
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const S = i0.price, F = w4.price;
+  const defs = [{ key: "i5.w1x0618", ratio: 0.618, base: L1, basis: "(1)" }, { key: "i5.w1x1000", ratio: 1, base: L1, basis: "(1)" },
+    { key: "i5.w1x1618", ratio: 1.618, base: L1, basis: "(1)" }, { key: "i5.w03x0618", ratio: 0.618, base: L03, basis: "(0)->(3)" },
+    { key: "i5.w03x1000", ratio: 1, base: L03, basis: "(0)->(3)" }];
+  const levels = defs.map(x => { const price = tick(F + x.base * x.ratio);
+    return { key: x.key, ratio: x.ratio, label: `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}`, price, basis: x.basis, status: "WATCH",
+      levelType: "MINUTE_I_W5_PROJECTION_FROM_W4", notWaveEnding: true }; }).slice(0, 6);
+  // Reviewer #981 note 1: touches already reached (decision recordedTouches: key, AZ bar start, stored-frame high) are written in here, so a
+  // window without those bars (weekend 0 bars, Monday's 120-bar window) keeps them. Kept only if the bar closed by the decision time and its
+  // high reaches the box. The touch layer only adds touches; it never removes or re-times these.
+  for (const rt of Array.isArray(dec.recordedTouches) ? dec.recordedTouches : []) {
+    const startMs = Date.parse(`${String(rt?.barStartAz ?? "").replace(" ", "T")}:00-07:00`), hi = Number(rt?.high);
+    const i = levels.findIndex(l => l.key === rt?.key);
+    if (i < 0 || !Number.isFinite(startMs) || !Number.isFinite(hi) || hi < levels[i].price || startMs + 600000 > dec.fromMs) continue;
+    const iso = new Date(startMs + 600000).toISOString();
+    levels[i] = { ...levels[i], status: "TOUCHED", touchedAt: iso, touchedAtUtc: iso, touchBarStartUtc: new Date(startMs).toISOString(), touchEvidenceAvailable: true,
+      touchEvidenceType: "RECORDED_10M_BAR", touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: hi, recorded: true } };
+  }
+  // The (ii) card that switches on when the Submicro W5 end is confirmed: same shared builder as 12/17-12/18, (i) end = the Submicro W5 end.
+  const tied = { "minute.r1219.i.start": i0, "minute.r1219.w1.start": w0, "minute.r1219.w1.end": w1, "minute.r1219.w2.low": w2,
+    "minute.r1219.w3.high": w3, "minute.r1219.w4.low": w4, "minute.r1219.i.end": end };
+  const after = applyMinuteIiSubmicroAV1({ ...cards }, tied, dec, t, { prefix: "minute.r1219", minuteStage: MINUTE_II_1219_STAGE, flag: "minuteIi1219", minuteOnly: true })?.minute;
+  const afterEndConfirm = after?.stage === MINUTE_II_1219_STAGE ? after : null;
+  const hard = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MINUTE_I_BELOW_I_START",
+    label: `KILL: a 10m close below the (i) start ${f2(S)} = count dead, owner recounts (alert; not a stop)` };
+  const killRule = cards.minute?.killRule ?? { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const minute = { degree: "minute", activeWave: "W1", direction: "UP", stage: MINUTE_I_TIED_1219_STAGE, status: "MINUTE_I_UP_DEVELOPING",
+    headline: `MINUTE (i) UP — DEVELOPING from ${f2(S)}; (5) UP running (= Submicro 1-5); (i) ends when the Submicro W5 end is confirmed`,
+    w1: { low: at(i0), high: null, length: null }, w4Inner: at(w4),
+    highSoFar: { ...at(end), source: "RECORDED_SUBMICRO_W5_END", label: `(i) high so far ${f2(end.price)} (${end.dateAz ?? "?"} ${end.timeAz ?? "?"} AZ)` },
+    iEnd: { tiedTo: "SUBMICRO_W5_END", anchorRole: "submicro.r1218.w5.high", ...at(end), status: "CANDIDATE",
+      confirmRule: "Submicro end-confirm line met (10m close below the Submicro W4) and Submicro W5 not extending",
+      label: `(i) end = the Submicro W5 end (candidate ${f2(end.price)}); confirmed only when the Submicro end-confirm line is met — then the (ii) DOWN boxes switch on` },
+    waves: [{ wave: 1, mark: "(i)", from: at(i0), to: null, status: "DEVELOPING", inner: [
+      { wave: 1, mark: "(1)", from: at(w0), to: at(w1), length: L1, status: "COMPLETE" },
+      { wave: 2, mark: "(2)", from: { price: w1.price }, to: at(w2), length: tick(w1.price - w2.price), status: "COMPLETE" },
+      { wave: 3, mark: "(3)", from: { price: w2.price }, to: at(w3), length: L3, status: "COMPLETE" },
+      { wave: 4, mark: "(4)", from: { price: w3.price }, to: at(w4), length: tick(w3.price - w4.price), status: "COMPLETE" },
+      { wave: 5, mark: "(5)", from: at(w4), to: null, status: "DEVELOPING", note: "= the live Submicro 1-5 (Submicro card)" }] }],
+    fibMethod: "MINUTE_I_W5_PROJECTION_FROM_W4", fibSource: "engine22.minuteITied1219",
+    levelsLabel: `(i) WAVE (5) BOXES from (4) ${f2(F)}: (1) ${f2(L1)} x 0.618 / 1.0 / 1.618; (0)->(3) ${f2(L03)} x 0.618 / 1.0`, levels,
+    hardLimit: hard, hardFloor: hard, invalidation: hard, mustHold: hard, structuralReference: S, structuralReferenceLabel: hard.label, killRule,
+    expectedNext: { active: true, after: "(i) END CONFIRMED", wave: "W2", direction: "DOWN", label: "(ii) DOWN after (i); its boxes switch on when the Submicro W5 end is confirmed" },
+    next: { status: "AFTER_I", label: "NEXT: (ii) DOWN — boxes switch on when the Submicro W5 end is confirmed (no numbers before)",
+      rows: [{ wave: "W2", mark: "(ii)", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "(ii) DOWN after (i) (display only)", levels: [] }], levels: [] },
+    afterEndConfirm,
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc,
+    callBy: dec.callBy ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true, supersedes: { stage: cards.minute?.stage ?? null },
+    minuteITied1219: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
+  return { ...cards, minute };
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2615,7 +2686,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/18 ~11:00 AZ: Submicro W1-W5 UP, W5 end CANDIDATE 7383.75 ESH7 with the W5 boxes (Submicro only; point in time).
   const recount9 = recount8 ? applySubmicroW5Up1218V1(recount8, card, submicroW5Up1218FromUtcV1(anchors), t) : null;
   // Owner 12/18 12:03-12:04 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes (Minute only; point in time).
-  const recount = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
+  const recount10 = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
+  // Owner 12/19 13:13-13:14 AZ: Minute (i) UP developing, its end tied to the Submicro W5 end; (i) wave (5) boxes (point in time).
+  const recount = recount10 ? applyMinuteITied1219V1(recount10, card, minuteITied1219FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

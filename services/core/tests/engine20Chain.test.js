@@ -1,0 +1,252 @@
+// Engine 20 — full-chain backtest harness (#986). Synthetic prices only (public repo; no licensed data).
+// One made-up session: price climbs into a zone from below, buyers take and hold the midline on 10m closes with
+// heavy 5m volume, then run to the next zone. The real engine functions must take the trade, size it, and manage it
+// to P1 and P2 with Engine 9's rules.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runStrategy1Chain, summarizeBacktest, engine4ForEngine6, buildTradePlan, visitIds, BACKTEST_SWITCHES } from "../logic/engine20/chain.js";
+import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
+
+const MIN = 60000;
+const T0 = Date.UTC(2099, 0, 5, 14, 0); // aligned to 10 min
+const ZONES = [{ low: 900, high: 940 }, { low: 1000, high: 1040 }, { low: 1100, high: 1140 }];
+
+// 5m closes: 14 quiet days at 960, a ramp into the zone, the take + hold of the midline, then the run to the next zone.
+function scenario({ runTo = 1125, afterRun = [] } = {}) {
+  const closes = [], vols = [];
+  const push = (c, v = 100) => { closes.push(c); vols.push(v); };
+  for (let i = 0; i < 14 * 288; i++) push(960 + (i % 2 ? 0.5 : -0.5));
+  for (let k = 1; k <= 20; k++) push(960 + k * 2, 60);             // ramp to 1000
+  for (const c of [1004, 1006, 1008, 1010, 1012, 1014]) push(c, 60); // in the zone, below the midline
+  for (const c of [1018, 1024, 1025, 1026]) push(c, 400);            // buyers take (1024) and hold (1026) with volume
+  for (let c = 1027; c <= runTo; c += 3) push(c, 150);                 // the run to the next zone
+  for (const c of afterRun) push(c, 150);
+  for (let i = 0; i < 40; i++) push(closes.at(-1), 80);
+  return { closes, vols };
+}
+
+function series({ closes, vols }) {
+  const b5 = closes.map((c, i) => {
+    const o = i ? closes[i - 1] : c, startMs = T0 + i * 5 * MIN;
+    return { startMs, closeTimeMs: startMs + 5 * MIN, time: startMs / 1000, open: o, high: Math.max(o, c) + 0.5, low: Math.min(o, c) - 0.25, close: c, volume: vols[i] };
+  });
+  const b10 = [];
+  for (let i = 0; i + 1 < b5.length; i += 2) {
+    const a = b5[i], b = b5[i + 1];
+    b10.push({ startMs: a.startMs, closeTimeMs: b.closeTimeMs, open: a.open, high: Math.max(a.high, b.high), low: Math.min(a.low, b.low), close: b.close, volume: a.volume + b.volume });
+  }
+  const b1 = [];
+  for (const b of b5) for (let k = 0; k < 5; k++) {
+    const o = b.open + ((b.close - b.open) * k) / 5, c = b.open + ((b.close - b.open) * (k + 1)) / 5;
+    b1.push({ time: (b.startMs + k * MIN) / 1000, open: o, high: Math.max(o, c) + 0.25, low: Math.min(o, c) - 0.25, close: c });
+  }
+  return { b5, b10, b1 };
+}
+
+function run(sc, opts = {}) {
+  const { b5, b10, b1 } = series(sc);
+  const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
+  const todCache = new Map();
+  const todTableAt = (t) => { const k = Math.floor(t / 86400e3); if (!todCache.has(k)) todCache.set(k, engine4V8ReplayTodTable(hist, k * 86400e3)); return todCache.get(k); };
+  const fromMs = T0 + 13 * 86400e3;
+  return runStrategy1Chain({
+    segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
+      mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: opts.fiveMinuteOnly ? Infinity : fromMs }],
+    zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
+    e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    todTableAt, aiAt: opts.aiAt ?? (() => null), tradeRule: opts.tradeRule ?? "CODE",
+  });
+}
+
+test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% rule), C2 + C3 at P2", () => {
+  const out = run(scenario());
+  assert.equal(out.trades.length, 1, JSON.stringify(out.visits.map((v) => v.saidNo), null, 1));
+  const t = out.trades[0];
+  assert.equal(t.side, "LONG");
+  assert.equal(t.entryPrice, 1026, "fill = last closed 1m close at the GO's 10m close");
+  assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
+  assert.equal(t.contracts, 3);
+  assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
+  assert.equal(t.p2, 1120);
+  assert.deepEqual(t.exits.map((x) => [x.qty, x.price, x.reason]), [[1, 1084, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"]]);
+  assert.equal(t.points, 58 + 2 * 94);
+  assert.equal(t.dollars, (58 + 2 * 94) * 5);
+  assert.equal(t.status, "CLOSED");
+  assert.equal(t.mgmtBars, "1m");
+  assert.equal(t.engine4Side, "BUYERS");
+});
+
+test("after P1 the stop locks 50% of the best profit: a drop back stops C2 + C3 at the lock, not at entry", () => {
+  // run to 1100 (P1 1084 filled, best ~ +74), then fall back through the lock (1026 + 37 = 1063)
+  const out = run(scenario({ runTo: 1100, afterRun: [1090, 1080, 1070, 1060, 1050] }));
+  const t = out.trades[0];
+  assert.equal(t.exits[0].price, 1084);
+  assert.equal(t.exits[1].reason, "STOP_EXIT");
+  assert.equal(t.exits[1].stopReason, "PROFIT_LOCK_STOP");
+  assert.ok(t.exits[1].price > 1026 && t.exits[1].price < 1084, `lock stop ${t.exits[1].price}`);
+});
+
+test("5m management weeks: same trade managed on 5m bars, flagged", () => {
+  const t = run(scenario(), { fiveMinuteOnly: true }).trades[0];
+  assert.equal(t.mgmtBars, "5m");
+  assert.ok(t.approximations.includes("FILL_ON_5M_APPROX"));
+  assert.ok(t.approximations.includes("5M_MANAGEMENT"));
+  assert.equal(t.contracts, 3);
+});
+
+test("deterministic: the same inputs twice give the same calls and trades", () => {
+  const a = run(scenario()), b = run(scenario());
+  assert.deepEqual(a.trades, b.trades);
+  assert.deepEqual(a.visits, b.visits);
+});
+
+test("AI rule: no saved AI answers -> no trades; BOTH needs the AI to agree with the code GO", () => {
+  assert.equal(run(scenario(), { tradeRule: "AI" }).trades.length, 0);
+  assert.equal(run(scenario(), { tradeRule: "BOTH" }).trades.length, 0);
+  const agree = run(scenario(), { tradeRule: "BOTH", aiAt: () => ({ aiSide: "LONG" }) });
+  assert.equal(agree.trades.length, 1);
+  const disagree = run(scenario(), { tradeRule: "BOTH", aiAt: () => ({ aiSide: "SHORT" }) });
+  assert.equal(disagree.trades.length, 0);
+});
+
+test("a visit with no trade says which engine said no", () => {
+  // no volume: Engine 4 never confirms, so Engine 6 refuses
+  const sc = scenario(); sc.vols = sc.vols.map((v, i) => (i >= 14 * 288 ? 30 : v));
+  const out = run(sc);
+  assert.equal(out.trades.length, 0);
+  const saidNo = out.visits.filter((v) => v.saidNo).map((v) => v.saidNo.engine);
+  assert.ok(saidNo.includes("E6"), JSON.stringify(saidNo));
+});
+
+test("results sheet: counts, $, R, drawdown, losing streak, sample-size bucket", () => {
+  const trades = [
+    { tradeId: "a", side: "LONG", entryTimeUtc: "2099-01-05T15:00:00Z", exitTimeUtc: "2099-01-05T16:00:00Z", points: 60, r: 0.7, contracts: 3, minutesInTrade: 60, reachedP1: true },
+    { tradeId: "b", side: "SHORT", entryTimeUtc: "2099-01-06T15:00:00Z", exitTimeUtc: "2099-01-06T16:00:00Z", points: -30, r: -1, contracts: 1, minutesInTrade: 20 },
+    { tradeId: "c", side: "SHORT", entryTimeUtc: "2099-01-07T03:00:00Z", exitTimeUtc: "2099-01-07T04:00:00Z", points: -45, r: -0.5, contracts: 3, minutesInTrade: 30 },
+  ];
+  const s = summarizeBacktest(trades, [{ traded: true }, { traded: false, saidNo: { engine: "E4" } }]);
+  assert.equal(s.trades, 3); assert.equal(s.wins, 1); assert.equal(s.losses, 2);
+  assert.equal(s.points, -15); assert.equal(s.dollars, -75);
+  assert.equal(s.profitFactor, 0.8);
+  assert.equal(s.maxDrawdownPoints, 75); assert.equal(s.longestLosingStreak, 2);
+  assert.equal(s.sampleSize, "TOO_FEW_TO_JUDGE (< 30 trades)");
+  assert.deepEqual(s.noTradeByEngine, { E4: 1 });
+  assert.equal(s.splits.short.trades, 2);
+});
+
+test("helpers: Engine 26 ids, Engine 4 -> Engine 6 record copies fields only, 26B + Engine 9 plan", () => {
+  const ids = visitIds({ low: 1000, high: 1040, id: "Z1000-1040" }, 5);
+  assert.equal(ids.visitId, "E20V-1000-1040-5");
+  const e = engine4ForEngine6({ side: null, nextState: { bar1: { startMs: 1 } } }, { ids, visit: { active: true, startedAtMs: 0 }, nowMs: 10 });
+  assert.equal(e.bar1, null, "no confirmed side -> no bars passed");
+  const { geometry, plan } = buildTradePlan({ side: "SHORT", zone: { low: 1100, high: 1140, midline: 1120 }, targetZone: { low: 1060, high: 1080 }, stop: 1143, ids, nowMs: 0 });
+  assert.equal(geometry.geometryReady, true);
+  assert.equal(geometry.target1Price, 1080, "gap 50 <= 80: P1 = the target zone's near edge");
+  assert.equal(plan.managementReady, true);
+  assert.equal(BACKTEST_SWITCHES.STRATEGY1_RISK40_SIZING_ENABLED, "1");
+});
+
+test("route: lists saved runs and serves one run; bad ids refused", async () => {
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const express = (await import("express")).default;
+  const { makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e20-"));
+  fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify({ runs: [{ runId: "E20R-1" }] }));
+  fs.writeFileSync(path.join(dir, "E20R-1.json"), JSON.stringify({ runId: "E20R-1", rules: {} }));
+  const app = express(); app.use("/api/v1", makeEngine20BacktestRouter({ env: { ENGINE20_RUNS_DIR: dir } }));
+  const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}/api/v1/engine20/backtest`;
+  try {
+    assert.equal((await (await fetch(`${base}/runs`)).json()).runs[0].runId, "E20R-1");
+    assert.equal((await (await fetch(`${base}/runs/E20R-1`)).json()).run.runId, "E20R-1");
+    assert.equal((await fetch(`${base}/runs/..%2Fetc`)).status, 400);
+    assert.equal((await fetch(`${base}/runs/E20R-2`)).status, 404);
+  } finally { srv.close(); }
+});
+
+test("job helper: 1m management only from the day a full 1m history runs to the end", async () => {
+  const { oneMinuteFrom } = await import("../jobs/engine20Backtest.js");
+  const day = (d) => Array.from({ length: 1380 }, (_, i) => ({ time: Date.parse(`${d}T00:00:00Z`) / 1000 - 2 * 3600 + i * 60 })); // session: the day before 22:00Z on
+  const bars = [...day("2099-01-06"), ...day("2099-01-08"), ...day("2099-01-09")]; // Jan 7 missing
+  const from = Date.parse("2099-01-05T07:00:00Z"), to = Date.parse("2099-01-09T23:00:00Z");
+  assert.equal(new Date(oneMinuteFrom(bars, from, to)).toISOString(), "2099-01-07T22:00:00.000Z");
+  assert.equal(oneMinuteFrom([], from, to), Infinity);
+});
+
+test("job helper: a window that ends after the last bar does not throw away the 1m history (Dec 20 run fix)", async () => {
+  const { oneMinuteFrom } = await import("../jobs/engine20Backtest.js");
+  const day = (d) => Array.from({ length: 1380 }, (_, i) => ({ time: Date.parse(`${d}T00:00:00Z`) / 1000 - 2 * 3600 + i * 60 }));
+  const bars = [...day("2099-01-06"), ...day("2099-01-07")];
+  const from = Date.parse("2099-01-06T07:00:00Z"), to = Date.parse("2099-01-09T07:00:00Z"); // window runs 2 days past the data
+  assert.equal(new Date(oneMinuteFrom(bars, from, to)).toISOString(), "2099-01-05T22:00:00.000Z");
+});
+
+test("a trade records what the AI said at the code's GO", () => {
+  const t = run(scenario(), { aiAt: () => ({ aiSide: "LONG" }) }).trades[0];
+  assert.equal(t.aiAtCodeGo, "LONG");
+  const t2 = run(scenario()).trades[0];
+  assert.equal(t2.aiAtCodeGo, "NONE");
+});
+
+test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", async () => {
+  const { eventDayLookup } = await import("../logic/engine20/chain.js");
+  const sc = scenario();
+  const { b5, b10, b1 } = series(sc);
+  const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
+  const fromMs = T0 + 13 * 86400e3;
+  const base = { segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
+      mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
+    zonesAt: () => ({ zones: ZONES, sha: "s" }), e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3) };
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const goDay = day(run(sc).trades[0].entryTimeUtc ? Date.parse(run(sc).trades[0].entryTimeUtc) : 0);
+  const out = runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: goDay, event: "CPI" }], day) });
+  assert.equal(out.trades.length, 0);
+  assert.ok(out.visits.some((v) => v.saidNo?.engine === "EVENT_DAY" && v.saidNo.reasons[0] === "NO_TRADE_ON_CPI_DAY"));
+  assert.equal(runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: "2000-01-01", event: "FOMC" }], day) }).trades.length, 1);
+});
+
+test("1m download pieces never skip a day, even when the provider's end date is exclusive (Dec 20 run fix)", async () => {
+  const { load1m, perSessionCounts } = await import("../jobs/engine20Backtest.js");
+  // a provider that returns 1m bars from 00:00Z of startDate up to (not including) 00:00Z of endDate
+  const load = async (_s, _r, from, to) => {
+    const out = []; for (let t = Date.parse(`${from}T00:00:00Z`) / 1000; t < Date.parse(`${to}T00:00:00Z`) / 1000; t += 60) out.push({ time: t });
+    return out;
+  };
+  const bars = await load1m(load, "ESX", "2099-01-05", "2099-01-20");
+  const counts = perSessionCounts(bars);
+  for (const d of ["2099-01-06", "2099-01-12", "2099-01-13", "2099-01-19", "2099-01-20"]) assert.ok(counts[d] >= 1380, `${d}: ${counts[d]}`);
+  assert.equal(new Set(bars.map((b) => b.time)).size, bars.length, "no duplicate bars");
+});
+
+test("zones route: versions in effect per session, same rule as the job, low/high put in order", async () => {
+  const { zoneVersionsInEffect, makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
+  const { zonesAtFactory } = await import("../jobs/engine3V8Backtest.js");
+  const hist = [
+    { sha: "a", committed: "2099-01-05T10:00:00-07:00", zones: [{ low: 10, high: 20 }] },          // 17:00Z -> from Jan 5 22:00Z
+    { sha: "b", committed: "2099-01-06T23:30:00Z", zones: [{ low: 40, high: 30 }] },               // after the open -> from Jan 7 22:00Z
+    { sha: "c", committed: "2099-01-07T23:59:00Z", zones: [{ low: 1, high: 2 }] },                 // same session open as d -> never used
+    { sha: "d", committed: "2099-01-08T05:00:00Z", zones: [{ low: 5, high: 6 }] },                 // -> from Jan 8 22:00Z
+  ];
+  const v = zoneVersionsInEffect(hist);
+  assert.deepEqual(v.map((x) => x.sha), ["a", "b", "d"]);
+  assert.equal(v[0].fromMs, Date.parse("2099-01-05T22:00:00Z"));
+  assert.equal(v[1].fromMs, Date.parse("2099-01-07T22:00:00Z"));
+  assert.deepEqual(v[1].zones[0], { low: 30, high: 40 });
+  assert.equal(v[0].toMs, v[1].fromMs);
+  assert.equal(v.at(-1).toMs, null);
+  // every version shown is the one the job used for that session
+  const at = zonesAtFactory(hist);
+  for (const ms of [Date.parse("2099-01-06T03:00:00Z"), Date.parse("2099-01-07T12:00:00Z"), Date.parse("2099-01-08T01:00:00Z"), Date.parse("2099-01-09T01:00:00Z")]) {
+    const shown = v.find((x) => x.fromMs <= ms && (x.toMs === null || ms < x.toMs));
+    assert.equal(shown.sha, at(ms).sha, new Date(ms).toISOString());
+  }
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const express = (await import("express")).default;
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e20z-")), "z.json"); fs.writeFileSync(f, JSON.stringify({ versions: hist }));
+  const app = express(); app.use("/api/v1", makeEngine20BacktestRouter({ zonesFile: f }));
+  const srv = app.listen(0);
+  try {
+    const j = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/engine20/backtest/zones`)).json();
+    assert.equal(j.ok, true); assert.equal(j.versions.length, 3); assert.equal(j.priceBasis, "RAW_CONTRACT");
+  } finally { srv.close(); }
+});
