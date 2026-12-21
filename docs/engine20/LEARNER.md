@@ -582,3 +582,42 @@ Periods: MAIN Oct 20 – Dec 18; OOS Jul 27 – Oct 16; extra check Mar 2 – Ju
 - C2 (C1 + last-4h-candle stop): **PROPOSED**, recommended first; it improves C1 in all 3 periods and its neighbours agree.
 - Zone confirmation: **REJECTED** on this evidence. Gap, slope, price-break, EMA, volume, middle-zone confirmations: **REJECTED** (fail at least one period).
 - Neither is proven: the check is paper days from Dec 21 on. Chart: `strategy-a-learner-best.png` (not in the repo).
+
+## L6 — Profit factor 3.0 search (Dec 20 2026, 20:07 AZ owner ask)
+
+Owner: "I need a strategy that's 3.0 and above" (profit factor). Goal set by the Engine 20 Manager: PF ≥ 3.0 net of 1 pt per trade in BOTH Aug 20 – Dec 18 and Mar 2 – Jul 24, ≥ ~15 trades each. Code-only, ES 1h back-adjusted bars, 4h SMI 48/3/3 from 5 pm CT candles (forming 4h from closed 1h bars), entry at next 1h open, stops at the stop or worse open. Base SHA 5fa28c0. **Variants tried: 409.** Sample size: 35–50 trades a period = early read; any 12–25 trade slice = too few to judge.
+
+**Result: no. Nothing reached PF 3.0 in both periods.** The best honest worse-period PF is about **1.8–1.95**.
+
+| Candidate | Period | Trades | Net pts | PF (with / without open last trade) | Win % | Avg win / loss | Biggest loss | Max DD |
+|---|---|---|---|---|---|---|---|---|
+| Baseline pullback10 (re-run in new sim) | Aug 20 – Dec 18 | 38 | +628 | 2.24 / 1.66 | 39 | +76 / −22 | −80 | 106 |
+| | Mar 2 – Jul 24 | 49 | +156 | 1.18 | 29 | +72 / −24 | −112 | 287 |
+| **A: pullback10 + skip if stop > 50 + exit on closed-4h SMI cross** | Aug 20 – Dec 18 | 36 | +680 | 2.61 / 1.92 | 39 | +79 / −19 | −47 | 96 |
+| | Mar 2 – Jul 24 | 47 | +469 | 1.74 | 32 | +73 / −20 | −48 | 158 |
+| B: A + half off at 3R, stop to breakeven | Aug 20 – Dec 18 | 36 | +501 | 2.22 / 1.80 | 44 | +57 / −21 | −47 | 96 |
+| | Mar 2 – Jul 24 | 48 | +579 | 1.95 | 40 | +63 / −21 | −48 | 135 |
+| C: as A but skip if stop > 40 | Aug 20 – Dec 18 | 35 | +743 | 3.02 / 2.23 | 43 | +74 / −18 | −46 | 87 |
+| | Mar 2 – Jul 24 | 49 | +390 | 1.60 | 27 | +80 / −18 | −41 | 158 |
+
+**Plain rules**
+- A: pullback10 entry as before; skip the trade if the stop (1 pt beyond the last closed 4h candle) is more than 50 pts away; exit when the closed 4h SMI blue crosses orange against you (not on the first 1h cross).
+- B: A, but take half off at 3× the risk and move the stop to entry +1.
+- C: A with a 40-pt risk cap.
+
+**Findings**
+1. Two changes help in both periods: **the risk cap** (30/40/50/60/75 all beat no cap on Mar–Jul; 40–60 best) and **exiting on the closed-4h cross** instead of the first 1h cross (Mar–Jul +156 → +384 alone). Both cut losers, not add winners: biggest loss −112 → −48.
+2. Aug 20 – Dec 18 PF is carried by Oct 19 – Dec 18 (A: 12 trades, PF 4.59 / 2.61, too few to judge). Aug 4 – Oct 16 for A is 25 trades, PF 1.36. The 3.0 numbers in Aug–Dec come from one strong two-month stretch plus the open Dec 17 long (+291).
+3. **Owner-zone entries (96 variants: proximity 0/5/10, midline/edge, zone/4h-candle stop, 1h/4h exit, hold 0/2, SMI start beyond ±40):** best worse-split PF 1.16–1.35 (Aug 4 – Oct 16 vs Oct 19 – Dec 18). Earlier entry at the zone lowers risk but the win rate falls to 14–35%. **REJECTED.**
+4. Exit variants tried: 4h EMA10/EMA20 close-through, trailing the last 1/2/3 closed 4h candles, breakeven at 1R/2R, partials at 2R/3R/4R, trail only after +100. None beat the closed-4h-cross exit in both periods; tight trails cut the big winners.
+5. Filters that hit PF 3–4 in ONE period and fail the other (classic overfit): daily EMA10/EMA20 side (Mar–Jul 3.1–3.8, Aug–Dec 1.76–1.86), daily SMI not stretched (Aug–Dec 4.2 / 3.05, Mar–Jul 1.59), SMI cross from beyond ±20/40/60 (Aug–Dec ~4, Mar–Jul < 1), 4h SMI room. Overnight/RTH entry, 4h EMA50 side: worse. **REJECTED.**
+6. Shorts only (A): PF 3.4 (18 trades) and 2.59 (24 trades); longs only: 2.2/1.17 and 0.9. Too few to judge and a one-sided pick after looking; noted, not proposed.
+
+**Why 3.0 is out of reach here:** the system wins ~35–40% with avg win ≈ 3.5–4× avg loss. PF 3 needs ~5× at that win rate, or ~50% wins. Every filter that got there threw away the big winners in the other period. Late entry (cross + 2h + pullback) still costs most of each move's first leg.
+
+**Status**
+- A: **PROPOSED** as the new best (both periods better than pullback10; neighbours 40–60 agree). Early read; PF ~1.7–1.9 net, not 3.
+- B: **PROPOSED** as the smoother variant (best worse-period PF 1.80 / 1.95, smaller DD).
+- C: not separate: a neighbour of A.
+- Zone entries, daily filters, SMI-extreme start, tight trails: **REJECTED.**
+- Proof still needs paper days from Dec 21 on. Chart: `/home/claude/work/strategy-a-pf-best.png` (not in the repo). Scripts: `/tmp/smi-learner/sim.mjs`, `s2–s6.mjs`, `final.mjs` (not in the repo, no bars committed).
