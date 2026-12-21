@@ -21,7 +21,7 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 |---|---|---|
 | R1 | **3 contracts, 1 / 1 / 1.** C1 exits at **P1**. C2 and C3 exit at **P2 = P3 = the destination zone's midline**. No runner, no trailing. | Nov 28 – Dec 7 |
 | R2 | **P1** = the destination zone's near edge. If the gap from entry-zone midline to target-zone midline is **more than 80 pts**, P1 = 80% of entry → target-zone edge. Engine 26B computes it; Engine 9 only checks it. | Nov 28; 90 → 80 on Dec 7 |
-| R3 | **Stop** = 0.25% beyond the far edge of the entry zone, rounded outward to the tick. Under `STRATEGY1_RISK40_SIZING_ENABLED`, it is the stop Engine 3 v8 shows, else the plan's own stop. | Nov 28; Dec 19 14:36 |
+| R3 | **Stop** = Engine 26B's `proposedStopPrice`: 11 pts past the far edge of the entry zone, rounded outward to 0.25, from the one shared rule `logic/strategy1/strategy1Stop.js` (#1026). Engine 3 v8 shows the same stop. **Engine 9 never computes a stop**; there is no 0.25% left in Engine 9 (`tests/engine9Strategy1Stop.test.js`). Was 0.25% past the edge (Nov 28 #428). | Nov 28; Dec 19 14:36; Dec 21 |
 | R4 | **Halfway breakeven.** Before P1: once price has gone at least half the way from entry to P1, the stop on all open contracts moves to the entry price. Off switch: `ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1`. | Dec 5 |
 | R5 | **50% profit lock.** After C1 exits at P1: the stop on the open contracts = entry + 50% of the best open profit since entry (mirrored for shorts), rounded toward entry to the tick. Never worse than breakeven. | Nov 28–29; 30% test reverted Dec 9 |
 | R6 | **The stop only tightens.** Nothing (a new bar, a restart, missing data) may ever move it back. | Nov 28, Dec 5 |
@@ -174,6 +174,7 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
 - 2026-12-20: v2 `advanceManagement({ barMs })`: 60000 live (default, unchanged); 300000 lets Engine 20 manage backtest weeks that have only 5m bars (Oct 20 – Nov 29). Closed-bar-only, next-bar and gap rules work in whole bars; a state never switches bar length.
+- 2026-12-21: R3 = the shared 11-pt stop from Engine 26B (owner Dec 21; brief STRATEGY1_STOP_11PT_BRIEF_ENGINES_7_8_9_20). Engine 9 had no 0.25% of its own; test added.
 - 2026-12-20: R9 corrected to the merged #992 rule and ENGINE7.md §3 (owner Dec 20 10:30: the real fill decides; ≤ 40.00 → 3 even if planned 1; always 3 or 1). Flagged by Atlas and Engine 20 on #986. R13 kept as the fallback plan for a count of 2.
 - 2026-12-19 20:30: v2 written (1,225 lines vs v1 3,747) behind `ENGINE9_MANAGEMENT_MODE` (default LEGACY_ONLY = v1 unchanged). Brian: "rewrite the entire script now".
 - 2026-12-19 19:42: Brian: the 2-contract plan uses the same halfway breakeven and 50% lock (R13).
