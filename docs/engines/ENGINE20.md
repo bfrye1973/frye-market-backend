@@ -14,7 +14,7 @@ Coordination thread: #986. Project docs: `claude/ENGINE20_BACKTESTING_PASSOVER_2
 6. **Print the limits** with every result (list below).
 
 ## The chain (`services/core/logic/engine20/chain.js`)
-The chain is evaluated on every completed 10m close. Engine 4 is stepped through every 5m close in between. While a GO is active, Engine 6 is re-checked between 10m closes at **live's measured pace** (Gate 1, Dec 21: back-to-back ~75.5 s cycles, each seeing the newest closed 1m bar; Engine 8 fills ~95 s after the bar Engine 6 saw, on fresh bars, as live does). The full live-vs-harness argument table is `docs/engine20/WIRING_TABLE.md` (Sentinel reviews it at the PR SHA).
+The chain is evaluated on every completed 10m close. Engine 4 is stepped through every 5m close in between. While a GO is active, Engine 6 is re-checked between 10m closes at **live's measured pace** (Gate 1, Dec 21: back-to-back cycles of 75.5 s RTH / 62.9 s overnight, one clock per contract segment with its phase carried across 10m closes, each seeing the newest closed 1m bar; Engine 8 fills ~95 s after the bar Engine 6 saw, on fresh bars, as live does). The full live-vs-harness argument table is `docs/engine20/WIRING_TABLE.md` (Sentinel reviews it at the PR SHA).
 
 | Step | Engine function | What the harness supplies (Engine 26 / journal / clock roles) |
 |---|---|---|

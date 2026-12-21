@@ -46,7 +46,8 @@ const asSec = (b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, cl
 
 export const ENGINE20_RUN_SCHEMA = "engine20.backtest.run.v1";
 export const LIMITS = Object.freeze([
-  "Replay, not live: Engine 3 decides on completed 10m closes; while a GO is active Engine 6 is re-checked at live's measured pace (checkCadence in the run: back-to-back ~75.5 s cycles, each seeing the newest closed 1m bar; some bars are never seen alone, as in live). Live decides ~1 min after its cycle starts; the replay stamps the check at the close of the bar it saw.",
+  "Replay, not live: Engine 3 decides on completed 10m closes; while a GO is active Engine 6 is re-checked at live's measured pace (checkCadence in the run: back-to-back cycles of 75.5 s in RTH and 62.9 s overnight, one clock per contract segment with its phase carried across 10m closes, each cycle seeing the newest closed 1m bar; some bars are never seen alone, as in live). Live decides ~1 min after its cycle starts; the replay stamps the check at the close of the bar it saw. The harness also always checks at the 10m close (slightly optimistic).",
+  "Engine 8 fills ~95 s after the bar Engine 6 saw (live fetches fresh bars at step 4); the FOMC / CPI window is checked at both moments.",
   "Before the 1m history starts, Engine 6 is re-checked at 5m closes only (ENGINE6_CHECKED_AT_5M_CLOSES_NO_1M_DATA).",
   "No Engine 26 invalidations modelled (live: built.strategy1Phase4Contract.invalidation); no inherited hard blockers (COUNT_UNCERTAIN, Engine 26 stale / terminal, kill switch): optimistic.",
   "Engine 22 = hindsight wave labels (owner wave points, #997); a point counts only after its confirmation close.",

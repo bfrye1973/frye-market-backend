@@ -42,7 +42,7 @@ export const BACKTEST_SWITCHES = Object.freeze({
   // GO-limit switch; live has it at 0 since Dec 18 13:50.
   ENGINE6_GO_LIMIT_BACKUP_ENABLED: "0",
   ENGINE6_ACTIVE_MOVE_VETO_ENABLED: "0", // live: unset (record shows activeMoveVeto: false); OFF = Engine 29 not read
-  ENGINE6_E4_MEMORY_ENABLED: "0",        // live: unset; the memory code (#1013) is a proposal, OFF
+  ENGINE6_E4_MEMORY_ENABLED: "0",        // live: unset = OFF (the memory code, #1013, is merged; the switch is off)
   ENGINE8_KILL_SWITCH: "0",
 });
 
@@ -55,19 +55,25 @@ export const BACKTEST_SWITCHES = Object.freeze({
  * (ALREADY_RUNNING otherwise). The fast trigger polls every 10 s and dispatches a cycle for each newly completed ES 1m
  * bar; a cycle takes longer than a minute, so cycles run back to back and some bars are never seen on their own
  * (ES_FAST_BAR_PIPELINE_BUSY, then the next cycle sees a newer bar). The `*\/3` cron finds the pipeline busy.
- * Model: the 10m close is a check; the next cycle starts cycleMs after the previous one and sees every bar closed by
- * then (bars only: never a bar that closes later). If no new 1m bar has closed, it waits for the next 1m close (or a
- * cron tick, which sees nothing new). The check's time is the close of the newest bar it sees (inputs = that bar).
+ * Model (deterministic: the same inputs give the same check times):
+ *   - cycles run all session, not only during a GO: the clock starts at the segment's start and its phase carries
+ *     across 10m closes, so which bars are never seen alone drifts as in live;
+ *   - a cycle lasts the measured median for its session (RTH 9:30-16:00 ET Mon-Fri: 75.5 s; otherwise 62.9 s); the
+ *     next cycle starts when it ends and sees every bar closed by then (bars only: never a bar that closes later);
+ *     if no new 1m bar has closed, it waits for the next 1m close (or a cron tick, which sees nothing new);
+ *   - a check's time is the close of the newest bar its cycle sees (inputs = bars closed by then);
+ *   - the harness also checks at every 10m close (Engine 3's candle; manager's Gate 1 rule). Live may see that bar
+ *     only inside a later cycle: slightly optimistic, named (WIRING_TABLE T1).
  * Engine 8 fills later in the same cycle (step 4, after the snapshot) and fetches its own fresh 1m bars
  * (engine8Paper.js -> fetchMarketFill, nowMs = Date.now()): measured, the snapshot ends a median 94.6 s (Dec 21; Dec 18:
  * 110 s; p90 117 / 140 s) after the close of the newest bar the cycle could see. So live fills at the close of a LATER
  * 1m bar than Engine 6 saw: fillLagMs (the fill sees only bars closed by check + fillLagMs, never beyond).
  */
 export const LIVE_CADENCE = Object.freeze({
-  kind: "LIVE_MEASURED", cycleMs: 75500, cronMs: 3 * MIN, pollMs: 10000, fillLagMs: 95000,
+  kind: "LIVE_MEASURED", bySession: true, cycleMsRth: 75500, cycleMsOvernight: 62900, cronMs: 3 * MIN, pollMs: 10000, fillLagMs: 95000,
   measured: Object.freeze({ fillLagMedianMs: 94600, fillLagP90Ms: 117300, rthMedianMs: 75500, rthP10Ms: 66900, rthP90Ms: 100000, overnightMedianMs: 62900, overnightP90Ms: 70300, gaps: 389,
     days: "2026-12-16, 12-17, 12-18, 12-21 (RTH) + 12-21 03:00-08:00Z (overnight)" }),
-  source: "Render logs frye-market-backend-1 (srv-d2ds5nodl3ps73b7i2og): gaps between '[run-all-engines] END build_es_strategy_snapshot' lines; fast-bar receipts ES_FAST_BAR_PIPELINE_DISPATCHED / _BUSY",
+  source: "Render logs, frye-market-backend-1: gaps between '[run-all-engines] END build_es_strategy_snapshot' lines; fast-bar receipts ES_FAST_BAR_PIPELINE_DISPATCHED / _BUSY",
 });
 /** Other cadences, for comparison runs only (labelled in the run). */
 export const CHECK_CADENCES = Object.freeze({
@@ -76,38 +82,78 @@ export const CHECK_CADENCES = Object.freeze({
   TEN_MINUTE_CLOSES_ONLY: Object.freeze({ kind: "TEN_MINUTE_CLOSES_ONLY", fillLagMs: 0, source: "the pre-Gate-1 harness (slower than live)" }),
 });
 
+// New York offset per UTC hour (cached; DST from the runtime's time-zone data).
+const ET_OFFSET = new Map();
+const ET_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+function etLocalMs(ms) {
+  const h = Math.floor(ms / 3600e3);
+  let off = ET_OFFSET.get(h);
+  if (off === undefined) {
+    const p = Object.fromEntries(ET_FMT.formatToParts(new Date(h * 3600e3)).map((x) => [x.type, x.value]));
+    off = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - h * 3600e3;
+    ET_OFFSET.set(h, off);
+  }
+  return ms + off;
+}
+/** Regular trading hours: 9:30-16:00 New York time, Monday-Friday. */
+export function isRthMs(ms) {
+  const local = etLocalMs(ms), d = new Date(local), m = d.getUTCHours() * 60 + d.getUTCMinutes(), wd = d.getUTCDay();
+  return wd >= 1 && wd <= 5 && m >= 570 && m < 960;
+}
+/** The cycle length the cadence gives for a cycle starting at ms. */
+export function cycleMsAt(cadence, ms) {
+  if (cadence?.bySession) return isRthMs(ms) ? Number(cadence.cycleMsRth) : Number(cadence.cycleMsOvernight);
+  return Number(cadence?.cycleMs) > 0 ? Number(cadence.cycleMs) : MIN;
+}
+
+/**
+ * Live's cycle clock (LIVE_MEASURED), anchored at anchorMs. checksIn(fromMs, untilMs) returns the check times t with
+ * fromMs < t < untilMs (each a 1m close) and advances the clock through them; calls must move forward in time.
+ */
+export function makeEngine6CheckClock({ cadence = LIVE_CADENCE, anchorMs }) {
+  const cronMs = Number(cadence?.cronMs) > 0 ? Number(cadence.cronMs) : 3 * MIN;
+  let start = anchorMs, seen = Math.floor(anchorMs / MIN) * MIN;
+  const peek = () => {
+    let st = start;
+    for (;;) {
+      const s = st + cycleMsAt(cadence, st);          // the running cycle is over
+      const newest = Math.floor(s / MIN) * MIN;       // newest 1m bar closed by then
+      if (newest > seen) return { start: s, t: newest };
+      const nextBar = seen + MIN, nextCron = Math.ceil(s / cronMs) * cronMs;
+      if (nextCron < nextBar) { st = nextCron; continue; } // a cron cycle: no new bar, same inputs -> not a new check
+      return { start: nextBar, t: nextBar };
+    }
+  };
+  return {
+    checksIn(fromMs, untilMs) {
+      const out = [];
+      for (let guard = 0; guard < 5e6; guard++) {
+        const n = peek();
+        if (n.t >= untilMs) break;
+        start = n.start; seen = n.t;
+        if (n.t > fromMs) out.push(n.t);
+      }
+      return out;
+    },
+  };
+}
+
 /**
  * Engine 6 check times strictly after the 10m close `fromMs` and before `untilMs` (the next 10m close), for a GO that
  * stays active. Each time is a 1m (or 5m) bar close: the check sees bars closed by then and nothing later.
  * Before oneMinuteFromMs there are no 1m bars: 5m closes only (label ENGINE6_CHECKED_AT_5M_CLOSES_NO_1M_DATA).
+ * `clock` (from makeEngine6CheckClock) carries live's cycle phase across calls; without it the clock starts at fromMs.
  */
-export function engine6CheckTimes({ fromMs, untilMs, cadence = LIVE_CADENCE, oneMinuteFromMs = -Infinity }) {
-  const out = [];
+export function engine6CheckTimes({ fromMs, untilMs, cadence = LIVE_CADENCE, oneMinuteFromMs = -Infinity, clock = null }) {
   const kind = cadence?.kind ?? "LIVE_MEASURED";
-  if (kind === "TEN_MINUTE_CLOSES_ONLY") return out;
+  if (kind === "TEN_MINUTE_CLOSES_ONLY") return [];
   if (kind !== "LIVE_MEASURED" && kind !== "EVERY_1M") throw new Error(`unknown check cadence ${kind}`);
   const oneMin = typeof oneMinuteFromMs === "number" && !Number.isNaN(oneMinuteFromMs) ? oneMinuteFromMs : Infinity;
-  const cycleMs = Number(cadence.cycleMs) > 0 ? Number(cadence.cycleMs) : MIN;
-  const cronMs = Number(cadence.cronMs) > 0 ? Number(cadence.cronMs) : 3 * MIN;
-  let seen = fromMs, start = fromMs;
-  for (let guard = 0; guard < 1000; guard++) {
-    let t;
-    if (seen + MIN < oneMin) t = seen + FIVE; // no 1m bars yet: the 5m close only
-    else if (kind === "EVERY_1M") t = seen + MIN;
-    else {
-      const s = start + cycleMs;                      // the previous cycle is over
-      const newest = Math.floor(s / MIN) * MIN;       // newest 1m bar closed by then
-      if (newest > seen) { start = s; t = newest; }
-      else {
-        const nextBar = seen + MIN, nextCron = Math.ceil(s / cronMs) * cronMs;
-        if (nextCron < nextBar) { start = nextCron; continue; } // a cron cycle: no new bar, same inputs -> not a new check
-        start = nextBar; t = nextBar;
-      }
-    }
-    if (t >= untilMs) break;
-    out.push(t); seen = t;
-  }
-  return out;
+  const out = [];
+  let t = fromMs;
+  while (t + MIN < oneMin) { t += FIVE; if (t >= untilMs) return out; out.push(t); } // no 1m bars yet: 5m closes only
+  if (kind === "EVERY_1M") { for (t += MIN; t < untilMs; t += MIN) out.push(t); return out; }
+  return [...out, ...(clock ?? makeEngine6CheckClock({ cadence, anchorMs: fromMs })).checksIn(t, untilMs)];
 }
 
 /** Last bar (open time sec or startMs) that has closed by nowMs, from bars sorted by time. */
@@ -123,6 +169,14 @@ const tSec = (b) => b.time * 1000;
 export function visitIds(zone, startedAtMs) {
   const key = `${zone.low}-${zone.high}`;
   return { zoneId: zone.id ?? key, visitId: `E20V-${key}-${startedAtMs}`, candidateId: `E20C-${key}-${startedAtMs}` };
+}
+
+/** May the AI's side trade? Only a call Engine 3's cage allows: record.allowedCalls, or the AI's exception call in cage.aiExceptionCalls. */
+export function aiSideAllowed(ai, record) {
+  const side = ai?.aiSide;
+  if (Array.isArray(record?.allowedCalls) && record.allowedCalls.includes(side)) return true;
+  const ex = ai?.aiException ?? ai?.aiCall ?? null;
+  return Boolean(ex && Array.isArray(record?.cage?.aiExceptionCalls) && record.cage.aiExceptionCalls.includes(ex) && String(ex).startsWith(side));
 }
 
 /** Engine 4 replay output -> the engine4V8 record Engine 6 reads (fields copied, never decided here). */
@@ -212,7 +266,10 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
   if (!eventWindowAt) eventWindowAt = (ms) => eventDayAt(ms);
   const cadenceKind = checkCadence?.kind ?? "LIVE_MEASURED";
   const fillLagMs = Number(checkCadence?.fillLagMs) > 0 ? Number(checkCadence.fillLagMs) : 0;
-  const cadenceLabel = cadenceKind === "LIVE_MEASURED" ? `ENGINE6_CHECKED_LIVE_MEASURED_CYCLE_${Math.round(Number(checkCadence.cycleMs) / 100) / 10}S`
+  const sec = (ms) => `${Math.round(Number(ms) / 100) / 10}S`;
+  const cadenceLabel = cadenceKind === "LIVE_MEASURED" ? (checkCadence.bySession
+      ? `ENGINE6_CHECKED_LIVE_MEASURED_RTH_${sec(checkCadence.cycleMsRth)}_OVERNIGHT_${sec(checkCadence.cycleMsOvernight)}`
+      : `ENGINE6_CHECKED_LIVE_MEASURED_CYCLE_${sec(checkCadence.cycleMs)}`)
     : cadenceKind === "EVERY_1M" ? "ENGINE6_CHECKED_EVERY_1M_WHILE_GO" : "ENGINE6_CHECKED_AT_10M_CLOSES_ONLY";
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
@@ -277,6 +334,8 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
   for (const seg of segments) {
     const { contract, bars10m, bars5m } = seg;
     let e3State = null, visit = null, e4Prior = null, e4LastMs = null, e4Last = null, visitRow = null;
+    // live's cycle clock runs all session: one per segment, anchored at its start (deterministic), phase carried
+    const clock = cadenceKind === "LIVE_MEASURED" ? makeEngine6CheckClock({ cadence: checkCadence, anchorMs: seg.fromMs }) : null;
     const endVisit = (endMs) => { if (visitRow) { visitRow.endUtc = new Date(endMs).toISOString(); visits.push(visitRow); } visit = null; visitRow = null; e4Prior = null; e4LastMs = null; e4Last = null; };
 
     for (let i = 0; i < bars10m.length; i++) {
@@ -325,25 +384,35 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       if (ai?.aiSide) visitRow.aiSides.push({ atUtc: new Date(now).toISOString(), side: ai.aiSide });
 
       // ---- which call trades (tradeRule) ----
-      let callGo = null;
+      let callGo = null, aiRefused = null;
       if (tradeRule === "CODE") callGo = go;
       else if (tradeRule === "BOTH") callGo = go && ai?.aiSide === go.side ? go : null;
-      else if (ai?.aiSide === "LONG" || ai?.aiSide === "SHORT") {
+      else if ((ai?.aiSide === "LONG" || ai?.aiSide === "SHORT") && !aiSideAllowed(ai, record)) {
+        // the AI may only choose from Engine 3's cage (record.allowedCalls, or one of cage.aiExceptionCalls)
+        aiRefused = `AI_SIDE_${ai.aiSide}_NOT_IN_ALLOWED_CALLS`;
+        counters.aiNotAllowed = (counters.aiNotAllowed ?? 0) + 1;
+        visit.aiGo = null;
+      } else if (ai?.aiSide === "LONG" || ai?.aiSide === "SHORT") {
         // AI run — RESEARCH ONLY, NOT LIVE: live has no AI trade path (Engine 3 v8's record.ai.slot is EMPTY; the AI
         // caller, routes/engine3V8Ai.js, is display-only). The AI's side at this 10m moment acts as the GO for this cycle
         // only (AI_GO_THIS_CYCLE), shaped the way a real Engine 3 GO is so Engine 6's receipt checks it like one
         // (engine6V2.js engine3Receipt: key = zoneId|side|startMs, call = GO side). Engine 3's other checks
         // (healthy, the Engine 22 count lock, completed 10m evidence) stay the code's own record.
-        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE_RESEARCH_ONLY_NOT_LIVE" };
-      }
+        // The AI GO starts at the first cycle of this visit where the AI said this side and keeps that start (and key)
+        // while the AI keeps the side, so one AI GO is one GO: filledKeys and GO_ALREADY_TRADED hold as for a code GO.
+        if (visit.aiGo?.side !== ai.aiSide) visit.aiGo = { side: ai.aiSide, startMs: now };
+        const st = visit.aiGo.startMs;
+        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${st}`, startMs: st, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_RESEARCH_ONLY_NOT_LIVE" };
+      } else if (tradeRule === "AI") visit.aiGo = null; // the AI dropped its side: a later side is a new AI GO
 
       // ---- Engines 6 -> 26B/9 -> 7/8 at one check time t (live re-checks every ~1 min while a GO is active) ----
       const tryEnter = (t) => {
         const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(t).toISOString() }; };
         if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); return false; }
-        const ev = eventWindowAt(t);
+        // the window is checked at the check and at the fill (Engine 8 fills fillLagMs later in the cycle)
+        const ev = eventWindowAt(t) ?? (fillLagMs > 0 ? eventWindowAt(t + fillLagMs) : null);
         if (callGo && ev) { say("EVENT_WINDOW", [`NO_NEW_TRADE_${ev.event}_WINDOW`, ev.sessionDate]); return false; }
-        if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); return false; }
+        if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [aiRefused, `call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].filter(Boolean).map(String)); return false; }
         if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); return false; }
 
         // Engine 3's record as live publishes it at this cycle: rebuilt every cycle from the same completed 10m bars,
@@ -415,7 +484,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       // trade is managed at each check (live: Engine 9 is step 0 of every cycle); once it closes, the GO can still enter.
       if (tryEnter(now) || !callGo) continue;
       const nextClose = bars10m[i + 1]?.closeTimeMs ?? now + TEN;
-      for (const t of engine6CheckTimes({ fromMs: now, untilMs: Math.min(nextClose, seg.toMs + 1), cadence: checkCadence,
+      for (const t of engine6CheckTimes({ fromMs: now, untilMs: Math.min(nextClose, seg.toMs + 1), cadence: checkCadence, clock,
         oneMinuteFromMs: Number.isFinite(seg.oneMinuteFromMs) ? seg.oneMinuteFromMs : Infinity })) {
         manage(t);
         if (open) continue;
