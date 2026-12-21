@@ -216,6 +216,7 @@ test("1m download pieces never skip a day, even when the provider's end date is 
   const counts = perSessionCounts(bars);
   for (const d of ["2099-01-06", "2099-01-12", "2099-01-13", "2099-01-19", "2099-01-20"]) assert.ok(counts[d] >= 1380, `${d}: ${counts[d]}`);
   assert.equal(new Set(bars.map((b) => b.time)).size, bars.length, "no duplicate bars");
+});
 
 test("zones route: versions in effect per session, same rule as the job, low/high put in order", async () => {
   const { zoneVersionsInEffect, makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
