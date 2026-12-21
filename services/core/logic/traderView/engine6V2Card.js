@@ -108,7 +108,7 @@ export function buildPermissionV2({ node, section, nowMs }) {
   const steps = [];
   const add = (label, ok, note = null) => steps.push({ label, mark: ok === null ? "—" : ok ? "✓" : "✗", note });
   const reached = { e3: true };
-  add("Engine 3 v8 GO", go ? true : false, go ? `GO ${go.side} since ${azT(go.startMs) ?? "?"} AZ` : v8?.go?.lastEnded ? `last ${v8.go.lastEnded.side} GO ended (${String(v8.go.lastEnded.reason ?? "").replace(/_/g, " ").toLowerCase()})` : "no GO");
+  add("Engine 3 v8 GO", go ? true : false, go ? `GO ${go.side} since ${azT(go.startMs) ?? "?"} AZ` : v8?.go?.lastEnded ? `last ${v8.go.lastEnded.side} GO ended: ${String(v8.go.lastEnded.reason ?? "").replace(/_/g, " ").toLowerCase()}` : "no GO");
   reached.e4 = Boolean(go);
   add("Engine 3 entry allowed now", go ? v8?.entryOk === true : null, go ? (v8?.entryOk ? "entry OK" : "cage: not now") : null);
   add("Engine 4 volume, same side", go ? Boolean(e4Now || e4Src === "MEMORY") : null, go ? e4Line.replace(/^[✓✗] /, "") : null);
@@ -124,7 +124,8 @@ export function buildPermissionV2({ node, section, nowMs }) {
   const closed = (v8?.health ?? []).some((h) => h === "NO_10M_CANDLES" || h === "STALE_10M_CANDLES");
   const status = allowed ? "READY" : closed ? "INFO" : "BLOCKED";
   const label = allowed ? `Paper trade allowed — ${side} · MARKET` : "Stand down";
-  const main = firstFail ? `${firstFail.label.toLowerCase()}: ${firstFail.note ?? "no"}` : reasons[0]?.text ?? "the setup is not complete";
+  const main = !go ? `no Engine 3 GO${firstFail?.note && firstFail.note !== "no GO" ? ` (${firstFail.note})` : ""}`
+    : firstFail ? `${firstFail.label}: ${firstFail.note ?? "no"}` : reasons[0]?.text ?? "the setup is not complete";
   const plain = allowed
     ? `Paper trade allowed — ${side}, market order at ${pts(price)} (inside ${pts(ea?.low)}–${pts(ea?.high)}). Engine 3 GO + Engine 4 ${who(need)}${e4Src === "MEMORY" ? " (memory)" : ""}, same visit, safety clear.`
     : closed ? "Stand down — market closed or candles late; Engine 3 has no live read." : `Stand down — ${main}.`;
@@ -137,7 +138,7 @@ export function buildPermissionV2({ node, section, nowMs }) {
   const facts = [
     { label: "Decision", value: allowed ? `Allowed · ${side} · MARKET` : "Stand down" },
     { label: "Engine 3", value: go ? `GO ${go.side} · since ${azT(go.startMs) ?? "?"} AZ · entry ${v8?.entryOk ? "OK" : "not now"}` : "No GO" },
-    { label: "Engine 4", value: need ? e4Line : (e4?.read ? String(e4.read).toLowerCase().replace(/_/g, " ") : "Not confirmed") },
+    { label: "Engine 4", value: need ? e4Line : (e4?.read ? `${String(e4.read).toLowerCase().replace(/_/g, " ")} (no GO to match yet)` : "Not confirmed") },
     { label: "Price vs entry area", value: priceLine },
     // The checklist Engine 6 runs, one box per check, in order (✓ pass · ✗ fails · — not reached yet).
     ...steps.map((st, i) => ({ label: `${i + 1}. ${st.label}`, value: `${st.mark === "✓" ? "✓ yes" : st.mark === "✗" ? "✗ no" : "— not reached"}${st.note ? ` · ${st.note}` : ""}` })),
