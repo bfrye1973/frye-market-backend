@@ -29,7 +29,7 @@ It never:
 |---|---|
 | Instrument | MES, **$5 per point**, tick 0.25 (ES prices and zones, MES dollars) |
 | Entry used for sizing (ACTUAL) | MARKET: the real PAPER fill (last closed 1-minute bar close, Engine 8's fill rule). LIMIT: the limit price. **Never the zone midline.** |
-| Stop used for sizing | The **official protective stop**, handed to Engine 7. Engine 7 **never chooses or changes a stop**. Today's official rule: **0.25% beyond the far edge** of the entry zone, rounded outward to the tick (PR #428). The **same stop applies to the Engine 3 "hold just outside the zone" setup**, which will usually size to 1 contract. No midline stop (owner Dec 19, decision A). |
+| Stop used for sizing | **The official stop from Engine 26B** (`proposedStopPrice`), handed to Engine 7. Engine 7 **never computes, chooses or changes a stop**. Today's official rule (owner Dec 21 2026): **11 points past the far edge** of the entry zone, rounded outward to the 0.25 tick, computed only in `logic/strategy1/strategy1Stop.js` (Engine 26B and Engine 3 v8 both call it). It replaces the old 0.25% rule (#428, ~18 pts). The **same stop applies to the Engine 3 "hold just outside the zone" setup**. No midline stop (owner Dec 19, decision A). |
 | Risk points | \|entry − stop\| |
 | ≤ 40.00 points | **3 MES** (C1 → P1, C2 → P2, C3 → P3) |
 | > 40.00 points | **1 MES**, P1 only (exits at P1 or the stop). P2/P3 stay as reference prices with 0 contracts. |
@@ -134,7 +134,7 @@ Both come from **one Engine 7 function**. Each result is labelled and never over
   - Engine 9 builds the 3-block plan regardless of the planned count.
   - The planned count is never 0 for valid geometry.
 - **Keep the switch ON.** With it OFF, Engine 8 would order the planned count with no check at the fill.
-- The stop Engine 7 sizes from is today's official stop: Engine 3 v8's `stopShown` (the same 0.25%-beyond-the-far-edge formula), swapped into the geometry in the snapshot, else Engine 26B's. Moving that choice to Engine 6's approval is a coordinated follow-up (Engines 3, 6, 8).
+- The stop Engine 7 sizes from is the official Strategy 1 stop: 11 points past the far edge (`strategy1Stop.js`, owner Dec 21). Engine 26B's `proposedStopPrice` and Engine 3 v8's `stopShown` both come from that one rule, so they match. Engine 7 never computes a stop.
 
 Downstream engines never recompute or rescale Engine 7's numbers. In particular, risk is never "planned total ÷ planned contracts".
 
