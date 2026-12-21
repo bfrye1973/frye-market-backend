@@ -1,9 +1,10 @@
-// Engine 3 v8 — the cage + the strict code caller. SHADOW: not wired to Engine 6 or orders.
+// Engine 3 v8 — the cage + the strict code caller. LIVE: Engine 6 v2 reads this record (owner Dec 18).
 // Rules: docs/engines/ENGINE3.md §00 (owner-locked Dec 18 2026, "the cage and the AI").
 //
 // LAYER 1 — THE CAGE (`cage()`): hard locks. Neither the code caller nor a future AI caller can break them.
 //   1. at the zone (Engine 26's alarm);
-//   2. never against a running ES Active Move (Engine 29): running UP -> no SHORT, running DOWN -> no LONG;
+//   2. (the Active Move lock was REMOVED by the owner Dec 20 15:18; the Active Move is still read for the AI)
+//   2b. not in the direction of an Engine 22 Submicro wave 5 at its end (owner Dec 21 07:44);
 //   3. fresh data (10m candles, zone, the whole visit in view, enough 30m history for the trend line) — else WAIT;
 //   4. stops / size are Engine 8's (the Strategy 1 stop is only shown);
 //   5. location: the latest 10m close inside the drawn zone and no more than 25% of the width past the midline;
@@ -13,11 +14,17 @@
 //   7. Engine 22 count OK (owner Dec 7: a killed count, or no Engine 22 read, stops all new trading).
 // THE STRICT CODE CALLER (live version until the AI earns the job), completed 10m candles only (5m never decides):
 //   - a side TAKES the midline (it was on the other side first, then a 10m close across) and the next 10m close HOLDS
-//     -> that side owns the midline. Out of a NEGOTIATION (closes switching sides) a STRONG break candle is its own confirmation;
-//   - GO on a 10m close that is on the owner's side of the midline, inside the drawn zone, no more than 25% past the midline;
+//     -> that side owns the zone. Out of a NEGOTIATION (closes switching sides) a STRONG break candle is its own confirmation;
+//   - OWNERSHIP LASTS THE WHOLE VISIT, NO CLOCK (owner Dec 21, ENGINE3.md §00 4b): lost only when the other side takes and
+//     holds the midline, price leaves the zone (new visit), reaches the next zone, or Engine 22 kills the count.
+//     A GO ending with no fill or a GO blocked by a lock does NOT take ownership away;
+//   - FIRST GO: right after the take + hold, a 10m close on the owner's side, inside the drawn zone, no more than 25% past the midline;
+//   - LATER GOs while the side still owns the zone and no GO is live: a 10m close past the midline AND past the previous 10m
+//     candle's low (SHORT) / high (LONG), same checks;
 //   - A GO COUNTS ONLY AT THE MOMENT IT FORMS (owner Dec 18 11:26): it must form on the latest completed candle with the cage
 //     passing; it is then written to the GO ledger (the caller keeps it between calls). A GO blocked at that moment, not seen live
-//     when it formed (e.g. after a restart), or ended by any rule stays dead; trading again needs a NEW take + hold.
+//     when it formed (e.g. after a restart), or ended by any rule stays dead (the side keeps the zone; the next GO needs the
+//     next qualifying candle).
 //   - GO ends: the other side takes and holds the midline · price reaches the next zone · Engine 22's count killed ·
 //     60 min with no fill of THIS GO. One wick or one 10m close against does not end it.
 // LAYER 2 — the AI slot: `facts` (Engine 22 Submicro first) + `allowedCalls`. Not active.
@@ -271,48 +278,46 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   const fresh = { LONG: false, SHORT: false };
   const closesSides = [];
   let ownerHow = null;
-  // Re-entry (owner Dec 21): open after a GO ends with NO fill; closes on the window, the other side owning the midline,
-  // the next zone, or an Engine 22 kill. firstStartMs = when the FIRST GO of the chain formed (the 2-hour clock).
-  let reentry = null;
+  let goEndIdx = -1; // a later GO needs a candle after the one where the last GO ended
   const own = (side, b, how) => {
     owner = side; ownerSinceMs = b.closeTimeMs; ownerHow = how; fresh[side] = true; fresh[OPP[side]] = false;
-    if (reentry && reentry.side !== side) { events.push({ atMs: b.closeTimeMs, type: "REENTRY_CLOSED", side: reentry.side, reason: "OTHER_SIDE_TOOK_AND_HELD_MIDLINE" }); reentry = null; }
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
-  // Ending a GO: ownership must be re-earned (a new take + hold), except when the other side just took and held it.
-  const endGo = (why, atMs) => {
+  const loseOwner = (atMs, why) => {
+    if (owner) events.push({ atMs, type: "LOST_THE_ZONE", side: owner, reason: why });
+    owner = null; ownerSinceMs = null; ownerHow = null; pending = null; fresh.LONG = fresh.SHORT = false;
+  };
+  // Ending a GO (owner Dec 21, §00 4b): the side keeps the zone, unless the GO ended because the zone or the count is gone.
+  const KEEPS_ZONE = new Set(["NO_FILL_60_MIN", "OTHER_SIDE_TOOK_AND_HELD_MIDLINE"]);
+  const endGo = (why, atMs, idx) => {
     ended = { side: go.side, startMs: go.startMs, endMs: atMs, reason: why };
     events.push({ atMs, type: "GO_ENDED", side: go.side, reason: why });
-    const flipped = owner === OPP[go.side];
-    reentry = why === "NO_FILL_60_MIN" ? { side: go.side, firstStartMs: go.firstStartMs ?? go.startMs, untilMs: (go.firstStartMs ?? go.startMs) + cfg.reentryWindowMin * MIN } : null;
-    go = null;
-    if (!flipped) { owner = null; pending = null; fresh.LONG = fresh.SHORT = false; }
+    go = null; goEndIdx = idx ?? goEndIdx;
+    if (!KEEPS_ZONE.has(why)) loseOwner(atMs, why);
   };
 
   // A GO counts only at the moment it forms (latest candle, cage passing -> LIVE in the ledger) or if the ledger says LIVE.
-  // Shared by the first GO (take + hold) and a re-entry. firstStartMs carries the re-entry 2-hour clock.
-  const formGo = (side, b, isLast, how, firstStartMs) => {
+  // One path for every GO (first or later). A dead GO stays dead; the side keeps the zone (§00 4b).
+  const formGo = (side, b, i, isLast, how) => {
     const key = goKey(z, side, b.closeTimeMs), e = book.get(key);
-    const mk = () => ({ key, side, startMs: b.closeTimeMs, startPrice: b.close, how, firstStartMs: firstStartMs ?? b.closeTimeMs });
-    if (e?.status === "LIVE") {
-      go = mk(); reentry = null;
+    const mk = () => ({ key, side, startMs: b.closeTimeMs, startPrice: b.close, how });
+    if (e?.status === "LIVE" || e?.status === "ENDED") {
+      go = mk();
       events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close, how });
-    } else if (e?.status === "ENDED") {
-      go = mk(); reentry = null; // lived, then ended: replayed so the end is shown, never revived
-      events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close, how });
-      if (num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);
+      // lived, then ended: replayed so the end is shown, never revived
+      if (e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs, i);
     } else if (e) {
       events.push({ atMs: b.closeTimeMs, type: "GO_DEAD", side, reason: e.reason, how });
-      if (!firstStartMs) { owner = null; pending = null; }
+      goEndIdx = i;
     } else if (isLast && cg.allowed[side]) {
-      go = mk(); reentry = null;
+      go = mk();
       events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close, how });
-      ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "LIVE", reason: firstStartMs ? "REENTRY_FORMED_WITH_CAGE_OK" : "FORMED_WITH_CAGE_OK", atMs: now });
+      ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "LIVE", reason: "FORMED_WITH_CAGE_OK", atMs: now });
     } else {
       const reason = isLast ? `BLOCKED_BY_CAGE: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === side)).map((l) => l.name).join(", ")}` : "NOT_SEEN_LIVE_WHEN_IT_FORMED";
       events.push({ atMs: b.closeTimeMs, type: "GO_DEAD", side, reason, how });
       ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "BLOCKED", reason, atMs: now });
-      if (!firstStartMs) { owner = null; pending = null; } // dead stays dead: a new GO needs a new take + hold (a re-entry window stays open)
+      goEndIdx = i;
     }
   };
 
@@ -345,35 +350,37 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
     if (go) {
       const nz = nextZone(go.side, z, zones);
       const e = book.get(go.key);
-      if (owner === OPP[go.side]) endGo("OTHER_SIDE_TOOK_AND_HELD_MIDLINE", b.closeTimeMs);
-      else if (nz && (go.side === "LONG" ? b.high >= nz.low : b.low <= nz.high)) endGo("REACHED_NEXT_ZONE", b.closeTimeMs);
-      else if (!filledThis(fill, go, cfg) && b.closeTimeMs - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", b.closeTimeMs);
-      else if (e && e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);
+      if (owner === OPP[go.side]) endGo("OTHER_SIDE_TOOK_AND_HELD_MIDLINE", b.closeTimeMs, i);
+      else if (nz && (go.side === "LONG" ? b.high >= nz.low : b.low <= nz.high)) endGo("REACHED_NEXT_ZONE", b.closeTimeMs, i);
+      else if (!filledThis(fill, go, cfg) && b.closeTimeMs - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", b.closeTimeMs, i);
+      else if (e && e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs, i);
     }
 
-    // 3b) re-entry (owner Dec 21, rule A): no new midline take needed while the window is open
-    if (reentry && b.closeTimeMs > reentry.untilMs) { events.push({ atMs: b.closeTimeMs, type: "REENTRY_CLOSED", side: reentry.side, reason: "WINDOW_2H_OVER" }); reentry = null; }
-    if (!go && reentry && i > S) {
-      const side = reentry.side, prev = bars[i - 1];
-      const turned = side === "SHORT" ? b.close < prev.low : b.close > prev.high;
-      if (turned && onSide(side, b.close, z, cfg)) {
-        const checks = codeChecks(side, b, z, cfg);
-        lastChecks = { side, atMs: b.closeTimeMs, checks, reentry: true };
-        if (checks.every((c) => c.pass)) formGo(side, b, isLast, "REENTRY_AFTER_NO_FILL", reentry.firstStartMs);
-      }
+    if (!go && owner) {
+      const nz = nextZone(owner, z, zones);
+      if (nz && (owner === "LONG" ? b.high >= nz.low : b.low <= nz.high)) loseOwner(b.closeTimeMs, "REACHED_NEXT_ZONE");
     }
 
-    // 4) GO start: the owner side after a fresh take + hold, on a close that passes the code checks.
-    //    It counts only at the moment it forms (latest candle, cage passing -> LIVE in the ledger) or if the ledger says LIVE.
+    // 4) GO start (§00 4b). FIRST GO: right after the take + hold, a close that passes the code checks.
+    //    LATER GO: the side still owns the zone, no GO live, a close past the midline AND past the previous candle's low
+    //    (SHORT) / high (LONG), after the candle where the last GO ended. Same checks, same formGo path.
     if (!go && owner && fresh[owner]) {
       const checks = codeChecks(owner, b, z, cfg);
       lastChecks = { side: owner, atMs: b.closeTimeMs, checks };
-      if (checks.every((c) => c.pass)) { fresh[owner] = false; formGo(owner, b, isLast, ownerHow, null); }
+      if (checks.every((c) => c.pass)) { fresh[owner] = false; formGo(owner, b, i, isLast, ownerHow); }
+    } else if (!go && owner && !fresh[owner] && i > goEndIdx && i > S && !pending) {
+      const prev = bars[i - 1];
+      const turned = owner === "SHORT" ? b.close < prev.low : b.close > prev.high;
+      if (turned && onSide(owner, b.close, z, cfg)) {
+        const checks = codeChecks(owner, b, z, cfg);
+        lastChecks = { side: owner, atMs: b.closeTimeMs, checks, later: true };
+        if (checks.every((c) => c.pass)) formGo(owner, b, i, isLast, "OWNER_STILL_HOLDS_ZONE");
+      }
     }
   }
 
   // at "now": Engine 22 kill and the no-fill clock between candles — written to the ledger so the GO can never come back
-  const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now); };
+  const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now, bars.length - 1); };
   if (go && engine22?.countKilled === true) endNow("ENGINE22_COUNT_KILLED");
   if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
 
@@ -382,15 +389,17 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   if (negotiating) reasons.push("NEGOTIATING: price is going back and forth at the midline — NEUTRAL, big move likely soon");
   if (!go) {
     if (!atZoneNow) reasons.push("NOT_AT_THE_ZONE");
-    if (!owner && !pending) reasons.push("NO_SIDE_HAS_TAKEN_THE_MIDLINE");
-    else if (!pending && lastChecks && lastChecks.checks.some((c) => !c.pass)) for (const c of lastChecks.checks) if (!c.pass) reasons.push(`${lastChecks.side} not yet: ${c.name} — ${c.detail}`);
-    else if (owner && !fresh[owner] && !pending) reasons.push(`${owner} owns the midline; a new GO needs a fresh take + hold`);
-    // the latest GO event of the visit, as it really happened (owner Dec 21: the old line named an older blocked GO)
-    const lastGoEv = events.filter((e) => e.type === "GO_DEAD" || e.type === "GO_ENDED").at(-1);
     const hm = (ms) => (fin(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) + " AZ" : "?");
-    if (reentry && now <= reentry.untilMs) reasons.push(`last GO ${reentry.side} expired with no fill; re-entry open until ${hm(reentry.untilMs)}: needs a 10m close ${reentry.side === "SHORT" ? "below the midline and below the previous candle's low" : "above the midline and above the previous candle's high"}`);
-    else if (lastGoEv?.type === "GO_ENDED") reasons.push(`last GO ${lastGoEv.side} ended at ${hm(lastGoEv.atMs)} (${lastGoEv.reason}); a new GO needs a new take + hold`);
-    else if (lastGoEv) reasons.push(`last GO ${lastGoEv.side} at ${hm(lastGoEv.atMs)} was not taken (${lastGoEv.reason}); a new GO needs a new take + hold`);
+    const who = (s) => (s === "SHORT" ? "Sellers" : "Buyers");
+    if (!owner && !pending) reasons.push("NO_SIDE_HAS_TAKEN_THE_MIDLINE");
+    else if (owner && !fresh[owner]) reasons.push(`${who(owner)} own the zone since ${hm(ownerSinceMs)}; next GO ${owner} on a 10m close ${owner === "SHORT" ? `below the midline ${z.midline} and below the previous candle's low` : `above the midline ${z.midline} and above the previous candle's high`} (no more than ${r2(cfg.maxPastMidlinePctOfWidth * z.width)} pts past the midline)`);
+    // why the owner's last candle was not a GO (first GO: any check so far; later GO: the latest candle only)
+    const showChecks = owner && lastChecks && lastChecks.side === owner && (fresh[owner] || lastChecks.atMs === last.closeTimeMs);
+    if (showChecks) for (const c of lastChecks.checks) if (!c.pass) reasons.push(`${lastChecks.side} not yet: ${c.name} — ${c.detail}`);
+    // the latest GO event of the visit, as it really happened
+    const lastGoEv = events.filter((e) => e.type === "GO_DEAD" || e.type === "GO_ENDED").at(-1);
+    if (lastGoEv?.type === "GO_ENDED") reasons.push(`last GO ${lastGoEv.side} ended at ${hm(lastGoEv.atMs)} (${lastGoEv.reason})`);
+    else if (lastGoEv) reasons.push(`last GO ${lastGoEv.side} at ${hm(lastGoEv.atMs)} was not taken (${lastGoEv.reason})`);
   }
 
   const call = go ? go.side : "WAIT";
@@ -399,8 +408,8 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   return {
     ...base,
     call,
-    reasons: call === "WAIT" ? reasons : [go.how === "REENTRY_AFTER_NO_FILL"
-        ? `GO ${call} (re-entry): the earlier GO expired with no fill and ${call === "LONG" ? "buyers" : "sellers"} came back — 10m close past the midline and past the previous candle's ${call === "LONG" ? "high" : "low"}; the cage passed`
+    reasons: call === "WAIT" ? reasons : [go.how === "OWNER_STILL_HOLDS_ZONE"
+        ? `GO ${call}: ${call === "LONG" ? "buyers" : "sellers"} still own the zone (since ${iso(ownerSinceMs)}) — 10m close past the midline and past the previous candle's ${call === "LONG" ? "high" : "low"}; the cage passed`
         : `GO ${call}: ${call === "LONG" ? "buyers" : "sellers"} took and held the midline; the cage passed when it formed`,
       ...(entryOk ? [] : [`no new entry now: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === call)).map((l) => l.name).join(", ")}`])],
     go: go ? { active: true, key: go.key, side: go.side, startMs: go.startMs, start: iso(go.startMs), startPrice: go.startPrice,
@@ -415,7 +424,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
       last10m: bars.slice(-12).map(view10),
       zoneRead: { visitStartMs: bars[S].startMs, atZoneNow, arrivedFrom: arrived === "ABOVE" ? "ABOVE_MIDLINE" : arrived === "BELOW" ? "BELOW_MIDLINE" : "AT_MIDLINE",
         owner, ownerSinceMs, pending: pending ? { side: pending.side, held: pending.held } : null, negotiating,
-        reentry: reentry && now <= reentry.untilMs ? { side: reentry.side, firstGoAt: iso(reentry.firstStartMs), until: iso(reentry.untilMs) } : null,
+        ownerSince: iso(ownerSinceMs),
         priceVsMidline: r2(price - z.midline), half: price > z.midline ? "TOP" : price < z.midline ? "BOTTOM" : "MIDLINE", lastChecks },
       events: events.slice(-15).map((e) => ({ ...e, at: iso(e.atMs) })),
     },

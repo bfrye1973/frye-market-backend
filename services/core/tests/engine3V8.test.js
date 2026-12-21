@@ -369,40 +369,55 @@ test("stop is 11 points past the far edge of the zone (owner Dec 21)", () => {
   assert.equal(strategy1StopOf("LONG", Z_DEC21), 7379);
 });
 
-test("re-entry (owner Dec 21, rule A): GO SHORT expires with no fill, bounce never retakes the midline, close below midline + previous low -> GO again", () => {
+test("owner keeps the zone (owner Dec 21, §00 4b): GO SHORT expires with no fill, bounce never retakes the midline, close below midline + previous low -> GO again", () => {
   const bars = candles([...DEC21_BASE, ...DEC21_VISIT]);
-  const n0 = DEC21_BASE.length;
-  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, n0);
-  const at = (k) => all[k];
-  // the first GO forms on the hold candle (index 3 of the visit)
-  assert.equal(at(3).call, "SHORT"); assert.equal(at(3).go.how, "TAKE_AND_HOLD");
-  // after 60 min with no fill it ends, and the record says so truthfully (not "blocked")
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.equal(all[3].call, "SHORT"); assert.equal(all[3].go.how, "TAKE_AND_HOLD");
   const expired = all.findIndex((r, k) => k > 3 && r.call === "WAIT");
   assert.ok(expired > 3);
-  assert.ok(at(expired).reasons.some((x) => /expired with no fill; re-entry open until/.test(x)), at(expired).reasons.join(" | "));
-  assert.ok(!at(expired).reasons.some((x) => /BLOCKED_BY_CAGE/.test(x)));
-  assert.equal(at(expired).facts.zoneRead.reentry.side, "SHORT");
-  // the bounce candles (7403, 7406) do not trigger; 7400 (< the 7406 candle's low 7402) does
-  const last = all.at(-1);
-  assert.equal(last.call, "SHORT", last.reasons.join(" | "));
-  assert.equal(last.go.how, "REENTRY_AFTER_NO_FILL");
-  assert.equal(last.go.stopShown, 7439);
-  assert.equal(at(all.length - 2).call, "WAIT");
+  // sellers still own the zone, and the record says what the next GO needs (never "nobody has taken the midline")
+  assert.equal(all[expired].facts.zoneRead.owner, "SHORT");
+  assert.ok(all[expired].reasons.some((x) => /^Sellers own the zone since .*next GO SHORT on a 10m close below the midline 7409/.test(x)), all[expired].reasons.join(" | "));
+  assert.ok(!all[expired].reasons.includes("NO_SIDE_HAS_TAKEN_THE_MIDLINE"));
+  // the bounce candles (7403, 7406) do not trigger; 7400 (below the 7406 candle's low) does
+  assert.equal(all.at(-2).call, "WAIT");
+  assert.equal(all.at(-1).call, "SHORT", all.at(-1).reasons.join(" | "));
+  assert.equal(all.at(-1).go.how, "OWNER_STILL_HOLDS_ZONE");
+  assert.equal(all.at(-1).go.stopShown, 7439);
 });
 
-test("re-entry closes when the 2-hour window from the FIRST GO is over", () => {
-  // same visit, but the bounce lasts longer: the turn-back comes > 120 min after the first GO
-  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7398, 7399, 7400, 7401, 7402, 7403, 7403.5, 7404, 7405, 7406, 7400];
+test("no clock (owner Dec 21 12:14): the zone is still the sellers' hours later -> GO SHORT on the next turn-down candle", () => {
+  // after the expiry, price drifts under the midline for 4+ hours without buyers ever taking it back
+  const drift = Array.from({ length: 26 }, (_, k) => 7402 + (k % 2 ? 1 : 0)); // 4h20m flat at 7402-7403: never retakes 7409
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, ...drift, 7406, 7401];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.equal(all.at(-1).call, "SHORT", all.at(-1).reasons.join(" | "));
+  assert.equal(all.at(-1).go.how, "OWNER_STILL_HOLDS_ZONE");
+});
+
+test("the zone changes hands only when the other side takes AND holds the midline", () => {
+  // buyers take (7412) and hold (7413) -> buyers own; one close back below (7406) that does not hold is not a GO SHORT
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7396, 7400, 7405, 7412, 7413, 7406, 7411];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  const handover = all.findIndex((r) => r.facts?.zoneRead?.owner === "LONG");
+  assert.ok(handover > 0);
+  assert.ok(all.slice(handover).every((r) => r.call !== "SHORT"));
+  assert.equal(all.at(-1).facts.zoneRead.owner, "LONG");
+});
+
+test("a buyers' bounce that does not hold (one close above, next close back below) does not take the zone from sellers", () => {
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7396, 7400, 7405, 7411, 7404, 7399];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.equal(all.at(-1).facts.zoneRead.owner, "SHORT");
+});
+
+test("a later GO blocked by location says so (more than 25% of the width past the midline)", () => {
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7398, 7394];
   const bars = candles([...DEC21_BASE, ...visit]);
   const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
   assert.equal(all.at(-1).call, "WAIT");
-  assert.ok(all.at(-1).facts.events.some((e) => e.type === "REENTRY_CLOSED" && e.reason === "WINDOW_2H_OVER"));
-});
-
-test("re-entry closes when the other side takes AND holds the midline", () => {
-  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7396, 7400, 7405, 7412, 7413, 7405, 7400];
-  const bars = candles([...DEC21_BASE, ...visit]);
-  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
-  assert.ok(all.some((r) => r.facts?.events?.some((e) => e.type === "REENTRY_CLOSED" && e.reason === "OTHER_SIDE_TOOK_AND_HELD_MIDLINE")));
-  assert.ok(!all.at(-1).go?.how || all.at(-1).go.how !== "REENTRY_AFTER_NO_FILL");
+  assert.ok(all.at(-1).reasons.some((x) => /SHORT not yet: NEAR_MIDLINE/.test(x)), all.at(-1).reasons.join(" | "));
 });

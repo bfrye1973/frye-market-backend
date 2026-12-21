@@ -1580,3 +1580,9 @@ Newest at the bottom. One short entry per work session.
 - New `logic/strategy1/strategy1Stop.js` (11 pts past the far drawn edge, rounded outward). Engine 26B and Engine 3 v8 both use it; the 0.25% code is gone from 26B and v8 config. Tests: shared rule + 26B (11-pt values, off-tick rounding, 26B == Engine 3 v8). ENGINE26.md updated.
 - Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
 - Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.
+
+## 2026-12-21 12:30 AZ — Engine 3 Manager: v8.4 — the side that owns the zone keeps it for the whole visit (no clock)
+- Owner 12:13–12:23: #1025's 2-hour re-entry was built on top of the old "ownership wiped when a GO ends" rule (a patch). Replaced: ENGINE3.md §00 4b rewritten first, then decide.js.
+- Removed: the ownership wipe after a no-fill or blocked GO, the 2-hour re-entry state/config/events, outdated header notes (shadow, Active Move lock). Fixed a dangling-else that hid the "who owns" reason line.
+- New: one formGo path; ownership lost only on the other side's take+hold, leaving the zone, the next zone, an Engine 22 kill. Later GO = 10m close past the midline and past the previous candle's low/high, same checks. Reason line: "Sellers own the zone since …; next GO …".
+- Replay of today (zone 7390–7428): GO SHORT 09:40, GO SHORT 11:30; at 12:30 "Sellers own since 09:40". Tests: 6 new/rewritten; engine3V8* + traderView* pass. Not merged: owner reviews the chart first.
