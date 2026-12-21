@@ -1,0 +1,10 @@
+{
+  "schema": "engine20.event-days.v1",
+  "rule": "Owner Dec 20 2026 18:03 AZ: the backtest does not open trades on FOMC and CPI days. The whole ES session for that date (it opens 15:00 AZ the evening before) is blocked for NEW entries; a trade already open keeps its normal management.",
+  "days": [
+    { "sessionDate": "2026-10-28", "event": "FOMC", "detail": "Oct 27-28 meeting, statement Oct 28 2:00 PM ET", "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" },
+    { "sessionDate": "2026-11-10", "event": "CPI", "detail": "CPI for October 2026, 8:30 AM ET", "source": "https://www.bls.gov/schedule/news_release/cpi.htm" },
+    { "sessionDate": "2026-12-09", "event": "FOMC", "detail": "Dec 8-9 meeting, statement Dec 9 2:00 PM ET", "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" },
+    { "sessionDate": "2026-12-10", "event": "CPI", "detail": "CPI for November 2026, 8:30 AM ET", "source": "https://www.bls.gov/schedule/2026/12_sched_list.htm" }
+  ]
+}

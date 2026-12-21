@@ -116,7 +116,7 @@ function excursions(side, entry, bars) {
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
 export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
-  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false } = {}) {
+  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
   const built = { blockers: [], countGate: { status: "OK" }, strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } } };
@@ -234,6 +234,8 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       }
       const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(now).toISOString() }; };
       if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); continue; }
+      const eventDay = eventDayAt(now); // owner Dec 20: no new trades on FOMC / CPI days (backtest rule)
+      if (callGo && eventDay) { say("EVENT_DAY", [`NO_TRADE_ON_${eventDay.event}_DAY`, eventDay.sessionDate]); continue; }
       if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); continue; }
       if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); continue; }
 
@@ -293,6 +295,12 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
     }
   }
   return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, visits, trades, counters };
+}
+
+/** Session-day blackout from a list like data/engine20/event-days-2026.json; sessionDateOf(ms) -> "YYYY-MM-DD". */
+export function eventDayLookup(days = [], sessionDateOf) {
+  const m = new Map(days.map((d) => [d.sessionDate, d]));
+  return (ms) => m.get(sessionDateOf(ms)) ?? null;
 }
 
 /** The owner's results sheet: plain numbers, describe only. */

@@ -186,3 +186,21 @@ test("a trade records what the AI said at the code's GO", () => {
   const t2 = run(scenario()).trades[0];
   assert.equal(t2.aiAtCodeGo, "NONE");
 });
+
+test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", async () => {
+  const { eventDayLookup } = await import("../logic/engine20/chain.js");
+  const sc = scenario();
+  const { b5, b10, b1 } = series(sc);
+  const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
+  const fromMs = T0 + 13 * 86400e3;
+  const base = { segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
+      mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
+    zonesAt: () => ({ zones: ZONES, sha: "s" }), e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3) };
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const goDay = day(run(sc).trades[0].entryTimeUtc ? Date.parse(run(sc).trades[0].entryTimeUtc) : 0);
+  const out = runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: goDay, event: "CPI" }], day) });
+  assert.equal(out.trades.length, 0);
+  assert.ok(out.visits.some((v) => v.saidNo?.engine === "EVENT_DAY" && v.saidNo.reasons[0] === "NO_TRADE_ON_CPI_DAY"));
+  assert.equal(runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: "2000-01-01", event: "FOMC" }], day) }).trades.length, 1);
+});
