@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { decideV8 as decideRaw, cage as cageRaw, entryArea, engine22Status, readActiveMove, nextZone, trendLine, norm10m, strongBreak } from "../logic/engine3/v8/decide.js";
 import { V8_CONFIG } from "../logic/engine3/v8/config.js";
+import { strategy1Stop as strategy1StopOf } from "../logic/engine3/v8/decide.js";
 
 const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
 // Engine 22 count OK unless a test says otherwise (missing Engine 22 data blocks: owner Dec 7)
@@ -353,4 +354,55 @@ test("end of wave 5 lock (owner Dec 21 07:44): W5 UP with its 1.0 target touched
   assert.equal(c.allowed.LONG, true, "only the 0.618 touched: wave 5 not at its end");
   assert.equal(wave5AtTarget(e22([], true, "DOWN")).side, "SHORT");
   assert.equal(wave5AtTarget({ submicro: { wave: "W3", direction: "UP" } }).atTarget, false);
+});
+
+// ---- Owner Dec 21: re-entry after a no-fill expiry (rule A, 2-hour window) + stop 11 pts past the edge ----
+const Z_DEC21 = { low: 7390, high: 7428, midline: 7409 };
+// down-sloping base ABOVE the zone (30m closes end below the 30m EMA10 -> SHORT allowed), then into the zone
+const DEC21_BASE = path([7600, 7560, 7520, 7490, 7460, 7440, 7433], 12);
+// arrive above the midline, sellers take (7404) + hold (7403) -> GO SHORT; drift down 60 min with no fill (GO expires),
+// bounce (7403, 7406) without retaking the midline, then a close below the midline AND below the previous low (7400)
+const DEC21_VISIT = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7399, 7403, 7406, 7400];
+
+test("stop is 11 points past the far edge of the zone (owner Dec 21)", () => {
+  assert.equal(strategy1StopOf("SHORT", Z_DEC21), 7439);
+  assert.equal(strategy1StopOf("LONG", Z_DEC21), 7379);
+});
+
+test("re-entry (owner Dec 21, rule A): GO SHORT expires with no fill, bounce never retakes the midline, close below midline + previous low -> GO again", () => {
+  const bars = candles([...DEC21_BASE, ...DEC21_VISIT]);
+  const n0 = DEC21_BASE.length;
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, n0);
+  const at = (k) => all[k];
+  // the first GO forms on the hold candle (index 3 of the visit)
+  assert.equal(at(3).call, "SHORT"); assert.equal(at(3).go.how, "TAKE_AND_HOLD");
+  // after 60 min with no fill it ends, and the record says so truthfully (not "blocked")
+  const expired = all.findIndex((r, k) => k > 3 && r.call === "WAIT");
+  assert.ok(expired > 3);
+  assert.ok(at(expired).reasons.some((x) => /expired with no fill; re-entry open until/.test(x)), at(expired).reasons.join(" | "));
+  assert.ok(!at(expired).reasons.some((x) => /BLOCKED_BY_CAGE/.test(x)));
+  assert.equal(at(expired).facts.zoneRead.reentry.side, "SHORT");
+  // the bounce candles (7403, 7406) do not trigger; 7400 (< the 7406 candle's low 7402) does
+  const last = all.at(-1);
+  assert.equal(last.call, "SHORT", last.reasons.join(" | "));
+  assert.equal(last.go.how, "REENTRY_AFTER_NO_FILL");
+  assert.equal(last.go.stopShown, 7439);
+  assert.equal(at(all.length - 2).call, "WAIT");
+});
+
+test("re-entry closes when the 2-hour window from the FIRST GO is over", () => {
+  // same visit, but the bounce lasts longer: the turn-back comes > 120 min after the first GO
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7398, 7399, 7400, 7401, 7402, 7403, 7403.5, 7404, 7405, 7406, 7400];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.equal(all.at(-1).call, "WAIT");
+  assert.ok(all.at(-1).facts.events.some((e) => e.type === "REENTRY_CLOSED" && e.reason === "WINDOW_2H_OVER"));
+});
+
+test("re-entry closes when the other side takes AND holds the midline", () => {
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7396, 7400, 7405, 7412, 7413, 7405, 7400];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  assert.ok(all.some((r) => r.facts?.events?.some((e) => e.type === "REENTRY_CLOSED" && e.reason === "OTHER_SIDE_TOOK_AND_HELD_MIDLINE")));
+  assert.ok(!all.at(-1).go?.how || all.at(-1).go.how !== "REENTRY_AFTER_NO_FILL");
 });
