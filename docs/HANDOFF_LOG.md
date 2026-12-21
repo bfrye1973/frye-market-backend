@@ -1580,3 +1580,8 @@ Newest at the bottom. One short entry per work session.
 - New `logic/strategy1/strategy1Stop.js` (11 pts past the far drawn edge, rounded outward). Engine 26B and Engine 3 v8 both use it; the 0.25% code is gone from 26B and v8 config. Tests: shared rule + 26B (11-pt values, off-tick rounding, 26B == Engine 3 v8). ENGINE26.md updated.
 - Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
 - Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.
+
+## 2026-12-21 13:30 AZ — Engine 8: owner ticket Close part + Split stops (DESIGN)
+- Owner asked to close 1 contract alone and move each contract's stop alone. Rule sheet: `docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md`.
+- Backend `ownerClosePart` / `ownerSplitStops` (+ routes `/close-part`, `/split-stops`); frontend buttons on the ticket. Each contract gets its own 1-lot stop; the existing per-order Move moves it. Target is not put back (v1).
+- Waits on: owner merge of both PRs (backend first).
