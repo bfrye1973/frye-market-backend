@@ -447,3 +447,52 @@ test("price away from the zone for more than 2 h: a new story (nobody owns it un
   assert.equal(all.at(-1).facts.zoneRead.owner, null);
   assert.equal(all.at(-1).call, "WAIT");
 });
+
+// ---- reviewer findings on #1029 (owner Dec 21 12:37) ----
+function stepLive(bars, input, from, killAt = new Set()) {
+  // like live(), but Engine 22 reports a kill on the candles in killAt (index inside the visit)
+  let ledger = []; const all = [];
+  for (let i = from; i < bars.length; i++) {
+    const k = i - from;
+    const r = decideRaw({ ...input, engine22: { countKilled: killAt.has(k) }, bars10m: bars.slice(0, i + 1), now: closeOf(bars[i]), ledger });
+    ledger = [...ledger, ...r.ledgerUpdates]; all.push(r);
+  }
+  return { all, ledger };
+}
+
+test("an Engine 22 kill with no GO live takes the zone away, and it stays away after the kill clears", () => {
+  // sellers own (GO 7403, expires), kill on the candle after the expiry, then a turn-down candle that would be a later GO
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7399, 7403, 7406, 7400];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = stepLive(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length, new Set([10]));
+  assert.equal(all[10].facts.zoneRead.owner, null);
+  assert.equal(all.at(-1).facts.zoneRead.owner, null, all.at(-1).reasons.join(" | "));
+  assert.equal(all.at(-1).call, "WAIT");
+});
+
+test("a GO ended by an Engine 22 kill never comes back, even when the kill clears a minute later", () => {
+  const visit = [7420, 7414, 7404, 7403];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const input = { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null };
+  const n = DEC21_BASE.length;
+  let ledger = [];
+  for (let i = n; i < bars.length; i++) { const r = decideRaw({ ...input, engine22: E22_OK, bars10m: bars.slice(0, i + 1), now: closeOf(bars[i]), ledger }); ledger = [...ledger, ...r.ledgerUpdates]; }
+  const t = closeOf(bars.at(-1));
+  const killed = decideRaw({ ...input, engine22: { countKilled: true }, bars10m: bars, now: t + MIN, ledger });
+  ledger = [...ledger, ...killed.ledgerUpdates];
+  assert.equal(killed.call, "WAIT");
+  const cleared = decideRaw({ ...input, engine22: E22_OK, bars10m: bars, now: t + 2 * MIN, ledger });
+  assert.equal(cleared.call, "WAIT", cleared.reasons.join(" | "));
+  assert.equal(cleared.go.active, false);
+  assert.equal(cleared.facts.zoneRead.owner, null);
+});
+
+test("no later GO while NEGOTIATING (owner Dec 21 12:37: no confirmation)", () => {
+  // sellers own; then the closes go back and forth across the midline: 7406 -> 7412 (buyers take, fails) -> 7404
+  const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7396, 7400, 7406, 7412, 7404];
+  const bars = candles([...DEC21_BASE, ...visit]);
+  const { all } = live(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length);
+  const r = all.at(-1);
+  assert.equal(r.facts.zoneRead.negotiating, true, r.reasons.join(" | "));
+  assert.equal(r.call, "WAIT");
+});

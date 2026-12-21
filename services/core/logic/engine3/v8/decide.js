@@ -292,6 +292,10 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
     owner = side; ownerSinceMs = b.closeTimeMs; ownerHow = how; fresh[side] = true; fresh[OPP[side]] = false;
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
+  // An Engine 22 kill while a side owns the zone is written to the ledger (keyed by when that ownership started) so the
+  // zone stays lost on every later call, even when the kill clears (owner Dec 21, §00 4b).
+  const zoneLostKey = (side, sinceMs) => `${z.id}|ZONE_LOST|${side}|${sinceMs}`;
+  const zoneLostAt = () => { const e = owner ? book.get(zoneLostKey(owner, ownerSinceMs)) : null; return e ? num(e.atMs) : null; };
   const loseOwner = (atMs, why) => {
     if (owner) events.push({ atMs, type: "LOST_THE_ZONE", side: owner, reason: why });
     owner = null; ownerSinceMs = null; ownerHow = null; pending = null; fresh.LONG = fresh.SHORT = false;
@@ -355,6 +359,9 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
     if (nowNeg && !negotiating) events.push({ atMs: b.closeTimeMs, type: "NEGOTIATING", note: "Negotiation at the midline, big move likely soon" });
     negotiating = nowNeg;
 
+    // 2b) the zone was lost to an Engine 22 kill (ledger) -> the owner is gone from that moment
+    { const at = zoneLostAt(); if (at !== null && at <= b.closeTimeMs) { if (go) endGo("ENGINE22_COUNT_KILLED", at, i); loseOwner(at, "ENGINE22_COUNT_KILLED"); } }
+
     // 3) GO ends (candle rules + ends already written to the ledger)
     if (go) {
       const nz = nextZone(go.side, z, zones);
@@ -377,7 +384,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
       const checks = codeChecks(owner, b, z, cfg);
       lastChecks = { side: owner, atMs: b.closeTimeMs, checks };
       if (checks.every((c) => c.pass)) { fresh[owner] = false; formGo(owner, b, i, isLast, ownerHow); }
-    } else if (!go && owner && !fresh[owner] && i > goEndIdx && i > S && !pending) {
+    } else if (!go && owner && !fresh[owner] && i > goEndIdx && i > S && !pending && !negotiating) {
       const prev = bars[i - 1];
       const turned = owner === "SHORT" ? b.close < prev.low : b.close > prev.high;
       if (turned && onSide(owner, b.close, z, cfg)) {
@@ -390,7 +397,15 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
 
   // at "now": Engine 22 kill and the no-fill clock between candles — written to the ledger so the GO can never come back
   const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now, bars.length - 1); };
-  if (go && engine22?.countKilled === true) endNow("ENGINE22_COUNT_KILLED");
+  // a GO the ledger already ended (e.g. by an Engine 22 kill between candles) stays dead, even if the kill has cleared
+  if (go) { const e = book.get(go.key); if (e?.status === "ENDED" && num(e.atMs) !== null && e.atMs <= now) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs, bars.length - 1); }
+  { const at = zoneLostAt(); if (at !== null && at <= now) loseOwner(at, "ENGINE22_COUNT_KILLED"); }
+  if (engine22?.countKilled === true && (go || owner)) {
+    const side = owner, since = ownerSinceMs;
+    if (go) endNow("ENGINE22_COUNT_KILLED");
+    if (side) ledgerUpdates.push({ key: zoneLostKey(side, since), kind: "ZONE_LOST", side, startMs: since, status: "ZONE_LOST", reason: "ENGINE22_COUNT_KILLED", atMs: now });
+    loseOwner(now, "ENGINE22_COUNT_KILLED");
+  }
   if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
 
   const reasons = [];
