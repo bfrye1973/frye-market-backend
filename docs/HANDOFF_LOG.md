@@ -1575,3 +1575,8 @@ Newest at the bottom. One short entry per work session.
 - decide.js: one shared `formGo` path for first GOs and re-entries; `reentry` state (opened only by NO_FILL_60_MIN; closed by the window, the other side owning the midline, next zone, Engine 22 kill); truthful reason line (the old one named an older blocked GO, which confused the AI twice today); `zoneRead.reentry`. config: `reentryWindowMin: 120`, `strategy1StopPtsPastEdge: 11`. Version engine3.v8.3.
 - Replay of today's real candles: 09:40 GO SHORT 7404 → expired 10:40 → 11:10 re-entry blocked (30m EMA10) → 11:30 re-entry GO SHORT 7401.75, stop 7439.
 - Tests: engine3V8* 4 new (stop, re-entry, window, other side). Needs owner merge OK (price at a zone during market hours). Engines 7/8/9/26/20 told about the stop.
+
+## 2026-12-21 ~12:00 AZ — Engine 26 Manager: Strategy 1 stop = 11 pts past the far edge, one shared rule (owner "fix it and merge now")
+- New `logic/strategy1/strategy1Stop.js` (11 pts past the far drawn edge, rounded outward). Engine 26B and Engine 3 v8 both use it; the 0.25% code is gone from 26B and v8 config. Tests: shared rule + 26B (11-pt values, off-tick rounding, 26B == Engine 3 v8). ENGINE26.md updated.
+- Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
+- Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.

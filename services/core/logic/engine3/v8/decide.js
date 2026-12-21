@@ -24,6 +24,7 @@
 // Entry is judged on the last completed 10m close; `entryArea` is published so Engine 6 / 8 check LIVE price before any fill.
 // Engine 3 never reads Engine 4, never sets stops or targets, never routes orders. Pure: no network, no disk.
 
+import { strategy1StopPrice } from "../../strategy1/strategy1Stop.js";
 import { V8_CONFIG, V8_VERSION, V8_RECORD_SCHEMA } from "./config.js";
 import { zoneBufferPoints } from "../v7/zoneBuffer.js";
 
@@ -60,14 +61,10 @@ export function zoneOf(g) {
   return { low, high, midline, width: high - low, id: String(g?.id ?? g?.zoneId ?? `${low}-${high}`) };
 }
 
-/** Strategy 1 stop shown with every GO: 11 points past the far edge of the zone (owner Dec 21), rounded outward to the tick.
- *  (Old rule, only when strategy1StopPtsPastEdge is null: 0.25% past the far edge.) */
+/** Strategy 1 stop shown with every GO: the shared Strategy 1 rule (logic/strategy1/strategy1Stop.js) —
+ *  11 points past the far edge of the zone (owner Dec 21), rounded outward to the tick. Same stop as Engine 26B. */
 export function strategy1Stop(side, z, cfg = V8_CONFIG) {
-  const edge = side === "LONG" ? z.low : z.high;
-  const pts = num(cfg.strategy1StopPtsPastEdge);
-  const dist = pts !== null ? pts : edge * cfg.strategy1StopPct;
-  const t = (side === "LONG" ? edge - dist : edge + dist) / cfg.tick;
-  return Number(((side === "LONG" ? Math.floor(t + 1e-9) : Math.ceil(t - 1e-9)) * cfg.tick).toFixed(2));
+  return strategy1StopPrice(side, z, { pointsPastEdge: cfg.strategy1StopPtsPastEdge, tick: cfg.tick });
 }
 
 /** The nearest other owner zone in the trade's direction. */

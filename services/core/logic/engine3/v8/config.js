@@ -4,6 +4,8 @@
 //   CODE_SAFETY    Data-safety value chosen by the Engine 3 Manager; never makes a trade easier.
 // Rules: docs/engines/ENGINE3.md §00 (the cage and the AI, owner-locked Dec 18 2026).
 
+import { STRATEGY1_STOP_POINTS_PAST_EDGE } from "../../strategy1/strategy1Stop.js";
+
 export const V8_VERSION = "engine3.v8.3";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
@@ -45,10 +47,9 @@ export const V8_CONFIG = Object.freeze({
   activeMoveStaleBlocks: false,
   // Engine 22 (owner Dec 7 2026): a killed count OR missing Engine 22 data stops all new trading. OWNER_LOCKED.
   engine22MissingBlocks: true,
-  // Strategy 1 stop (owner-locked, Engine 8 owns it): 0.25% beyond the far edge. Shown only.
-  strategy1StopPct: 0.0025, // old rule (0.25% past the far edge) — used only when strategy1StopPtsPastEdge is null
-  // Owner Dec 21 11:29-11:33: stop = 11 points past the far edge of the zone (6 months of pokes outside the owner's zones:
-  // 11 pts survives ~90%; the 0.25% (~18.5 pts) cost ~7 extra points of risk and pushed almost every trade to 1 contract).
-  strategy1StopPtsPastEdge: 11,
+  // Strategy 1 stop shown with every GO: the shared rule (logic/strategy1/strategy1Stop.js) — owner Dec 21 11:29-11:33:
+  // 11 points past the far edge of the zone (6 months of pokes outside the owner's zones: 11 pts survives ~90%; the old
+  // 0.25% (~18.5 pts) pushed almost every trade to 1 contract). Engine 26B uses the same rule, so the two can't disagree.
+  strategy1StopPtsPastEdge: STRATEGY1_STOP_POINTS_PAST_EDGE,
   tick: 0.25,
 });
