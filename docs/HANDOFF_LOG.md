@@ -1540,3 +1540,23 @@ Newest at the bottom. One short entry per work session.
 - New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
 - Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
 - Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
+
+## 2026-12-20 evening — Engine 20 Manager (Claude)
+- **SMI pane (dashboard):** #363 merged, then #364 merged (owner OK). The pane matches TradingView ES1! 4h Stoch MI: 48/3/3, back-adjusted, 4h candles from 5 pm CT (80.44/69.46 vs TV 80.35/69.57). It lines up candle for candle under the main chart. Earlier SMI backtests used the wrong candles and settings and are void.
+- **4h SMI strategy research (learner, PR #1010 open, LEARNER.md L5–L9):**
+  - Best across both periods: Version A (L6), PF 2.61 Aug–Dec / 1.74 Mar–Jul.
+  - Gap 3 + 4h-EMA20 pullback (L8 b): PF 3.53 Aug–Dec / 1.42 Mar–Jul.
+  - PF ≥ 3.0 in both periods was not reached.
+  - Consolidation detector (4h EMA10/20/50 squeeze ≤ 20 pts) finds the owner's Sep 23–30 example. As a no-trade filter it is rejected: it blocks breakouts.
+  - Untested idea: breakout of the squeeze box.
+  - Owner stopped the SMI work Dec 20 20:46 ("not getting anywhere").
+- **Strategy 1 BACKTEST tab zones:** backend #1011 (zones route) and dashboard #365 (zone boxes) are open, not merged. #1011 restarts the server, so merge it only while Engine 26 shows WAIT.
+- **Waiting on owner:**
+  - merge #1009 (1m fix) and re-run Strategy 1;
+  - #1010 (learner);
+  - #1011 / #365 (zones);
+  - Engine 4 memory fix to the Engine 4/6 managers;
+  - live Engine 6 FOMC/CPI block;
+  - live "Engine 6 requires go limit machinery" stand-down;
+  - AI spend cap;
+  - whether to look for multi-year ES history.
