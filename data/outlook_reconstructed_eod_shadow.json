@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-19T00:25:33.559281+00:00",
+  "updated_at_utc": "2026-12-21T13:01:19.627090+00:00",
   "completedSessionDate": "2026-12-18",
   "score": 66.7,
   "state": "CONSTRUCTIVE",
@@ -144,11 +144,11 @@
     },
     "Financials": {
       "nh": 55,
-      "nl": 500,
+      "nl": 499,
       "up": 21,
-      "down": 7,
-      "breadth_pct": 9.91,
-      "momentum_pct": 75.0
+      "down": 6,
+      "breadth_pct": 9.93,
+      "momentum_pct": 77.78
     },
     "Healthcare": {
       "nh": 149,
@@ -264,11 +264,11 @@
       "momentum_pct": 83.92,
       "prior": {
         "nh": 574,
-        "nl": 2358,
+        "nl": 2357,
         "up": 103,
-        "down": 46,
+        "down": 45,
         "breadth_pct": 19.58,
-        "momentum_pct": 69.13
+        "momentum_pct": 69.59
       }
     },
     "large": {
@@ -332,11 +332,11 @@
       "momentum_pct": 84.1,
       "prior": {
         "nh": 567,
-        "nl": 2313,
+        "nl": 2312,
         "up": 103,
-        "down": 46,
+        "down": 45,
         "breadth_pct": 19.69,
-        "momentum_pct": 69.13
+        "momentum_pct": 69.59
       }
     },
     "thresholds": {
