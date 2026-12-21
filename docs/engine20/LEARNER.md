@@ -621,3 +621,55 @@ Owner: "I need a strategy that's 3.0 and above" (profit factor). Goal set by the
 - C: not separate: a neighbour of A.
 - Zone entries, daily filters, SMI-extreme start, tight trails: **REJECTED.**
 - Proof still needs paper days from Dec 21 on. Chart: `/home/claude/work/strategy-a-pf-best.png` (not in the repo). Scripts: `/tmp/smi-learner/sim.mjs`, `s2–s6.mjs`, `final.mjs` (not in the repo, no bars committed).
+
+## L7 — Owner gap rule: flat on every cross, re-enter only at a "safe" blue–orange gap (Dec 20 2026, 20:17 AZ owner ask)
+
+Owner: "measure the gap between blue and orange that is safest to get in. Whenever blue and orange cross, get out. Do not get back in, short or long, until the bot figures out a safe measurement." Rule tested: 4h SMI 48/3/3, back-adjusted ES, 5 pm CT 4h candles, checked on every closed 1h candle with the forming 4h candle (no lookahead). Cross against the trade → flat at next 1h open (no entry on the cross candle). Flat → long when blue − orange ≥ G, short when orange − blue ≥ G, at the next 1h open. Cost 1 pt per trade. Base SHA 0bbfc2a. **Variants tried: 64** (9 G values × 3 stop settings × 2 periods counted as 27 rules, + 10 scaled-G rules; the rest are the measurement). Sample: 50–100 trades a period for G ≤ 5 = early read; G ≥ 8 is 2–34 trades = too few to judge.
+
+**Answer:** the gap that filters the fake crosses is **3 pts**. As a full trading rule it makes money in Aug 20 – Dec 18 (PF 1.72) but only breaks even in Mar 2 – Jul 24 (PF 1.11, and its neighbours 2 and 5 lose there). Early read, not proven.
+
+**Measurement, Mar 2 – Dec 18: 318 closed 1h-checked crosses on 150 days.** REAL = price moved ≥ 50 pts the new way before the next cross (89); FAKE = crossed back first (229).
+- Largest gap a FAKE ever reached: median 1.0, 75th percentile 2.7, 90th 6.3. REAL crosses: 25th percentile 6.5, median 11.
+- Share reaching each gap — FAKE / REAL: G 2: 32% / 98%; **G 3: 23% / 97%**; G 5: 15% / 85%; G 8: 6% / 64%; G 10: 3% / 58%.
+- Lateness (pts of the move already gone when the gap first reaches G, REAL crosses, median): G 2: 10; **G 3: 20**; G 5: 35; G 8: 47; G 10: 61; G 20: 106. At G 3 about 20% of the median real move is gone; at G 10, 60%.
+- With X = 100 pts the picture is the same: fakes median 1.5; 35% of fakes reach 3, 96% of reals do.
+
+**Fixed G, no stop**
+
+| G | Period | Trades | Net pts | PF (with / without open last trade) | Win % | Avg win / loss | Biggest loss | Max DD | Late (avg pts) | Fake crosses skipped |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 (flat on cross, back in next hour) | Mar–Jul | 127 | −136 | 0.95 / 0.96 | 29 | +65 / −28 | −105 | 483 | 4 | 0 of 110 |
+| | Aug–Dec | 97 | +485 | 1.29 / 1.07 | 33 | +68 / −26 | −78 | 369 | 6 | 0 of 98 |
+| 1 | Mar–Jul | 103 | −108 | 0.95 / 0.97 | 31 | +68 / −32 | −136 | 443 | 8 | 45 |
+| | Aug–Dec | 73 | +613 | 1.41 / 1.17 | 44 | +66 / −36 | −98 | 370 | 13 | 52 |
+| 2 | Mar–Jul | 85 | −5 | 1.00 / 1.02 | 35 | +72 / −39 | −136 | 317 | 14 | 70 |
+| | Aug–Dec | 62 | +799 | 1.71 / 1.38 | 47 | +67 / −34 | −91 | 246 | 16 | 72 |
+| **3** | Mar–Jul | 73 | **+188** | **1.11 / 1.14** | 37 | +71 / −37 | −90 | 287 | 19 | 82 |
+| | Aug–Dec | 57 | **+769** | **1.72 / 1.38** | 49 | +66 / −37 | −96 | 216 | 19 | 79 |
+| 5 | Mar–Jul | 54 | −99 | 0.94 / 0.94 | 37 | +72 / −45 | −97 | 330 | 29 | 95 |
+| | Aug–Dec | 50 | +461 | 1.48 / 1.14 | 46 | +62 / −35 | −99 | 164 | 34 | 84 |
+| 8 | Mar–Jul | 34 | −128 | 0.85 | 41 | +54 / −44 | −86 | 264 | 50 | 104 |
+| | Aug–Dec | 32 | +257 | 1.40 / 1.01 | 44 | +64 / −36 | −94 | 183 | 58 | 93 |
+| 10 | Mar–Jul | 27 | −240 | 0.66 | 41 | +43 / −45 | −86 | 278 | 66 | 108 |
+| | Aug–Dec | 28 | −157 | 0.81 / 0.58 | 36 | +67 / −46 | −94 | 347 | 75 | 95 |
+| 15 | Mar–Jul | 8 | −148 | 0.41 | 25 | | −70 | 249 | 74 | 110 |
+| | Aug–Dec | 8 | +101 | 1.67 / 0.74 | 63 | | −92 | 92 | 101 | 97 |
+| 20 | Mar–Jul | 2 | −86 | 0 | 0 | | −63 | 86 | 93 | 110 |
+| | Aug–Dec | 4 | −224 | 0 | 0 | | −122 | 224 | 125 | 98 |
+
+Open last trade: Aug–Dec is a long from Dec 16 worth +366 at Dec 18 (G 0–3); Mar–Jul −47.
+
+**Findings**
+1. The gap is a good fake-cross detector: most fakes never get past 1–3 pts, almost every real move passes 3. That part is clear on 318 crosses.
+2. It is not a money rule by itself. Waiting for the gap costs ~20 pts of every real move at G 3, and most of the move at G ≥ 8. Bigger G = fewer fakes but later entries; G ≥ 8 loses or barely wins in both periods.
+3. Fixed G: Aug–Dec has a plateau at 1–5 (best 2–3). Mar–Jul is ~break-even everywhere; G 3 is the only positive fixed value, its neighbours 2 and 5 lose: **a sharp peak in that period.**
+4. Scaled G (because fixed G did not hold in Mar–Jul), 10 rules: G = f × median |blue − orange| of the last 20 closed 4h candles (that median is usually 2–8, middle 4.6). f = 0.5 / 0.75 / 1.0: Mar–Jul +125 / +146 / +143 (PF 1.06–1.09), Aug–Dec +794 / +721 / +642 (PF 1.74 / 1.69 / 1.76; 1.33–1.39 without the open trade). All three neighbours positive in both periods: more robust than fixed 3, same size of edge. f 0.25 and 1.5 fall to zero in Mar–Jul. Share of the blue swing (2–10% of the 20-candle range): mixed, 2% and 4% near zero in Mar–Jul.
+5. Protective stop 1 pt beyond the last closed 4h candle: G 3 → Mar–Jul −90, Aug–Dec +459 (worse). Stop + 50-pt max-risk skip: G 2 → +324 / +78, G 3 → +132 / +43, G 5 → +194 / +379. Cuts the biggest loss to −50 but kills the Aug–Dec edge for G 2–3: does not help in both periods. **REJECTED** for this rule.
+6. Compared with L6 Strategy A (pullback10 + 50 cap + closed-4h exit: Mar–Jul +469 PF 1.74, Aug–Dec +680 PF 2.61): the gap rule is weaker in both periods. Exiting on every 1h cross is the main cost: the forming 4h candle flickers and the rule goes flat and pays the re-entry lateness again.
+
+**Status**
+- Gap ≥ 3 as the "safe" re-entry: **PROPOSED as a fake-cross filter / chart guide** (FAKE 23% vs REAL 97% reach it). As a stand-alone strategy: **not proposed**, break-even in Mar–Jul.
+- Scaled gap (0.5–1 × median gap of the last 20 4h candles): **PROPOSED for a paper check** as the steadier version; early read.
+- Stop / 50-pt skip on this rule: **REJECTED.**
+- Untested idea for the owner: exit on the closed-4h cross (as in L6 A) and use gap ≥ 3 only for entry. Not run here.
+- Chart: `/home/claude/work/smi-gap-rule.png` (not in the repo). Scripts: `/tmp/smi-learner/gap.mjs`, `gap1–3.mjs` (not in the repo, no bars committed).
