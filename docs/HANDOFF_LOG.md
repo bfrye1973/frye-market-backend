@@ -1567,3 +1567,23 @@ Newest at the bottom. One short entry per work session.
 - `docs/engine20/WIRING_TABLE.md`: 52 rows, SAME 24 / FIXED 12 / NAMED 16. Open for managers: E3 atZone per cycle, E4 visit rule, E9 v1 vs v2 live, E8 adapter, E6 invalidation source.
 - Tests: 19 → 23 pass. Waits on: Sentinel review at the head SHA; #1018 merge first.
 - Review fixes (Engine 20 Reviewer, PASS WITH FIXES on af85847): cadence redesigned as one live cycle clock per segment (RTH 75.5 s / overnight 62.9 s, phase carried, deterministic); one AI GO per visit + side, AI side must be in Engine 3's allowed calls; FOMC/CPI window also checked at the fill; CI runs every engine20*.test.js; stale #1013 text and the service id removed. Tests 23 → 26.
+
+## 2026-12-21 — Engine 6 Manager (Claude): #972 live + Trader View Engine 6 v2 card (preview)
+- 07:45 AZ owner: "flip the new code we wrote to live" (no open trade). #972 merged → main 7f65447 (after merging main in; HANDOFF_LOG conflict, both sides kept). Live check 07:48: engine6.v2.4, market only, Active Move veto OFF.
+- 08:46 owner: "update engine 6 tradview so i can look at and see everthing going". New card `logic/traderView/engine6V2Card.js`, same style as the Engine 3 v8 card: the call, Engine 3, Engine 4 (now or memory), price vs entry area → order type, Engine 6's checks one box each (✓ / ✗ / not reached), switches, all reasons in words. Preview `?engine6=v2`; owner switch `TRADER_VIEW_ENGINE6=v2`. Display only.
+
+## 2026-12-21 — Engine 22 Recorder: Submicro W5 six boxes (owner 09:33 AZ)
+- Owner: "put all 6 fibs in submicro ... yes and merge it now". Submicro W5 UP card only: new decision `submicro-w5-six-fibs-20261221` (switch = its effectiveFromUtc; earlier views keep the three 12/18 boxes). Six W5 boxes ESH7: 7368.50 / 7381.75 / 7403.50 / 7419.00 / 7423.50 / 7438.50 (LAST box / ceiling). Second structural line: count wrong on a 10m close above 7438.75 (alert, not a stop); W2 7268.00 count-dead line, stop line, other degrees unchanged.
+- Next: the touch layer's ~120-bar window will drop today's touches (7403.50 / 7419.00 / 7423.50) in ~20 h, same as the existing boxes; add recordedTouches if the owner wants them kept.
+
+## 2026-12-21 11:45 AZ — Engine 3 Manager: v8.3 — re-entry (2 h, rule A) + stop 11 pts past the edge (owner)
+- Owner 10:44–11:33: look at the whole visit; a GO that expired with no fill can come back within 2 h of the first GO without a midline retake, on a 10m close past the midline AND past the previous candle's low/high (rule A). Stop = 11 pts past the far edge (6-month count of pokes outside owner zones: ~90% survive).
+- decide.js: one shared `formGo` path for first GOs and re-entries; `reentry` state (opened only by NO_FILL_60_MIN; closed by the window, the other side owning the midline, next zone, Engine 22 kill); truthful reason line (the old one named an older blocked GO, which confused the AI twice today); `zoneRead.reentry`. config: `reentryWindowMin: 120`, `strategy1StopPtsPastEdge: 11`. Version engine3.v8.3.
+- Replay of today's real candles: 09:40 GO SHORT 7404 → expired 10:40 → 11:10 re-entry blocked (30m EMA10) → 11:30 re-entry GO SHORT 7401.75, stop 7439.
+- Tests: engine3V8* 4 new (stop, re-entry, window, other side). Needs owner merge OK (price at a zone during market hours). Engines 7/8/9/26/20 told about the stop.
+
+## 2026-12-21 ~12:00 AZ — Engine 26 Manager: Strategy 1 stop = 11 pts past the far edge, one shared rule (owner "fix it and merge now")
+- New `logic/strategy1/strategy1Stop.js` (11 pts past the far drawn edge, rounded outward). Engine 26B and Engine 3 v8 both use it; the 0.25% code is gone from 26B and v8 config. Tests: shared rule + 26B (11-pt values, off-tick rounding, 26B == Engine 3 v8). ENGINE26.md updated.
+- Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
+- Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.
+- Dec 21 (later): merged main (#1025 Engine 3 v8.3 re-entry, #1026 shared 11-pt stop) into #1018 and #1024; chain tests follow `strategy1StopPrice`. New `stopRule` run option (SHARED_11PT default via Engine 26B; LEGACY_0P25_PCT = old distance through the same shared function, Engine 26B's own geometry step; no Engine 26 code change). Table: E3-11 (re-entry; live `fill: null` → a re-entry can follow a filled GO, same in the backtest), G-4. Tests 27/27.

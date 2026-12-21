@@ -6,6 +6,7 @@
 // Options: --from / --to (AZ dates) · --rule CODE|AI|BOTH|ALL · --out-dir · --ai-cache-dir · --e22-file · --label
 //          · --trade-event-days (no FOMC / CPI block) · --event-whole-day (the Dec 20 whole-session block instead of the Dec 10 window)
 //          · --cadence LIVE_MEASURED|EVERY_1M|TEN_MINUTE_CLOSES_ONLY (default LIVE_MEASURED = live's measured pace; others for comparison)
+//          · --stop-rule SHARED_11PT|LEGACY_0P25_PCT (default SHARED_11PT = live's stop; LEGACY = the pre-Dec 21 0.25% distance, comparison)
 // It spends nothing: the Engine 3 AI answers are read from Engine 3's saved answers (made once by
 // jobs/engine3V8Backtest.js --ai --max-usd <owner cap>); a missing answer counts as "no AI side" and is reported.
 //
@@ -22,7 +23,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { runStrategy1Chain, summarizeBacktest, eventDayLookup, eventWindowLookup, BACKTEST_SWITCHES, ENGINE20_CHAIN_VERSION, TRADE_RULES, CHECK_CADENCES } from "../logic/engine20/chain.js";
+import { runStrategy1Chain, summarizeBacktest, eventDayLookup, eventWindowLookup, BACKTEST_SWITCHES, ENGINE20_CHAIN_VERSION, TRADE_RULES, CHECK_CADENCES, STOP_RULES } from "../logic/engine20/chain.js";
 import { to10, zonesAtFactory, shiftRead } from "./engine3V8Backtest.js";
 import { buildHindsightHistoryV1 } from "../logic/engine22/backtest/buildHindsightHistoryV1.js";
 import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
@@ -180,11 +181,13 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const cadenceName = String(arg(argv, "--cadence", "LIVE_MEASURED")).toUpperCase();
   const checkCadence = CHECK_CADENCES[cadenceName];
   if (!checkCadence) throw new Error(`--cadence must be ${Object.keys(CHECK_CADENCES).join(" | ")}`);
+  const stopRule = String(arg(argv, "--stop-rule", "SHARED_11PT")).toUpperCase();
+  if (!STOP_RULES[stopRule]) throw new Error(`--stop-rule must be ${Object.keys(STOP_RULES).join(" | ")}`);
 
   const results = {};
   for (const rule of rules) {
     log(`[engine20] running trade rule ${rule}…`);
-    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, aiAt, tradeRule: rule, isExpectedGap, eventDayAt, eventWindowAt, checkCadence });
+    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, aiAt, tradeRule: rule, isExpectedGap, eventDayAt, eventWindowAt, checkCadence, stopRule });
     const testTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) < HOLD_OUT_FROM);
     const holdTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) >= HOLD_OUT_FROM);
     const testVisits = out.visits.filter((v) => Date.parse(v.startUtc) < HOLD_OUT_FROM);
@@ -201,14 +204,17 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const run = {
     schema: ENGINE20_RUN_SCHEMA, runId, createdAt, label, strategy: "STRATEGY_1", window: { from: fromAz, to: toAz, holdOutFrom: "2026-12-01" },
     gitSha: gitSha(), versions: { chain: ENGINE20_CHAIN_VERSION, engine3: V8_VERSION, engine4: ENGINE4_V8_VERSION, engine6: ENGINE6_V2_VERSION, engine8: REPLAY_FILL_VERSION, engine9Plan: ENGINE9_PLAN_BUILDER },
-    switches: { ...BACKTEST_SWITCHES, FOMC_CPI_NO_NEW_TRADES: eventMode === "WINDOW" ? "WINDOW (owner Dec 10 rule)" : eventMode === "WHOLE_SESSION_DAY" ? "WHOLE_SESSION_DAY (owner Dec 20; --event-whole-day)" : "OFF (--trade-event-days)" },
+    switches: { ...BACKTEST_SWITCHES, STOP_RULE: stopRule, FOMC_CPI_NO_NEW_TRADES: eventMode === "WINDOW" ? "WINDOW (owner Dec 10 rule)" : eventMode === "WHOLE_SESSION_DAY" ? "WHOLE_SESSION_DAY (owner Dec 20; --event-whole-day)" : "OFF (--trade-event-days)" },
     checkCadence: { ...checkCadence, appliesTo: "Engine 6 re-checks between 10m closes while a GO is active" },
+    stopRule: STOP_RULES[stopRule],
     eventDays: eventMode === "OFF" ? [] : eventDoc.days,
     limits: [...LIMITS,
       eventMode === "WINDOW" ? `No new trades in the FOMC / CPI window (owner Dec 10 rule: CPI 1 h before 8:30 ET to 9:30 ET; FOMC 1 h before 2:00 PM ET to the next weekday 9:30 ET): ${eventDoc.days.map((d) => `${d.sessionDate} ${d.event}`).join(", ")}. Open trades are not closed (Engine 8's part, not built). Backtest rule; live has no such block yet.`
         : eventMode === "WHOLE_SESSION_DAY" ? `No new trades on FOMC / CPI session days: ${eventDoc.days.map((d) => `${d.sessionDate} ${d.event}`).join(", ")} (backtest rule; live has no such block yet).`
         : "FOMC / CPI days traded (--trade-event-days).",
-      checkCadence.kind !== "LIVE_MEASURED" ? `COMPARISON RUN: Engine 6 cadence ${checkCadence.kind}, not live's measured pace.` : null].filter(Boolean),
+      checkCadence.kind !== "LIVE_MEASURED" ? `COMPARISON RUN: Engine 6 cadence ${checkCadence.kind}, not live's measured pace.` : null,
+      stopRule === "SHARED_11PT" ? "Stop: the shared Strategy 1 rule (11 pts past the far edge, outward to 0.25; owner Dec 21), through Engine 26B as live."
+        : "COMPARISON RUN: stop = the pre-Dec 21 distance (0.25% of the far edge) passed to the shared strategy1StopPrice; not live's stop. Engine 3's shown stop (display only) stays the shared rule."].filter(Boolean),
     data: {
       esz6: { bars10m: z10.length, bars5m: z5.length, bars1m: z1.length, oneMinuteFrom: Number.isFinite(segments[0]?.oneMinuteFromMs) ? new Date(segments[0].oneMinuteFromMs).toISOString() : "NONE (5m management)" },
       esh7: { bars10m: h10.length, bars5m: h5.length, bars1m: h1.length, oneMinuteFrom: Number.isFinite(segments.at(-1)?.oneMinuteFromMs) ? new Date(segments.at(-1).oneMinuteFromMs).toISOString() : "NONE (5m management)" },

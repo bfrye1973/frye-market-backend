@@ -471,7 +471,38 @@
       "callStatus": "CANDIDATE",
       "ownerDirected": true,
       "decision": "SUBMICRO card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). W1 origin 7236.00 (12/18 06:40 AZ) -> W1 7292.75 (07:50) [56.75]; W2 7268.00 (08:00); W3 7360.00 (09:10 bar, 09:13 1m) [92.00 = 1.62 x W1]; W4 7346.75 (09:20) [0.14 of W3, below the 0.236 norm (P7): weak point]; W5 UP, wave end CANDIDATE 7383.75 (10:20) [36.75]. Rule checks: W2 above the W1 origin; W3 not the shortest; W4 above the W1 high; W5 < W3. W5 boxes (W4 low + length x ratio, 0.25 rounding): W1 x 0.618 7381.75 (TOUCHED by the 10:20 high 7383.75; owner 'dead on') / W1 x 1.0 7403.50 / (W1 origin -> W3 end 124.00) x 0.618 7423.50; cap: no box at or above 7438.75 (W5 must stay shorter than W3). End CONFIRMED only on a 10m close below W4 7346.75 and the owner's confirm. Wrong (W5 still extending) on a 10m close above 7383.75 (next box 7403.50). Count dead on a 10m close below W2 7268.00 (Engine 3 reads this line via readerInvalidation; alert, not a stop). Minute card unchanged (still the dead 12/17 (ii) DOWN; owner decides), Micro blank unchanged, Minor / Intermediate / Primary unchanged. Stop line unchanged (OFF). Not covered: the correction boxes after W5 (owner's next count).",
-      "source": "Owner 12/18 ~10:57 and ~11:00 AZ (issue #475, comments 2026-12-18T17:57:26Z Wave Reader proposal and 18:01:05Z owner go-ahead); built by the Engine 22 Recorder. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only); the 09:20 AZ bar order checked on 1m bars (low 7346.75 at 09:20 before the 7361.75 high at 09:28, so W3 = 7360.00 at 09:13 and W4 = 7346.75). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on."
+      "source": "Owner 12/18 ~10:57 and ~11:00 AZ (issue #475, comments 2026-12-18T17:57:26Z Wave Reader proposal and 18:01:05Z owner go-ahead); built by the Engine 22 Recorder. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only); the 09:20 AZ bar order checked on 1m bars (low 7346.75 at 09:20 before the 7361.75 high at 09:28, so W3 = 7360.00 at 09:13 and W4 = 7346.75). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "levelsUpdatedBy": "submicro-w5-six-fibs-20261221",
+      "levelsUpdatedNote": "From the effectiveFromUtc of submicro-w5-six-fibs-20261221 the Submicro W5 card shows six W5 boxes (W1 x 0.382 7368.50 / W1 x 0.618 7381.75 / W1 x 1.000 7403.50 / W1 x 1.272 7419.00 / (W1 origin -> W3 end) x 0.618 7423.50 / W1 x 1.618 7438.50 = LAST box / ceiling) and a second structural line (count wrong on a 10m close above 7438.75). Same points, same touch rules (bars from this decision time). Earlier views keep the three boxes above."
+    },
+    {
+      "id": "submicro-w5-six-fibs-20261221",
+      "decisionDate": "2026-12-21",
+      "degrees": [
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-21T16:55:00Z",
+      "effectiveFromUtcNote": "Switch time set by the Engine 22 Recorder (2026-12-21 10:15 AZ), after the planned merge. If the merge lands later, the merger moves it to merge time + about 2 minutes (P3: never a past time).",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "put all 6 fibs in submicro ... yes and merge it now",
+      "ownerQuoteAz": "2026-12-21 09:33",
+      "ownerQuotes": [
+        {
+          "quote": "I need you to put all 6 fibs in submicro. So engines, reading engine 20 can see that we're on its last leg. does this maek sense especially for engine 3",
+          "az": "2026-12-21 09:33"
+        },
+        {
+          "quote": "yes and merge it now",
+          "az": "2026-12-21 09:33",
+          "meaning": "owner go-ahead on the six-box proposal relayed by the Engine 22 Manager"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "updates": "submicro-w5-up-20261218 (Submicro W5 level boxes and a second structural line only)",
+      "decision": "SUBMICRO W5 UP card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Same points as submicro-w5-up-20261218: W1 origin 7236.00 -> W1 7292.75 [56.75]; W2 7268.00; W3 7360.00 [92.00]; W4 7346.75; W5 end CANDIDATE 7383.75. Six W5 boxes, ascending (W4 7346.75 + length x ratio, 0.25 rounding): W1 x 0.382 7368.50 / W1 x 0.618 7381.75 / W1 x 1.000 7403.50 / W1 x 1.272 7419.00 / (W1 origin -> W3 end 124.00) x 0.618 7423.50 / W1 x 1.618 7438.50 = LAST box / ceiling (W5 must stay below 7438.75, else W3 is the shortest). Ratios never above 1.618. Lines: count DEAD on a 10m close below W2 7268.00 (unchanged; Engine 3 reads it via readerInvalidation; alert, not a stop); NEW second structural line: count wrong on a 10m close above 7438.75 (W5 would exceed W3) - owner recounts; alert, not a stop. End confirm (10m close below W4 7346.75, then the owner's yes) and W5-extending (10m close above 7383.75) unchanged. Touches: same rule as 12/18 (completed 10m bar highs from the 12/18 decision time; boxes the W5 end candidate high reached = TOUCHED at that bar close). Minute, Micro, Minor / Intermediate / Primary unchanged. Stop line unchanged (OFF).",
+      "source": "Owner 12/21 09:33 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. Box prices recomputed from the stored points; touches checked against the live-contract ESH7 10m feed (backend /api/v1/futures/ohlc?symbol=ES&timeframe=10m, read-only): 7368.50 first reached 12/18 09:30 AZ (high 7369.75), 7403.50 12/21 02:40 AZ (7405.00), 7419.00 and 7423.50 12/21 07:30 AZ (7434.50); 7438.50 not reached (high so far 7434.50 at 12/21 07:30 AZ); no 10m close above 7438.75."
     },
     {
       "id": "minute-ii-20261218",

@@ -305,7 +305,9 @@ export function safetyReceipt({ identity, candidate, killSwitch, nowMs }) {
   if (killSwitch) reasons.push("ENGINE8_KILL_SWITCH_ACTIVE");
   if (!candidate?.candidateId || !candidate?.zoneId) reasons.push("ENGINE26A_CANDIDATE_MISSING");
   else if (String(candidate.candidateId) !== String(identity?.candidateId) || String(candidate.zoneId) !== String(identity?.zoneId)) reasons.push("ENGINE26_CANDIDATE_NOT_ENGINE3_CANDIDATE");
-  if (candidate?.candidateInvalidated === true || candidate?.locationInvalidated === true || candidate?.terminal === true || candidate?.active === false) {
+  // invalidatedAt (owner Dec 21 09:21): Engine 26 stamps the time a setup is cancelled; any stamp = no entry.
+  if (candidate?.candidateInvalidated === true || candidate?.locationInvalidated === true || candidate?.terminal === true || candidate?.active === false
+    || (candidate?.invalidatedAt !== null && candidate?.invalidatedAt !== undefined && candidate?.invalidatedAt !== "")) {
     reasons.push("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID");
   }
   return {
@@ -463,7 +465,8 @@ export function engine6V2Permission({ env = process.env, built = null, record = 
       // The final Engine 26 candidate must still be the qualified one, and still live.
       if (!cand?.candidateId || String(cand.candidateId) !== String(r.identity?.candidateId ?? "")
         || String(cand.zoneId ?? "") !== String(r.identity?.zoneId ?? "")) blockers.push("ENGINE6_V2_FINAL_CANDIDATE_NOT_QUALIFIED_CANDIDATE");
-      if (cand && (cand.terminal === true || cand.active === false || cand.candidateInvalidated === true || cand.locationInvalidated === true)) {
+      if (cand && (cand.terminal === true || cand.active === false || cand.candidateInvalidated === true || cand.locationInvalidated === true
+        || (cand.invalidatedAt !== null && cand.invalidatedAt !== undefined && cand.invalidatedAt !== ""))) {
         blockers.push("ENGINE6_V2_FINAL_CANDIDATE_TERMINAL_OR_INVALID");
       }
     }

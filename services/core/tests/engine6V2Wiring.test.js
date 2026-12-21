@@ -276,3 +276,13 @@ test("memory ON: a newer opposite confirmation cancels it (owner to confirm; Eng
   // a 30-minute window variant
   assert.equal(engine4MemoryFor(quietE4({ BUYERS: mem("BUYERS", NOW - 40 * MIN) }), "BUYERS", ID, { nowMs: NOW, cfg: { ...E4_MEMORY_CONFIG, windowMin: 30 } }).ok, false);
 });
+
+test("owner Dec 21: a candidate with an invalidatedAt stamp is never traded (decision and final check)", () => {
+  const stamped = { ...CAND, invalidatedAt: new Date(NOW - 2 * MIN).toISOString() };
+  const r = decide({ candidate: stamped });
+  assert.equal(r.action, "STAND_DOWN");
+  assert.ok(r.reasons.includes("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID"));
+  const ok = decide();
+  assert.equal(engine6V2Permission({ env: ON, built: BUILT, record: ok, engine26LocationCandidate: stamped, engine3V8: v8(), nowMs: NOW }).allowed, false);
+  assert.equal(decide({ candidate: { ...CAND, invalidatedAt: null } }).action, "MARKET_ALLOW");
+});

@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runStrategy1Chain, summarizeBacktest, engine4ForEngine6, buildTradePlan, visitIds, BACKTEST_SWITCHES } from "../logic/engine20/chain.js";
 import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
+import { strategy1StopPrice } from "../logic/strategy1/strategy1Stop.js";
 
 const MIN = 60000;
 const T0 = Date.UTC(2099, 0, 5, 14, 0); // aligned to 10 min
@@ -67,7 +68,7 @@ test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% r
   assert.equal(t.checkedAtUtc, "2099-01-19T16:30:00.000Z");
   assert.equal(t.entryPrice, 1026.2, "fill = the 1m close after the bar Engine 6 saw (live fetches fresh bars at step 4)");
   assert.equal(t.entryTimeUtc, "2099-01-19T16:31:35.000Z");
-  assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
+  assert.equal(t.stop, strategy1StopPrice("LONG", { low: 1000, high: 1040 }), "the shared Strategy 1 stop rule (owner Dec 21), past the far edge (1000)");
   assert.equal(t.contracts, 3);
   assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
   assert.equal(t.p2, 1120);
@@ -148,8 +149,8 @@ test("helpers: Engine 26 ids, Engine 4 -> Engine 6 record copies fields only, 26
     zones: [{ low: 1100, high: 1140 }, { low: 1060, high: 1080 }, { low: 900, high: 940 }, { low: 1200, high: 1240 }], ids, nowMs: 0 });
   assert.equal(geometry.geometryReady, true);
   assert.deepEqual([targetZone.low, targetZone.high], [1060, 1080]);
-  assert.equal(stop, 1143, "1140 + 0.25% = 1142.85, outward to the tick");
-  assert.equal(plan.officialStopPrice, 1143);
+  assert.equal(stop, strategy1StopPrice("SHORT", { low: 1100, high: 1140 }), "the shared Strategy 1 stop rule, past the far edge (1140)");
+  assert.equal(plan.officialStopPrice, stop);
   assert.equal(geometry.target1Price, 1080, "gap 50 <= 80: P1 = the target zone's near edge");
   assert.equal(plan.managementReady, true);
   assert.equal(BACKTEST_SWITCHES.STRATEGY1_RISK40_SIZING_ENABLED, "1");
@@ -460,9 +461,9 @@ test("Gate 1: one AI GO per visit while the AI keeps its side — stopped out, t
   const runAi = (tweak) => { firstAi = null; return runTweaked(sc, tweak, undefined, { tradeRule: "AI", aiAt }); };
   const first = runAi((b1) => b1);
   const e = Date.parse(first.trades[0].entryTimeUtc);
-  // a 1m wick through the stop right after the entry (10m / 5m bars unchanged, so the visit goes on), then price back at 1022
+  // a 1m wick 1 pt through the shared-rule stop right after the entry (10m / 5m bars unchanged, so the visit goes on), then price back at 1022
   const out = runAi((b1) => b1.map((b) => { const t = b.time * 1000;
-    return t >= e && t < e + MIN ? { ...b, low: 990 } : t >= e + MIN && t < e + 40 * MIN ? { ...b, open: 1022, high: 1022.25, low: 1021.75, close: 1022 } : b; }));
+    return t >= e && t < e + MIN ? { ...b, low: strategy1StopPrice("LONG", { low: 1000, high: 1040 }) - 1 } : t >= e + MIN && t < e + 40 * MIN ? { ...b, open: 1022, high: 1022.25, low: 1021.75, close: 1022 } : b; }));
   assert.equal(out.trades[0].exits[0].reason, "STOP_EXIT");
   const v = out.visits.find((x) => x.visitId === out.trades[0].visitId);
   assert.ok(v.aiSides.filter((x) => x.side === "LONG").length >= 7);
@@ -479,4 +480,36 @@ test("Gate 1: the AI side must be one Engine 3's cage allows (record.allowedCall
   const out = run(scenario(), { tradeRule: "AI", aiAt: () => ({ aiSide: "SHORT" }) });
   assert.equal(out.trades.length, 0);
   assert.ok(out.counters.aiNotAllowed >= 1);
+});
+
+test("Stop rule setting (owner Dec 21): SHARED_11PT = live's 26B path; LEGACY_0P25_PCT = the old distance through the same shared function", async () => {
+  const { STOP_RULES, legacyStopPointsPastEdge } = await import("../logic/engine20/chain.js");
+  const ids = visitIds({ low: 1000, high: 1040, id: "Z1000-1040" }, 5);
+  const zone = { low: 1000, high: 1040, midline: 1020 }, zones = [{ low: 1000, high: 1040 }, { low: 1100, high: 1140 }];
+  const shared = buildTradePlan({ side: "LONG", zone, zones, ids, nowMs: 0 });
+  assert.equal(shared.stop, strategy1StopPrice("LONG", zone));
+  assert.equal(shared.geometry.targetStopGeometry.locationInvalidationBoundary, shared.stop, "the stop comes from Engine 26B");
+  const legacy = buildTradePlan({ side: "LONG", zone, zones, ids, nowMs: 0, stopRule: "LEGACY_0P25_PCT" });
+  assert.equal(legacyStopPointsPastEdge("LONG", zone), 1000 * 0.0025);
+  assert.equal(legacy.stop, strategy1StopPrice("LONG", zone, { pointsPastEdge: 1000 * 0.0025 }));
+  assert.equal(legacy.plan.officialStopPrice, legacy.stop);
+  assert.equal(legacy.geometry.geometryReady, true);
+  assert.deepEqual([legacy.targetZone.low, legacy.plan.officialTargets?.length ?? null], [shared.targetZone.low, shared.plan.officialTargets?.length ?? null], "only the stop changes");
+  assert.throws(() => buildTradePlan({ side: "LONG", zone, zones, ids, nowMs: 0, stopRule: "NOPE" }));
+  // a whole run records the rule; the trade carries the stop from that rule
+  const out = run(scenario());
+  assert.equal(out.stopRule.kind, "SHARED_11PT");
+  assert.equal(out.trades[0].stopRule, "SHARED_11PT");
+  const { b5, b10, b1 } = series(scenario());
+  const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
+  const fromMs = T0 + 13 * 86400e3;
+  const lo = runStrategy1Chain({ stopRule: "LEGACY_0P25_PCT",
+    segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
+      mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
+    zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
+    e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3) });
+  assert.equal(lo.stopRule.kind, "LEGACY_0P25_PCT");
+  assert.equal(lo.trades[0].stop, strategy1StopPrice("LONG", { low: 1000, high: 1040 }, { pointsPastEdge: 2.5 }));
+  assert.equal(STOP_RULES.SHARED_11PT.kind, "SHARED_11PT");
 });

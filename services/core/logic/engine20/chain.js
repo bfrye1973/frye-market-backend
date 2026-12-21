@@ -21,6 +21,8 @@ import { strategy1Stop, entryArea } from "../engine3/v8/decide.js";
 import { engine4V8ReplayStep } from "../engine4/v8/replay.js";
 import { decideEngine6V2, engine6V2Permission, ENGINE4_V8_RECORD_SCHEMA } from "../engine6/v2/engine6V2.js";
 import { buildEngine26BPipeline } from "../engine26/strategy1/buildEngine26BPipeline.js";
+import { evaluateStrategy1Geometry } from "../engine26/strategy1/evaluateStrategy1Geometry.js";
+import { strategy1StopPrice, STRATEGY1_STOP_RULE } from "../strategy1/strategy1Stop.js";
 import { buildEngine9PlanV2 } from "../engine9/v2/buildPlan.js";
 import { advanceManagement } from "../engine9/v2/advanceManagement.js";
 import { readPolicy } from "../engine9/v2/rules.js";
@@ -196,12 +198,29 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
 }
 
 /**
+ * Stop rule for a run (owner Dec 21: "pass the old number in as a backtest setting; use the shared rule for 11").
+ *   SHARED_11PT      (default) live's own path: Engine 26B -> strategy1StopPrice (11 pts past the far edge, outward to 0.25).
+ *   LEGACY_0P25_PCT  comparison only: the old distance, 0.25% of the far edge, passed to the SAME shared function as
+ *                    pointsPastEdge (it rounds outward); Engine 26B's own evaluateStrategy1Geometry then builds the geometry
+ *                    with that stop as its input. No stop rule is copied into the harness.
+ */
+export const STOP_RULES = Object.freeze({
+  SHARED_11PT: Object.freeze({ kind: "SHARED_11PT", rule: STRATEGY1_STOP_RULE, source: "logic/strategy1/strategy1Stop.js via Engine 26B (live)" }),
+  LEGACY_0P25_PCT: Object.freeze({ kind: "LEGACY_0P25_PCT", pctOfFarEdge: 0.0025, source: "comparison: 0.25% of the far edge as pointsPastEdge to strategy1StopPrice (pre Dec 21 rule)" }),
+});
+export function legacyStopPointsPastEdge(side, zone, pct = STOP_RULES.LEGACY_0P25_PCT.pctOfFarEdge) {
+  const edge = side === "LONG" ? Math.min(zone.low, zone.high) : Math.max(zone.low, zone.high);
+  return edge * pct;
+}
+
+/**
  * Engine 26B geometry + Engine 9 plan for a GO (live objects, built with the harness's ids). Gate 1: the target zone and
  * the stop come from live's own 26B entry point (buildEngine26BPipeline -> buildEngine26BTargetStopGeometry, the
  * day's owner zones as the approved inventory), as in buildStrategySnapshot.js; the trade's stop is the Engine 9
  * plan's officialStopPrice. `targetZone` / `stop` are accepted only for old callers and ignored by the 26B step.
  */
-export function buildTradePlan({ side, zone, zones = [], ids, nowMs }) {
+export function buildTradePlan({ side, zone, zones = [], ids, nowMs, stopRule = "SHARED_11PT" }) {
+  if (!STOP_RULES[stopRule]) throw new Error(`stopRule must be one of ${Object.keys(STOP_RULES).join(", ")}`);
   const identity = { laneId: "minute", strategyId: STRATEGY, symbol: "ES", setupClass: "NEGOTIATED_ZONE_ROTATION",
     setupGrade: "ENGINE20_REPLAY", identitySetupKey: `${ids.zoneId}|${side}|${nowMs}`, candidateIdentityVersion: ENGINE20_CHAIN_VERSION,
     candidateId: ids.candidateId, zoneId: ids.zoneId };
@@ -210,9 +229,17 @@ export function buildTradePlan({ side, zone, zones = [], ids, nowMs }) {
   const inventory = (Array.isArray(zones) ? zones : []).map((z) => ({ low: z.low, high: z.high, midline: z.midline ?? (z.low + z.high) / 2, id: z.id ?? null, zoneId: z.id ?? null }));
   const candidate = { ...identity, snapshotTime, direction: side, entryZone, approvedNegotiatedZoneInventory: inventory };
   const paper = { ...identity, allowed: true, paperAllowed: true, locked: true, direction: side, decision: "FAST_INTRADAY_PAPER_ALLOW" };
-  const geometry = buildEngine26BPipeline({ symbol: "ES", strategyId: STRATEGY, permission: { paper },
+  let geometry = buildEngine26BPipeline({ symbol: "ES", strategyId: STRATEGY, permission: { paper },
     engine26LocationCandidate: candidate, engine26GeometryHandoff: { ...candidate } });
-  const tsg = geometry?.targetStopGeometry ?? null;
+  let tsg = geometry?.targetStopGeometry ?? null;
+  if (stopRule === "LEGACY_0P25_PCT" && geometry) {
+    // the old distance through the shared function, then Engine 26B's own geometry step with that stop as its input
+    const legacyStop = strategy1StopPrice(side, zone, { pointsPastEdge: legacyStopPointsPastEdge(side, zone) });
+    tsg = { ...tsg, locationInvalidationBoundary: legacyStop, locationStopReference: legacyStop, stopRule: "LEGACY_0P25_PCT" };
+    const c = { ...candidate, targetZone: tsg.targetZone ?? null, locationInvalidationBoundary: legacyStop, locationStopReference: legacyStop };
+    const g = evaluateStrategy1Geometry({ symbol: "ES", strategyId: STRATEGY, permission: { paper }, engine26LocationCandidate: c, engine26GeometryHandoff: { ...c } });
+    geometry = g ? { ...geometry, ...g, targetStopGeometry: tsg, stopRule: "LEGACY_0P25_PCT" } : null;
+  }
   const planCandidate = { ...candidate, targetZone: tsg?.targetZone ?? null, locationInvalidationBoundary: tsg?.locationInvalidationBoundary ?? null };
   const plan = geometry ? buildEngine9PlanV2({ engine26LocationCandidate: planCandidate, engine26ProposedGeometry: geometry, engine6PaperPermission: paper, snapshotTime }) : null;
   return { geometry, plan, targetZone: tsg?.targetZone ?? null, stop: plan?.officialStopPrice ?? null };
@@ -260,7 +287,8 @@ function excursions(side, entry, bars) {
  */
 export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
   switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null, eventWindowAt = null,
-  checkCadence = LIVE_CADENCE } = {}) {
+  checkCadence = LIVE_CADENCE, stopRule = "SHARED_11PT" } = {}) {
+  if (!STOP_RULES[stopRule]) throw new Error(`stopRule must be one of ${Object.keys(STOP_RULES).join(", ")}`);
   // Owner Dec 10 rule (Gate 1, Engine 6 manager answer 13): a time window around the release. The older whole-day
   // eventDayAt is still accepted for old callers and acts as a window covering the whole session.
   if (!eventWindowAt) eventWindowAt = (ms) => eventDayAt(ms);
@@ -446,7 +474,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); return false; }
 
         // ---- Engine 26B + Engine 9 plan (live's 26B entry point picks the target zone and the stop) ----
-        const { geometry, plan, targetZone: target, stop } = buildTradePlan({ side: callGo.side, zone: z, zones, ids, nowMs: t });
+        const { geometry, plan, targetZone: target, stop } = buildTradePlan({ side: callGo.side, zone: z, zones, ids, nowMs: t, stopRule });
         if (!target) { say("E26B", [geometry?.targetStopGeometry?.status ?? "NO_NEXT_ZONE_IN_DIRECTION"]); return false; }
         if (!geometry?.geometryReady) { say("E26B", [geometry?.status ?? "NO_GEOMETRY"]); return false; }
         if (!plan?.managementReady) { say("E9", [plan?.planStatus, ...(plan?.blockers ?? [])]); return false; }
@@ -464,7 +492,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         const row = {
           tradeId, tradeRule, contract, side: callGo.side, goKey: callGo.key, goHow: callGo.how ?? null, visitId: ids.visitId,
           zone: { low: z.low, high: z.high, midline: z.midline }, targetZone: { low: target.low, high: target.high },
-          entryTimeUtc: fill.time, entryPrice: fill.price, stop, stopEngine3Shown: callGo.stopShown ?? strategy1Stop(callGo.side, z), contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
+          entryTimeUtc: fill.time, entryPrice: fill.price, stop, stopRule, stopEngine3Shown: callGo.stopShown ?? strategy1Stop(callGo.side, z), contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
           p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
           engine4Side: e4?.side ?? null, engine4Source: d6.engine4Source ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
           aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
@@ -503,7 +531,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       }
     }
   }
-  return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, checkCadence, visits, trades, counters };
+  return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, checkCadence, stopRule: STOP_RULES[stopRule], visits, trades, counters };
 }
 
 /** UTC ms of a wall-clock time in New York (DST handled by the runtime's time-zone data). */
