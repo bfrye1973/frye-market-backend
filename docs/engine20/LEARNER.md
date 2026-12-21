@@ -65,7 +65,8 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 ## Owner decisions
 - Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
 
-## Variants tried so far: 270
+## Variants tried so far: 341
+- L5 (Dec 20 evening): 71 Strategy A (4H SMI always-in) variants: 34 single confirmations, 11 combos/stops, 14 stop neighbours, 1 old-timing reference, 9 zone variants, 2 zone looks.
 - L4 (Dec 20 evening): 30 Strategy 2 SMI-regime variants.
 - L3 (Dec 20 evening): 122 Strategy 2 (trend-ride) variants.
 - L2 (Dec 20 evening): 24 full-chain 4H SMI variants + 4 split looks.
@@ -528,3 +529,56 @@ Owner: "Blue and orange lines on SMI" — a cross up (main above signal) = up, m
 - check the 6 X = 20 flip dates against his chart;
 - tally it live from Dec 21 as a paper-only "Strategy 2 watch".
 - Do not trade it on this evidence.
+
+---
+
+## L5. Learner — Strategy A (4H SMI cross, always in): confirmation, 1h timing, zones (Dec 20 2026, evening; owner 19:44–19:48)
+
+Owner asks: "make it more efficient", "better confirmation the move has been made", "no re-entries on 4h candles, 1 hour max", "include our zones".
+Run: local scripts on ES 1h back-adjusted bars (Feb 17 – Dec 21, server feed), not the chain harness. Base SHA d29843b. Code only, no AI. Raw bars stay in /tmp, not in the repo.
+**Variants tried: 71.** Sample: 34–157 trades per period, **early read**; numbers are descriptive.
+
+**Timing used for every row except "old":** the 4H SMI (48/3/3, 5 pm CT candles) is re-checked at every closed 1h candle, using the forming 4h candle built from the 1h bars closed so far (no lookahead). Entries/exits at the next 1h open. Confirmations judged on 1h closes only.
+Periods: MAIN Oct 20 – Dec 18; OOS Jul 27 – Oct 16; extra check Mar 2 – Jul 24. Net = minus 1 pt per trade. Drawdown and streak on gross, closed trades. "Ex-open" = total without the trade still open at the period end.
+
+| Version | Period | Trades | Gross | Net | Win % | Avg win / loss | Biggest loss | Max DD | Losing streak | Ex-open | Re-entries |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Old (4h timing, reference) | MAIN | 34 | +435 | +401 | 41 | +121 / −63 | −210 | 401 | 4 | +61 | – |
+| | OOS | 47 | +620 | +573 | 47 | +53 / −22 | −83 | 169 | 4 | +620 | – |
+| | extra | 91 | +157 | +66 | 38 | +66 / −39 | −150 | 305 | 6 | +182 | – |
+| Baseline, 1h timing | MAIN | 68 | +368 | +300 | 31 | +91 / −33 | −105 | 405 | 7 | +1 | 0 |
+| | OOS | 91 | +543 | +452 | 30 | +54 / −14 | −125 | 332 | 8 | +501 | 0 |
+| | extra | 157 | +140 | −17 | 27 | +63 / −23 | −114 | 365 | 10 | +161 | 0 |
+| **C1: 2h hold + exit on cross** | MAIN | 43 | +495 | +452 | 40 | +82 / −35 | −68 | 290 | 4 | +121 | 6 |
+| | OOS | 58 | +527 | +469 | 41 | +49 / −19 | −71 | 204 | 5 | +527 | 13 |
+| | extra | 107 | +106 | −2 | 35 | +62 / −31 | −109 | 373 | 8 | +135 | 14 |
+| **C2: C1 + stop beyond last closed 4h candle** | MAIN | 47 | +551 | +504 | 36 | +83 / −28 | −66 | 232 | 5 | +177 | 10 |
+| | OOS | 63 | +562 | +499 | 40 | +47 / −16 | −71 | 192 | 6 | +561 | 18 |
+| | extra | 111 | +218 | +107 | 33 | +62 / −28 | −100 | 381 | 8 | +247 | 18 |
+
+**Plain rules**
+- C1: act on a blue/orange cross only after blue is still on the new side at **2 more 1h closes**; any opposite 1h cross takes you flat right away (go flat, do not reverse, until the new side holds 2 hours).
+- C2: C1, plus a stop 1 pt beyond the low (long) or high (short) of the last closed 4h candle; after a stop, re-enter the same way once blue holds 2 more 1h closes.
+
+**Findings**
+1. **Moving to 1h timing alone costs money:** net −101 MAIN, −121 OOS, −83 extra versus the old 4h timing, with twice the trades. The forming 4h candle repaints: blue crosses orange intra-candle and crosses back by the 4h close. Confirmation is needed to use 1h timing at all.
+2. **Confirmation ranking (32 singles, net change vs 1h baseline, extra / OOS / MAIN; lateness = avg pts given up at entry):**
+   - 2h hold, exit on cross: **+15 / +18 / +152, the only single that helps in all 3 periods.** Late 6–10 pts; cuts 21–44 losers; DD −128 OOS, −115 MAIN.
+   - Gap ≥ 2 pts: +105 / −47 / +459 (late 11–14). Slope ≥ 5: +268 / −94 / +207 (late 12–15). Both fail OOS.
+   - 1h close beyond the cross candle: −184 / +92 / +138 (late 9–19). 1h EMA10/20 agree: −66 / −112 / +75. 1h close vs 1h EMA20: worse in all 3. Close vs 4h EMA20: −177 / −326 / +134. Volume: +138 / −349 / −59.
+   - Big gaps (≥ 10) and steep slopes (≥ 10) give up 20–100 pts at entry and lose in most periods. Middle-zone filters (only cross from beyond ±20/±40) swing −718 to +304: unstable.
+   - Keeping the old position until a confirmed reverse ("hold" mode) is worse than going flat on the cross for most filters.
+3. **Neighbours:** 1h hold hurts (extra −101); 3h hold is mixed (+128 / −32 / +26). So 2h is the best of a small set, not a broad plateau: treat with caution. The 4h-candle stop is steady: last 1, 2 or 3 closed 4h candles all beat C1 in MAIN and OOS (net +504 / +452 / +405 MAIN, +499 / +531 / +512 OOS).
+4. **C2 vs the old 4h timing:** better in MAIN (+504 vs +401, DD 232 vs 401, biggest loss −66 vs −210) and extra (+107 vs +66); **worse in OOS (+499 vs +573)**. The win comes mostly from smaller losses, not more winners.
+5. **Zones (owner idea), Aug 4 – Oct 16 and MAIN, zones as of each day, raw = back-adjusted − adjustment:**
+   - Claim check: closed-4h SMI turns whose move ended inside a zone: MAIN 21 of 34 (62%) vs 44% of all 1h highs/lows; OOS 15 of 42 (36%) vs 36%. Within 5 pts: 71% vs 58%, 57% vs 52%. The zones cover about half of all prices, so "a turn ends at a zone" is close to chance; a mild edge in MAIN, none in OOS.
+   - Zone-confirmed entry (move touched a zone, 1h close back over the zone midline/edge, stop beyond far edge): proximity 0 / 5 / 10 pts gives OOS −16 / −25 / +407 and MAIN +439 / +230 / +37. Neighbours disagree: **REJECTED**.
+   - C2 trades split by "move ended at a zone (≤ 5 pts)": at zone avg +2.2 (OOS) / +7.2 (MAIN), away from zones +11.7 / +19.7. Zone-ending moves were the weaker trades here.
+   - Caveat: after the Dec 13 roll the zones file kept its numbers (#892); I used raw ESH7 for Dec 14–18 as instructed. If the zones were really in ESZ6 terms, Dec 14–18 is off by 63.75.
+6. Event-day skip not tested: the event-days file covers only Oct–Dec, so there is no second period.
+
+**Status**
+- C1 (2h hold, flat on cross): **PROPOSED** as the confirmation for 1h timing. Early read, 2h is a narrow choice.
+- C2 (C1 + last-4h-candle stop): **PROPOSED**, recommended first; it improves C1 in all 3 periods and its neighbours agree.
+- Zone confirmation: **REJECTED** on this evidence. Gap, slope, price-break, EMA, volume, middle-zone confirmations: **REJECTED** (fail at least one period).
+- Neither is proven: the check is paper days from Dec 21 on. Chart: `strategy-a-learner-best.png` (not in the repo).
