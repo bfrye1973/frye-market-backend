@@ -15,11 +15,11 @@ beforeEach(() => { _resetOwnerTicketMemory(); fs.rmSync(path.join(TMP, "ironbeam
 
 const SYM = "XCME:MES.H99";
 // Fake Ironbeam: signed position quantity (negative = short); market orders change it by their size.
-function broker({ qty = -2, orders, last = 2094, failMarket = false, failStop = false, stuckCancel = false } = {}) {
+function broker({ qty = -2, orders, last = 2094, failMarket = false, marketStatus = 500, failStop = false, stuckCancel = false, pendingCancel = false, stopFillsOnCancel = false, lagReads = 0, throwAfterFill = false } = {}) {
   const st = { qty, calls: [], orders: orders ?? [{ orderId: "E1", exchSym: SYM, orderType: "LIMIT", status: "FILLED", side: "SELL", quantity: 2, limitPrice: 2094.25,
     childOrders: [{ orderId: "E1-SL", parentOrderId: "E1", exchSym: SYM, orderType: "STOP", status: "NEW", side: "BUY", quantity: 2, stopPrice: 2120 },
       { orderId: "E1-TP", parentOrderId: "E1", exchSym: SYM, orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 2, limitPrice: 2073 }] }] };
-  let n = 0;
+  let n = 0, shownQty = null, lag = 0;
   const all = () => st.orders.flatMap((o) => [o, ...(o.childOrders || [])]);
   const fetchImpl = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
@@ -27,13 +27,19 @@ function broker({ qty = -2, orders, last = 2094, failMarket = false, failStop = 
     const json = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data) });
     if (url.endsWith("/auth")) return json(200, { token: "t" });
     if (url.includes("/market/quotes")) return json(200, { Quotes: [{ s: SYM, l: last, b: last - 0.25, a: last }] });
-    if (url.includes("/positions")) return json(200, { positions: st.qty ? [{ exchSym: SYM, side: st.qty < 0 ? "SHORT" : "LONG", quantity: st.qty, price: 2094.25 }] : [] });
+    if (url.includes("/positions")) {
+      let q = st.qty;
+      if (lag > 0) { lag--; q = shownQty; }
+      return json(200, { positions: q ? [{ exchSym: SYM, side: q < 0 ? "SHORT" : "LONG", quantity: q, price: 2094.25 }] : [] });
+    }
     if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json(200, { orders: st.orders });
     if (url.includes("/place")) {
       const id = "N" + ++n;
       if (body.orderType === "1") {
-        if (failMarket) return json(500, { error: "rejected" });
+        if (failMarket) return json(marketStatus, { error: "rejected" });
+        shownQty = st.qty; lag = lagReads;
         st.qty += body.side === "BUY" ? body.quantity : -body.quantity;
+        if (throwAfterFill) throw new Error("socket hang up");
         st.orders.push({ orderId: id, exchSym: SYM, orderType: "MARKET", status: "FILLED", side: body.side, quantity: body.quantity });
         return json(200, { orderId: id });
       }
@@ -41,7 +47,8 @@ function broker({ qty = -2, orders, last = 2094, failMarket = false, failStop = 
       st.orders.push({ orderId: id, exchSym: body.exchSym, orderType: body.orderType === "3" ? "STOP" : "LIMIT", status: "NEW", side: body.side, quantity: body.quantity, stopPrice: body.stopPrice ?? 0 });
       return json(200, { orderId: id });
     }
-    if (url.includes("/cancel/")) { const id = decodeURIComponent(url.split("/cancel/")[1]); if (!stuckCancel) for (const o of all()) if (o.orderId === id) o.status = "CANCELLED"; return json(200, {}); }
+    if (url.includes("/cancel/")) { const id = decodeURIComponent(url.split("/cancel/")[1]); if (stopFillsOnCancel && st.qty) st.qty = 0;
+      if (!stuckCancel) for (const o of all()) if (o.orderId === id) o.status = pendingCancel ? "PENDING_CANCEL" : "CANCELLED"; return json(200, {}); }
     return json(404, {});
   };
   return { st, fetchImpl, newStops: () => st.orders.filter((o) => o.orderType === "STOP" && o.status === "NEW"), markets: () => st.calls.filter((c) => c.url.includes("/place") && c.body.orderType === "1") };
@@ -111,25 +118,72 @@ test("refusals change nothing", async () => {
   assert.equal((await go(passed, { quantity: 1 })).error, "A_STOP_IS_AT_OR_PAST_PRICE_NOTHING_CHANGED");
 });
 
-test("market order fails: full position gets its stops back, reported not done", async () => {
-  const b = broker({ failMarket: true });
+test("market order clearly refused (4xx): full position gets its stops back, reported not done", async () => {
+  const b = broker({ failMarket: true, marketStatus: 400 });
   const r = await go(b, { quantity: 1 });
-  assert.equal(r.ok, false);
-  assert.equal(r.error, "CLOSE_NOT_CONFIRMED_STOPS_PUT_BACK");
+  assert.equal(r.error, "CLOSE_NOT_DONE_STOPS_ON_WHAT_IS_LEFT", JSON.stringify(r));
   assert.equal(b.st.qty, -2);
   assert.deepEqual(b.newStops().map((o) => [o.quantity, o.stopPrice]), [[1, 2120], [1, 2120]]);
+});
+
+test("market order outcome unclear (5xx): never more stops than should be left; loud 'no stop' error", async () => {
+  const b = broker({ failMarket: true, marketStatus: 500 });
+  const r = await go(b, { quantity: 1 });
+  assert.equal(r.error, "SOME_CONTRACTS_HAVE_NO_STOP_USE_PROTECT", JSON.stringify(r));
+  assert.equal(r.unprotected, 1);
+  assert.equal(b.newStops().length, 1);
+});
+
+test("exception after the order really filled: one stop for the one contract left (no over-cover)", async () => {
+  const b = broker({ throwAfterFill: true });
+  const r = await go(b, { quantity: 1 });
+  assert.equal(b.st.qty, -1);
+  assert.equal(b.newStops().length, 1, JSON.stringify(r));
+});
+
+test("slow fill (position shows old size for longer than the polls): stops capped at what should be left", async () => {
+  const b = broker({ lagReads: 50 });
+  const r = await go(b, { quantity: 1 });
+  assert.equal(b.st.qty, -1);
+  assert.equal(b.newStops().length, 1, JSON.stringify(r));
+  assert.equal(r.ok, false); // Ironbeam never confirmed 1 left
+});
+
+test("old stop stuck PENDING_CANCEL: nothing bought, no new stop, loud error", async () => {
+  const b = broker({ pendingCancel: true });
+  const r = await go(b, { quantity: 1 });
+  assert.equal(r.error, "OLD_STOP_NOT_GONE_NO_NEW_STOP_CHECK_IRONBEAM");
+  assert.equal(b.st.calls.filter((c) => c.url.includes("/place")).length, 0);
+});
+
+test("stop fills during the cancel (position now flat): no market order, nothing opened", async () => {
+  const b = broker({ stopFillsOnCancel: true });
+  const r = await go(b, { quantity: 1 });
+  assert.equal(b.markets().length, 0);
+  assert.equal(b.st.qty, 0);
+  assert.equal(b.newStops().length, 0);
+  assert.equal(r.ok, false);
+});
+
+test("Engine 8 mirror trade open on the account: refused, nothing touched", async () => {
+  const dir = path.join(TMP, "ironbeam");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "live-mirror.json"), JSON.stringify({ trades: { k: { status: "OPEN" } } }));
+  const b = broker();
+  assert.equal((await go(b, { quantity: 1 })).error, "ENGINE8_MIRROR_TRADE_OPEN_ON_THIS_ACCOUNT_NOTHING_CHANGED");
+  assert.equal(b.st.calls.length, 0);
 });
 
 test("new stop rejected: loud POSITION MAY HAVE NO STOP error", async () => {
   const b = broker({ failStop: true });
   const r = await go(b, { quantity: 1 });
-  assert.equal(r.error, "STOP_NOT_PLACED_POSITION_MAY_HAVE_NO_STOP");
+  assert.equal(r.error, "SOME_CONTRACTS_HAVE_NO_STOP_USE_PROTECT");
 });
 
 test("old stop cannot be cancelled: nothing bought, no extra stops", async () => {
   const b = broker({ stuckCancel: true });
   const r = await go(b, { quantity: 1 });
-  assert.equal(r.error, "COULD_NOT_CANCEL_OLD_STOP_CHECK_IRONBEAM");
+  assert.equal(r.error, "OLD_STOP_NOT_GONE_NO_NEW_STOP_CHECK_IRONBEAM");
   assert.equal(b.markets().length, 0);
   assert.equal(b.st.calls.filter((c) => c.url.includes("/place")).length, 0);
 });
