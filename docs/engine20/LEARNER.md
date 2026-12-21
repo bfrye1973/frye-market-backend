@@ -57,4 +57,7 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 | 3 | 30m EMA ride (new setup) | Trend with no GO | Waiting for the owner's rules |
 | 4 | Early-failure exit (trade not +X within Y min) | Big losers lose at once | Idea only; Engine 9 / owner |
 
+## Owner decisions
+- Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
+
 ## Variants tried so far: 0 (count every one from here)

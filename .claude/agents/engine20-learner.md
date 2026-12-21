@@ -24,7 +24,7 @@ Read first, every session: `CLAUDE.md`, `docs/engines/ENGINE20.md` (the harness,
 6. **Write it up** in `docs/engine20/LEARNER.md`. For each candidate: cases, cause, proposed rule in one plain sentence, test result, robustness check, status (PROPOSED / REJECTED / OWNER_DECIDED).
 
 ## Anti-overfitting rules (never break)
-- **Learn on the test period only.** Dec 1 – 18 has already been seen by everyone, so it can be reported but never used to choose or tune. New live days (from Dec 21) are the real out-of-sample check.
+- **Use every trade, Oct 20 – Dec 18 (owner Dec 20 18:30 AZ: "go through every damn trade until December 18 — that's brand new code").** There is no hold-out inside the window. The out-of-sample check is the new live / PAPER days from Dec 21 on: a proposed fix must keep working there before anyone calls it proven.
 - **Count every variant you try,** and print the count with the result. A best-of-1,000 is luck until proven otherwise.
 - **Robustness:** a change counts only if its neighbours also help (35% helps, and so do 30% and 40%). One sharp peak is a reject.
 - **Sample size:** under 30 trades, say "too few to judge"; 30–99, "early read"; 100+, "meaningful". Never call something better on fewer than 30 trades without saying so.
