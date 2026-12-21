@@ -171,3 +171,18 @@ test("job helper: 1m management only from the day a full 1m history runs to the 
   assert.equal(new Date(oneMinuteFrom(bars, from, to)).toISOString(), "2099-01-07T22:00:00.000Z");
   assert.equal(oneMinuteFrom([], from, to), Infinity);
 });
+
+test("job helper: a window that ends after the last bar does not throw away the 1m history (Dec 20 run fix)", async () => {
+  const { oneMinuteFrom } = await import("../jobs/engine20Backtest.js");
+  const day = (d) => Array.from({ length: 1380 }, (_, i) => ({ time: Date.parse(`${d}T00:00:00Z`) / 1000 - 2 * 3600 + i * 60 }));
+  const bars = [...day("2099-01-06"), ...day("2099-01-07")];
+  const from = Date.parse("2099-01-06T07:00:00Z"), to = Date.parse("2099-01-09T07:00:00Z"); // window runs 2 days past the data
+  assert.equal(new Date(oneMinuteFrom(bars, from, to)).toISOString(), "2099-01-05T22:00:00.000Z");
+});
+
+test("a trade records what the AI said at the code's GO", () => {
+  const t = run(scenario(), { aiAt: () => ({ aiSide: "LONG" }) }).trades[0];
+  assert.equal(t.aiAtCodeGo, "LONG");
+  const t2 = run(scenario()).trades[0];
+  assert.equal(t2.aiAtCodeGo, "NONE");
+});

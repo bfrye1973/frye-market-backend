@@ -219,8 +219,8 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       e4LastMs = now;
       if (e4?.side && visitRow.engine4Sides.at(-1) !== e4.side) visitRow.engine4Sides.push(e4.side);
       const go = record.go?.active ? record.go : null;
-      if (go && !visitRow.engine3Gos.some((g) => g.key === go.key)) visitRow.engine3Gos.push({ key: go.key, side: go.side, atUtc: new Date(go.startMs).toISOString() });
       const ai = aiAt(now, z);
+      if (go && !visitRow.engine3Gos.some((g) => g.key === go.key)) visitRow.engine3Gos.push({ key: go.key, side: go.side, atUtc: new Date(go.startMs).toISOString(), aiAtGo: ai?.aiSide ?? "NONE" });
       if (!ai && record.healthy === true && Array.isArray(record.allowedCalls) && record.allowedCalls.length > 1) counters.aiMissing++;
       if (ai?.aiSide) visitRow.aiSides.push({ atUtc: new Date(now).toISOString(), side: ai.aiSide });
 
@@ -233,7 +233,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}|AI`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE" };
       }
       const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(now).toISOString() }; };
-      if (open) { if (callGo) say("ONE_TRADE_AT_A_TIME", ["TRADE_ALREADY_OPEN"]); continue; }
+      if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); continue; }
       if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); continue; }
       if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); continue; }
 
@@ -274,6 +274,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         entryTimeUtc: fill.time, entryPrice: fill.price, stop, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
         p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
         engine4Side: e4?.side ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
+        aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
         mgmtBars: barMs === MIN ? "1m" : "5m", approximations: [...fill.approximations, "CHAIN_ON_10M_CLOSES", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
         reasons: { engine6: d6.reasons, engine8: fill.reasons }, exits: [], flags: [],
       };

@@ -60,16 +60,24 @@ async function loadBars(symbol, resolution, from, to) {
   return fetchFuturesAggs({ resolvedSymbol: symbol, resolution, startDate: from, endDate: to, limit: 50000 });
 }
 /** 1m bars in 7-day pieces (provider limit 50,000 rows a call), one request at a time (be gentle with production). */
-async function load1m(load, symbol, from, to) {
+async function load1m(load, symbol, from, to, failed = []) {
   const out = []; let d = new Date(`${from}T00:00:00Z`);
   const end = new Date(`${to}T00:00:00Z`);
   while (d <= end) {
     const e = new Date(Math.min(end.getTime(), d.getTime() + 6 * 86400e3));
-    try { out.push(...(await load(symbol, "1min", d.toISOString().slice(0, 10), e.toISOString().slice(0, 10)))); } catch { /* missing piece = 5m there */ }
+    const piece = `${symbol} ${d.toISOString().slice(0, 10)}..${e.toISOString().slice(0, 10)}`;
+    try { out.push(...(await load(symbol, "1min", d.toISOString().slice(0, 10), e.toISOString().slice(0, 10)))); }
+    catch (err) { failed.push({ piece, error: String(err?.message || err).slice(0, 160) }); } // that piece is managed on 5m; reported with the run
     d = new Date(e.getTime() + 86400e3);
   }
   const seen = new Set();
   return out.filter((b) => (seen.has(b.time) ? false : seen.add(b.time))).sort((a, b) => a.time - b.time);
+}
+/** 1m bars per session day (so a short or missing day is visible in the run). */
+export function perSessionCounts(bars) {
+  const m = {};
+  for (const b of bars) { const d = sessionDateAz(b.time); m[d] = (m[d] ?? 0) + 1; }
+  return m;
 }
 /** From when on is there a full 1m history to the end? (every weekday session after it has >= 600 1m bars; a short holiday session still counts) */
 export function oneMinuteFrom(bars1m, fromMs, toMs) {
@@ -78,7 +86,8 @@ export function oneMinuteFrom(bars1m, fromMs, toMs) {
   const days = [];
   for (let t = fromMs; t <= toMs; t += 86400e3) { const d = sessionDateAz(t / 1000); const wd = new Date(`${d}T12:00:00Z`).getUTCDay(); if (wd !== 0 && wd !== 6 && !days.includes(d)) days.push(d); }
   let start = null;
-  for (let i = days.length - 1; i >= 0; i--) { if ((perDay.get(days[i]) ?? 0) >= 600) start = days[i]; else break; }
+  const lastWithBars = Math.max(-1, ...days.map((d, i) => ((perDay.get(d) ?? 0) > 0 ? i : -1)));
+  for (let i = lastWithBars; i >= 0; i--) { if ((perDay.get(days[i]) ?? 0) >= 600) start = days[i]; else break; }
   return start === null ? Infinity : Date.parse(`${start}T15:00:00-07:00`) - 86400e3; // the session opens 15:00 AZ the day before
 }
 
@@ -99,7 +108,9 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   log("[engine20] loading bars…");
   const z5 = await load("ESZ6", "5min", "2026-09-01", "2026-12-12"), z10 = await load("ESZ6", "10min", "2026-08-15", "2026-12-12");
   const h5 = await load("ESH7", "5min", "2026-12-01", "2026-12-20"), h10 = await load("ESH7", "10min", "2026-08-15", "2026-12-20");
-  const z1 = await load1m(load, "ESZ6", fromAz, "2026-12-12"), h1 = await load1m(load, "ESH7", "2026-12-13", toAz);
+  const oneMinuteFailures = [];
+  const z1 = await load1m(load, "ESZ6", fromAz, "2026-12-12", oneMinuteFailures), h1 = await load1m(load, "ESH7", "2026-12-13", toAz, oneMinuteFailures);
+  if (oneMinuteFailures.length) log(`[engine20] 1m pieces missing (5m used there): ${oneMinuteFailures.map((f) => f.piece).join("; ")}`);
   const to5 = (arr) => arr.map((b) => ({ ...to10([b])[0], closeTimeMs: b.time * 1000 + FIVE })).sort((a, b) => a.startMs - b.startMs);
 
   // ---- Engine 22 hindsight read (same build as Engine 3's job) ----
@@ -173,7 +184,9 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
     switches: BACKTEST_SWITCHES, limits: LIMITS,
     data: {
       esz6: { bars10m: z10.length, bars5m: z5.length, bars1m: z1.length, oneMinuteFrom: Number.isFinite(segments[0]?.oneMinuteFromMs) ? new Date(segments[0].oneMinuteFromMs).toISOString() : "NONE (5m management)" },
-      esh7: { bars10m: h10.length, bars5m: h5.length, bars1m: h1.length },
+      esh7: { bars10m: h10.length, bars5m: h5.length, bars1m: h1.length, oneMinuteFrom: Number.isFinite(segments.at(-1)?.oneMinuteFromMs) ? new Date(segments.at(-1).oneMinuteFromMs).toISOString() : "NONE (5m management)" },
+      oneMinutePiecesMissing: oneMinuteFailures,
+      oneMinuteBarsPerSession: perSessionCounts([...z1, ...h1]),
       engine22Lines: e22.length, engine22Source: e22Source, zoneVersions: zh.length, aiAnswersSaved: aiFiles.size,
     },
     rules: results,
