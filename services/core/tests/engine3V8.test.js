@@ -441,3 +441,14 @@ test("an Engine 22 kill while price is away from the GO's zone kills it for good
     assert.equal(back(k.ledgerUpdates).call, "WAIT", name + ": it does not come back");
   }
 });
+
+test("an opposite GO that forms in another zone ends the open one for good; a same-side GO there does not", () => {
+  const bars = candles([...FROM_ABOVE, 7436, 7424, 7414]), T = bars.at(-1).startMs + TEN;
+  const p = { ...IN, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN };
+  const open = (side) => [{ key: `other|${side}|${T - 3 * TEN}`, side, startMs: T - 3 * TEN, status: "LIVE", atMs: T - 24 * MIN }];
+  const r = decideV8({ ...p, ledger: open("LONG") });
+  assert.equal(r.call, "SHORT", r.reasons.join(" | "));
+  assert.deepEqual(r.ledgerUpdates.map((e) => [e.key.split("|")[0], e.side, e.status, e.reason]),
+    [["other", "LONG", "ENDED", "OPPOSITE_GO_FORMED"], ["z", "SHORT", "LIVE", "FORMED_WITH_CAGE_OK"]]);
+  assert.deepEqual(decideV8({ ...p, ledger: open("SHORT") }).ledgerUpdates.map((e) => [e.side, e.status]), [["SHORT", "LIVE"]]);
+});

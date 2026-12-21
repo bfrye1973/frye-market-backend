@@ -296,15 +296,17 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
     market: market ? { ...market, note: "shown only — not Engine 3 locks (owner #960: ES Master 50–61 deferred; no range-day / Live 10m lock by default)" } : null };
   const book = new Map((Array.isArray(ledger) ? ledger : []).filter((e) => e && e.key).map((e) => [e.key, e]));
   const ledgerUpdates = [];
+  // The one place an end is written (once per GO), and the one way to end every open GO in every zone (side: only that side).
+  const saveEnd = ({ key, side, startMs }, reason, atMs) => {
+    if (book.get(key)?.status === "ENDED") return;
+    const dead = { key, side, startMs, status: "ENDED", reason, atMs };
+    ledgerUpdates.push(dead); book.set(key, dead);
+  };
+  const endAllOpen = (reason, atMs, side = null) => { for (const e of [...book.values()]) if (e.status === "LIVE" && (!side || e.side === side)) saveEnd(e, reason, atMs); };
   // Engine 22 kill (owner Dec 7 / Dec 21 13:15 "we can't take a trade. It doesn't matter what side we're on"): every open GO,
   // in every zone, is ended in the ledger at once (dead for good), also while price is away from its zone or the data is not
   // healthy. The cage blocks every new GO, both sides, while the count is killed.
-  if (engine22?.countKilled === true) {
-    for (const e of [...book.values()]) if (e.status === "LIVE") {
-      const dead = { key: e.key, side: e.side, startMs: e.startMs, status: "ENDED", reason: "ENGINE22_COUNT_KILLED", atMs: now };
-      ledgerUpdates.push(dead); book.set(e.key, dead);
-    }
-  }
+  if (engine22?.countKilled === true) endAllOpen("ENGINE22_COUNT_KILLED", now);
   if (!healthy || L < 0) {
     return { ...base, call: "WAIT", reasons: [...health, ...(healthy ? ["NOT_AT_THE_ZONE"] : [])], go: { active: false }, entryOk: false,
       allowedCalls: ["WAIT"], ledgerUpdates, facts: { ...factsBase, last10m: bars.slice(-12).map(view10) } };
@@ -331,7 +333,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   // Every end is written to the ledger, whatever the reason: a dead GO never depends on the candles or the zone list being
   // read the same way again next cycle.
   const endGo = (why, atMs) => {
-    if (book.get(go.key)?.status !== "ENDED") ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason: why, atMs });
+    saveEnd(go, why, atMs);
     ended = { side: go.side, startMs: go.startMs, endMs: atMs, reason: why };
     events.push({ atMs, type: "GO_ENDED", side: go.side, reason: why });
     go = null;
@@ -354,6 +356,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
       events.push({ atMs: b.closeTimeMs + FIVE, type: "GO_DEAD", side, reason: e.reason, how });
     } else if (isLast && cg.allowed[side] && insideZone(next5?.close, z)) {
       start();
+      endAllOpen("OPPOSITE_GO_FORMED", b.closeTimeMs + FIVE, OPP[side]); // also one still open in another zone
       ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "LIVE", reason: "FORMED_WITH_CAGE_OK", atMs: now });
     } else {
       const failed = cg.locks.filter((l) => !l.pass && (!l.side || l.side === side)).map((l) => l.name);

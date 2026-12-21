@@ -33,7 +33,7 @@ Owner: "Lock this in so you don't forget these rules. I like this a lot." · "we
    3. the next 5m candle closes lower still. The GO forms at that 5m close. The 10m picks the side, the 5m only confirms.
    - Inside the drawn zone, with room to the far edge: 10 points (at most half of a thin zone). The 10 is the Engine 3 Manager's start number (told to the owner 14:20), not the owner's.
    - A new entry on an open GO needs the latest 10m close still on the right side of the 10m EMA10.
-   - An opposite GO that forms ends the open one.
+   - An opposite GO that forms ends the open one, in any zone.
    - The previous 10m candle must be the one right before: after a missing candle or the daily halt, the first candle cannot confirm. The confirming 5m candle must close inside the zone.
 5. **Location (owner Dec 18 11:30 "yes"):** nothing outside the zone. The midline / 25% limit is replaced by 4c (Dec 21). Binds the AI too. **One exception (owner 11:32 "yes"):** with a running move, the AI may call LONG while price holds just ABOVE the zone top inside the approach buffer (mirror SHORT just below the bottom in a down move), stop **past the far edge of the zone, like every Strategy 1 trade (11 points from Dec 21)** (owner Dec 20 13:17: the midline stop came before the 40-point rule; the 40-point rule sizes it) — Case 003.
 6. **1h EMA10 (owner Dec 21 13:53 "Take out that 30 minute 10 EMA", 13:57 "make 6 straight candles it turns on"; replaces the 30m EMA10 lock):** after 6 straight 1h closes above the 1h EMA10 = **no SHORT**; below it = **no LONG**. Off on the first 1h close on the other side (a wick does not count), until a new run of 6. Computed by Engine 3 from its own completed candles.
