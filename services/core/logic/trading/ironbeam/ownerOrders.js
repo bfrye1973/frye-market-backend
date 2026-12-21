@@ -6,6 +6,7 @@
 // authenticated with OWNER_ORDER_KEY (Render env), and only when OWNER_ORDER_TICKET_ENABLED=1.
 // LIVE also needs IRONBEAM_LIVE_CONFIRMED=YES. Refused while IRONBEAM_KILL_SWITCH=1.
 // MES only; size capped per account (LIVE 2, DEMO 3). Never throws.
+// Close part / split stops (owner Dec 21, 2026): docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -14,6 +15,7 @@ import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
 import { readRecordedFills, saveNewFills } from "./ironbeamFillRecorder.js";
 import { buildOwnerTrades, buildOwnerJournal } from "./ownerTrades.js";
+import { readMirrorState } from "./ironbeamMirror.js";
 
 // Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
 // filled (a 3rd contract). Fail safe from now on: an order is OPEN unless Ironbeam clearly says
@@ -863,5 +865,149 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
     return { ok, account: acc, cancelled, closed };
   } catch {
     return { ok: false, error: "CLOSE_FAILED_POSITION_OPEN_NO_STOP", detail: "OWNER_CLOSE_EXCEPTION" };
+  }
+}
+
+// Close PART of a position, or split its stop into one stop per contract (owner Dec 21, 2026:
+// "sell one independently" + "change stops on each contract independently").
+// Rule sheet: docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md
+// closeQty 0 = split only (no market order). Every check runs before anything changes; the new
+// stops are sized from Ironbeam's re-read position, one 1-contract stop per contract left, so the
+// existing per-order Move can move each contract's stop alone. The target is not put back.
+// Risk reducing: allowed with the kill switch on.
+export async function ownerClosePart(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => closePartNow({ ...req, mode: "CLOSE" }, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+export async function ownerSplitStops(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => closePartNow({ ...req, mode: "SPLIT", quantity: 0 }, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function closePartNow(req, { env = process.env, send = sendPushover, fetchImpl, pollMs = 1200, polls = 5 } = {}) {
+  let cancelled = [], touched = false, acc = null;
+  try {
+    acc = account(req.account);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+    const split = req.mode === "SPLIT";
+    const n = split ? 0 : Number(req.quantity);
+    if (!split && !(Number.isInteger(n) && n >= 1)) return { ok: false, error: "QUANTITY_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE" };
+    // Review Dec 21: never touch the Engine 8 Strategy 1 mirror's orders (it manages its own stops).
+    const MIRROR_ACTIVE = new Set(["PLACING", "OPEN", "PARTIAL", "ATTENTION"]);
+    if (Object.values(readMirrorState(env, acc).trades || {}).some((t) => MIRROR_ACTIVE.has(String(t?.status)))) return { ok: false, error: "ENGINE8_MIRROR_TRADE_OPEN_ON_THIS_ACCOUNT_NOTHING_CHANGED" };
+    const c = client(env, acc, fetchImpl);
+    const ex = await exposure(c, env, acc);
+    if (!ex.ok) return { ok: false, error: ex.error };
+    if (ex.positions.length === 0) return { ok: false, error: "NO_OPEN_POSITION" };
+    if (ex.positions.length > 1) return { ok: false, error: "MORE_THAN_ONE_MES_POSITION_NOTHING_CHANGED" };
+    const pos = ex.positions[0];
+    if (!pos.side) return { ok: false, error: "POSITION_SIDE_UNKNOWN_NOTHING_CHANGED" };
+    if (pos.quantity > MES_CLOSE_SANITY_MAX) return { ok: false, error: "QUANTITY_OVER_SANITY_LIMIT_NOTHING_CHANGED" };
+    if (split && pos.quantity < 2) return { ok: false, error: "ONE_CONTRACT_NOTHING_TO_SPLIT" };
+    if (!split && n >= pos.quantity) return { ok: false, error: "USE_CLOSE_POSITION_TO_CLOSE_ALL", position: pos.quantity };
+    if (ex.working.some((x) => isEntry(x) && isLive(x))) return { ok: false, error: "AN_ENTRY_ORDER_IS_WAITING_CANCEL_IT_FIRST_NOTHING_CHANGED" };
+    const stopSide = pos.side === "LONG" ? "SELL" : "BUY";
+    const stops = protectingStops(ex.working, stopSide, pos.exchSym);
+    if (stops.length === 0) return { ok: false, error: "NO_STOP_ON_POSITION_USE_PROTECT_FIRST_NOTHING_CHANGED" };
+    // One price per contract covered. Keep the tightest stops (closest to price) for what stays.
+    const prices = [];
+    for (const s of stops) {
+      const q = Math.abs(num(s.quantity) || 0), sp = num(s.stopPrice);
+      if (!(q >= 1) || sp === null) return { ok: false, error: "STOP_SIZE_OR_PRICE_UNREADABLE_NOTHING_CHANGED" };
+      for (let i = 0; i < q; i++) prices.push(sp);
+    }
+    prices.sort((a, b) => (pos.side === "SHORT" ? a - b : b - a)); // tightest first
+    const q = await c.getQuotes([pos.exchSym]).catch(() => null);
+    const row = q?.ok ? q.quotes.find((x) => String(x?.s || "").toUpperCase() === pos.exchSym) : null;
+    const known = row ? [num(row.l), num(row.b), num(row.a)].filter((v) => v !== null) : [];
+    if (!known.length) return { ok: false, error: "NO_PRICE_TRY_AGAIN_IN_15S_NOTHING_CHANGED" };
+    const hi = Math.max(...known), lo = Math.min(...known);
+    if (prices.some((sp) => (pos.side === "SHORT" ? !(sp > hi) : !(sp < lo)))) return { ok: false, error: "A_STOP_IS_AT_OR_PAST_PRICE_NOTHING_CHANGED", price: pos.side === "SHORT" ? hi : lo };
+
+    // From here orders change. Cancel the position's stop and target orders (every working MES order:
+    // no entry is waiting, checked above) with the same re-check as CLOSE POSITION.
+    touched = true;
+    const work = ex.working.filter((x) => !isCancelling(x));
+    for (const w of work) cancelled.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
+    // Review Dec 21 #3: wait until every old order is really gone (not live, not still cancelling).
+    // A stop still cancelling could fill on top of the new ones and flip the position.
+    let still = null, cancelling = null;
+    for (let i = 0; i < polls; i++) {
+      if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs));
+      const o2 = await readOrders(c);
+      if (!o2.ok) { still = null; continue; }
+      const mes = o2.orders.filter((x) => x.orderId && isMes(x));
+      still = mes.filter((x) => isLive(x));
+      cancelling = mes.filter((x) => isCancelling(x));
+      if (still.length === 0 && cancelling.length === 0) break;
+    }
+    if (!still || still.length > 0 || !cancelling || cancelling.length > 0) {
+      await notify(send, `Ironbeam ${acc}: ${split ? "split" : "close part"} NOT done — CHECK STOPS NOW`, `${still ? still.length : "?"} live / ${cancelling ? cancelling.length : "?"} still-cancelling order(s). Nothing was bought or sold and no new stop was placed. Your position may have NO STOP: use Protect position or Ironbeam now.`);
+      return { ok: false, error: "OLD_STOP_NOT_GONE_NO_NEW_STOP_CHECK_IRONBEAM", cancelled };
+    }
+    // Review Dec 21 #1: re-read the position after the cancels (a stop may have filled meanwhile).
+    const readPos = async () => {
+      const p = await c.getPositions();
+      if (!p.ok) return null;
+      const mine = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0);
+      if (mine.length > 1) return { qty: null, side: null, many: true };
+      if (!mine.length) return { qty: 0, side: null };
+      return { qty: Math.abs(Number(mine[0].quantity)), side: posSide(mine[0]), exchSym: mine[0].exchSym };
+    };
+    let now = null;
+    for (let i = 0; i < polls && !now; i++) { if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs)); now = await readPos(); }
+    const noStop = async (error, why, extra = {}) => {
+      await notify(send, `Ironbeam ${acc}: POSITION MAY HAVE NO STOP`, `${why} Check Ironbeam now.`);
+      return { ok: false, error, cancelled, ...extra };
+    };
+    if (!now) return noStop("POSITION_MAY_HAVE_NO_STOP_CHECK_IRONBEAM", "Could not re-read the position after cancelling the stop.");
+    if (now.many || (now.qty > 0 && (now.side !== pos.side || now.exchSym !== pos.exchSym))) return noStop("POSITION_CHANGED_NO_STOP_PLACED_CHECK_IRONBEAM", `Expected ${pos.side} ${pos.exchSym}; Ironbeam now shows something else.`);
+    // Only send the market order when the position is still what the owner saw.
+    const changed = now.qty !== pos.quantity;
+    let fill = null, maxStops = now.qty;
+    if (!split && !changed) {
+      fill = await c.placeFlattenOrder({ exchSym: pos.exchSym, side: stopSide, quantity: n }).catch(() => ({ ok: false, unclear: true, error: "FLATTEN_EXCEPTION" }));
+      // Review Dec 21 #2: unless Ironbeam clearly refused the order, never put more stops back than
+      // the contracts that should be left (fewer stops = owner tops up with Protect; more = a flip).
+      if (fill.ok || fill.unclear) maxStops = pos.quantity - n;
+    }
+    let left = null;
+    for (let i = 0; i < polls; i++) {
+      if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs));
+      const r = await readPos();
+      if (!r) continue;
+      left = r;
+      if (r.many || (r.qty > 0 && r.side !== pos.side)) break;
+      if (split || !fill || !(fill.ok || fill.unclear) || r.qty <= maxStops) break;
+    }
+    if (!left) return noStop("POSITION_MAY_HAVE_NO_STOP_CHECK_IRONBEAM", "Could not re-read the position after the market order.", { fill });
+    if (left.many || (left.qty > 0 && left.side !== pos.side)) return noStop("POSITION_CHANGED_NO_STOP_PLACED_CHECK_IRONBEAM", `Ironbeam shows ${left.side} ${left.qty} after the close.`, { fill });
+    const stopCount = Math.min(left.qty, maxStops);
+    const keep = prices.slice(0, stopCount);
+    while (keep.length < stopCount) keep.push(prices[prices.length - 1]);
+    const placed = [];
+    for (const sp of keep) {
+      const r = await c.placeProtectiveStop({ exchSym: pos.exchSym, side: stopSide, quantity: 1, stopPrice: sp }).catch(() => ({ ok: false, error: "STOP_EXCEPTION" }));
+      placed.push({ stopPrice: sp, ok: r.ok, orderId: r.orderId ?? null, error: r.error ?? null });
+    }
+    const stopsOk = placed.every((x) => x.ok);
+    const short = left.qty - placed.filter((x) => x.ok).length; // contracts with no stop
+    const closedOk = split || (Boolean(fill?.ok) && left.qty === pos.quantity - n);
+    const what = split ? "split" : changed ? `NOT closed (position changed from ${pos.quantity} to ${now.qty} before the order)` : fill?.ok ? `closed ${n} of` : `close of ${n} ${fill?.unclear ? "UNCLEAR" : "REFUSED"} for`;
+    const summary = `${what} ${pos.side} ${pos.quantity} ${pos.exchSym}; Ironbeam shows ${left.qty} left; ${placed.filter((x) => x.ok).length} stop(s) ${keep.join(", ") || "none"} (1 each); target removed`;
+    console.log(JSON.stringify({ event: split ? "OWNER_ORDER_TICKET_SPLIT_STOPS" : "OWNER_ORDER_TICKET_CLOSE_PART", account: acc, ok: stopsOk && closedOk && short === 0, summary, fillError: fill?.error ?? null, placed }));
+    if (short > 0) {
+      await notify(send, `Ironbeam ${acc}: ${short} CONTRACT(S) WITH NO STOP`, `${summary}\nUse Protect position or Ironbeam now.`);
+      return { ok: false, error: "SOME_CONTRACTS_HAVE_NO_STOP_USE_PROTECT", unprotected: short, summary, placed, fill, left: left.qty, cancelled };
+    }
+    if (!closedOk) {
+      await notify(send, `Ironbeam ${acc}: close part NOT done`, summary);
+      return { ok: false, error: "CLOSE_NOT_DONE_STOPS_ON_WHAT_IS_LEFT", summary, placed, fill, left: left.qty, cancelled };
+    }
+    await notify(send, `Ironbeam ${acc}: ${split ? "stops split" : `closed ${n}`}`, summary);
+    return { ok: true, account: acc, closed: n, left: left.qty, stops: keep, summary, placed };
+  } catch {
+    if (touched) await notify(send, `Ironbeam ${acc}: POSITION MAY HAVE NO STOP`, "Close part / split stopped part-way. Check Ironbeam now.");
+    return { ok: false, error: touched ? "POSITION_MAY_HAVE_NO_STOP_CHECK_IRONBEAM" : "OWNER_CLOSE_PART_EXCEPTION", cancelled };
   }
 }
