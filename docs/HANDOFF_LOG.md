@@ -1590,3 +1590,8 @@ Newest at the bottom. One short entry per work session.
 - 12:45 (PR #1029, reviewer findings): no later GO while NEGOTIATING (owner 12:37); an Engine 22 kill takes the zone away also with no GO live (ZONE_LOST in the GO ledger); a GO the ledger ended never revives when the kill clears. ENGINE3.md §00 4b first. 3 tests (each fails on the previous commit). 139 pass.
 - 12:45: handoff for a NEW Engine 3 chat written to the claude.ai Project doc `claude/ENGINE3_MANAGER_PASSOVER_2026-12-21.md` (full passover: locked rules, crew, open questions) (owner: chat too long). #1029 NOT merged; open: Engine 22 kill = lose the zone or only pause (my wording, not the owner's), location 25%, Engine 22 gate redesign.
 - 13:20 (PR #1029): owner 13:15 "If engine 22 kills a count, that means we can't take a trade. It doesn't matter what side we're on." → removed my own "a kill takes the zone away" rule and its ZONE_LOST ledger entry. A kill = no new GO either side (cage), the open GO ends and stays dead (Dec 18 rule); the owner is unchanged. 139 pass.
+
+## 2026-12-21 13:30 AZ — Engine 8: owner ticket Close part + Split stops (DESIGN)
+- Owner asked to close 1 contract alone and move each contract's stop alone. Rule sheet: `docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md`.
+- Backend `ownerClosePart` / `ownerSplitStops` (+ routes `/close-part`, `/split-stops`); frontend buttons on the ticket. Each contract gets its own 1-lot stop; the existing per-order Move moves it. Target is not put back (v1).
+- Waits on: owner merge of both PRs (backend first).

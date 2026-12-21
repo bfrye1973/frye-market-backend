@@ -1,7 +1,7 @@
 // Owner order ticket routes (owner Dec 10, 2026). Every call needs header X-Owner-Order-Key
 // matching OWNER_ORDER_KEY in Render. Engines never call these.
 import express from "express";
-import { ownerKeyOk, ownerStatus, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerCancelGroup, ownerClosePosition, ownerProtectPosition, ownerEditOrder, ownerDismissSent, ownerFills, ownerAccount, ownerJournal, ownerDashboard, ownerSetDeposits } from "../logic/trading/ironbeam/ownerOrders.js";
+import { ownerKeyOk, ownerStatus, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerCancelGroup, ownerClosePosition, ownerProtectPosition, ownerClosePart, ownerSplitStops, ownerEditOrder, ownerDismissSent, ownerFills, ownerAccount, ownerJournal, ownerDashboard, ownerSetDeposits } from "../logic/trading/ironbeam/ownerOrders.js";
 
 const router = express.Router();
 
@@ -27,6 +27,8 @@ router.post("/dismiss-sent", requireOwner, async (req, res) => send(res, await o
 router.post("/edit-order", requireOwner, async (req, res) => send(res, await ownerEditOrder(req.body || {})));
 router.post("/move-stop", requireOwner, async (req, res) => send(res, await ownerMoveStop(req.body || {})));
 router.post("/protect-position", requireOwner, async (req, res) => send(res, await ownerProtectPosition(req.body || {})));
+router.post("/close-part", requireOwner, async (req, res) => send(res, await ownerClosePart(req.body || {})));
+router.post("/split-stops", requireOwner, async (req, res) => send(res, await ownerSplitStops(req.body || {})));
 router.post("/close-position", requireOwner, async (req, res) => send(res, await ownerClosePosition(req.body || {})));
 router.post("/cancel-order", requireOwner, async (req, res) => send(res, await ownerCancelGroup(req.body || {})));
 router.post("/cancel-all", requireOwner, async (req, res) => send(res, await ownerCancelAll(req.body || {})));
