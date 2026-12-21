@@ -65,7 +65,8 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 ## Owner decisions
 - Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
 
-## Variants tried so far: 240
+## Variants tried so far: 270
+- L4 (Dec 20 evening): 30 Strategy 2 SMI-regime variants.
 - L3 (Dec 20 evening): 122 Strategy 2 (trend-ride) variants.
 - L2 (Dec 20 evening): 24 full-chain 4H SMI variants + 4 split looks.
 - L1 (Dec 20 evening): 55 full-chain variants, 18 EMA-ride scan variants, 17 split looks on the 94-GO uniform sample. Every result in L1 is shown with its family; nothing was picked from a larger hidden set.
@@ -460,3 +461,70 @@ What would make it worth a second look:
 | 12-16 11:00 | LONG | 3c | 7008 | 6988.25 | 7224.25 | 1H close < EMA10 | 12-17 23:00 | 648.75 | 36h |
 
 Main version (owner's rules as read), 48 trades: 35 exits on the 1H EMA10 / EMA20 condition (often 1 hour after entry) and 13 stops. Biggest win: Nov 15 19:30 short 7577.5 → 7384.25 (+193.25 a contract). The ten worst were zone-stop hits on 3 contracts, −81.75 to −114 each (Oct 30, Nov 2, Nov 3, Nov 4, Nov 5, Nov 9 ×2, Nov 13, Nov 19, Nov 27).
+
+---
+
+## L4. Learner — Strategy 2 with the owner's SMI cross regime (Dec 20 2026, evening; owner 19:02)
+Owner: "Blue and orange lines on SMI" — a cross up (main above signal) = up, mirror for down. His chart trades the big swings: crosses out of the pink zone (below −50) or the green zone (above +50), not the small wiggles near the middle.
+
+**Regime rule (last completed 4h bar only; 4h bars aligned to 23:00Z):**
+- **UP** starts when blue crosses above orange with blue at or below −X on the cross bar or the bar before it. It lasts until blue crosses below orange at or above +X, which starts **DOWN**. Crosses in between are ignored.
+- X = 0, 20, 40, 50, 60.
+- "Hold-confirmed": the cross counts only after 2 completed 4h bars on the new side.
+- Same entries, stops, exits and limits as L3 (quick scan, 10m management, gross, 3 / 1 MES by the 40-pt rule, no FOMC / CPI entries):
+  - main = zone pullback with a 10m close back past the midline, zone stop, 1H EMA10 / EMA20 exit;
+  - EMA = 1H EMA20 dip, pullback stop, exit on a 1H close through the EMA10;
+  - both = the two entries together, pullback stop, EMA10-close exit.
+- **Variants: 30** (X = 50 and X = 60 give identical regimes). **Sample: 58–140 trades, early to meaningful by count, but two months of one market.**
+
+**Regime flips inside Oct 20 – Dec 18 (AZ, end of the 4h bar that made them; blue's value before the cross):**
+- **X = 0:** 8 flips. Oct 29 12:00 DOWN (+29), Nov 2 08:00 UP (−46), Nov 5 12:00 DOWN (+17), Nov 9 08:00 UP (−58), Nov 13 12:00 DOWN (+40), Nov 19 04:00 UP (−61), Dec 3 08:00 DOWN (+87), Dec 10 08:00 UP (−43).
+- **X = 20:** 6 flips. The same without Nov 5 DOWN and Nov 9 UP.
+- **X = 40:** 2 flips. Dec 3 DOWN, Dec 10 UP. UP all the way from Oct 16 to Dec 3, through the whole November sell-off: blue's highest point in November was +63.6, on Nov 30, and the Nov 13 down cross came from +40, just short of the line.
+- **X = 50 / 60:** 3 flips. Oct 26 08:00 UP (−78), Dec 3 08:00 DOWN (+87), Dec 11 16:00 UP (−75).
+- Hold-confirmed moves each flip 4 h later (the last one to Dec 13 20:00).
+
+| X | Hold | Version | Trades | Win % | Pts | $ | Avg win / loss | Max DD | LS | Oct / Nov / Dec | Top-3 share |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | no | zone pullback (main) | 58 | 50 | -239.25 | -1,196 | 39 / -47.2 | 742.25 | 5 | 104.5 / -340.5 / -3.25 | loss |
+| 0 | no | 1H EMA20 dip | 71 | 34 | 582.75 | 2,914 | 96.8 / -37.8 | 455 | 11 | -31 / 217.75 / 396 | 210% |
+| 0 | no | both | 126 | 39 | 649.25 | 3,246 | 68.6 / -35.7 | 508.25 | 10 | 141.5 / -75.75 / 583.5 | 211% |
+| 20 | no | zone pullback (main) | 61 | 52 | -26.25 | -131 | 39.7 / -44.7 | 529.25 | 5 | 104.5 / -127.5 / -3.25 | loss |
+| 20 | no | 1H EMA20 dip | 72 | 35 | 958 | 4,790 | 110.6 / -39.3 | 455 | 11 | -31 / 593 / 396 | 155% |
+| 20 | no | both | 126 | 40 | 1360 | 6,800 | 80.9 / -35.8 | 508.25 | 10 | 141.5 / 635 / 583.5 | 114% |
+| 40 | no | zone pullback (main) | 70 | 54 | -536.5 | -2,682 | 22 / -42.9 | 840.25 | 5 | 241 / -774.25 / -3.25 | loss |
+| 40 | no | 1H EMA20 dip | 72 | 32 | 618.5 | 3,093 | 114.6 / -42 | 575 | 11 | -171 / 393.5 / 396 | 240% |
+| 40 | no | both | 133 | 38 | 784.25 | 3,921 | 74 / -36.9 | 789.25 | 10 | 63 / 137.75 / 583.5 | 198% |
+| 50 | no | zone pullback (main) | 68 | 50 | -683.5 | -3,417 | 21.9 / -42 | 861 | 5 | 161 / -774.25 / -70.25 | loss |
+| 50 | no | 1H EMA20 dip | 74 | 34 | 505.75 | 2,529 | 105.5 / -43.5 | 609.75 | 8 | -249 / 393.5 / 361.25 | 294% |
+| 50 | no | both | 140 | 38 | 434.75 | 2,174 | 69.1 / -37.1 | 789.25 | 11 | -196.5 / 137.75 / 493.5 | 357% |
+| 0 | 2 bars | zone pullback (main) | 58 | 52 | -57.5 | -287 | 38.9 / -43.8 | 650.25 | 5 | 104.5 / -91.75 / -70.25 | loss |
+| 0 | 2 bars | 1H EMA20 dip | 71 | 35 | 616.5 | 3,083 | 98.4 / -40 | 489.75 | 7 | -171 / 467.5 / 320 | 199% |
+| 0 | 2 bars | both | 123 | 38 | 796.75 | 3,984 | 76.1 / -36.6 | 598.25 | 11 | -15.75 / 360.25 / 452.25 | 172% |
+| 20 | 2 bars | zone pullback (main) | 58 | 53 | 168.5 | 843 | 40.4 / -40.2 | 424.25 | 5 | 104.5 / 134.25 / -70.25 | 448% |
+| 20 | 2 bars | 1H EMA20 dip | 72 | 36 | 991.75 | 4,959 | 111.6 / -41.5 | 489.75 | 7 | -171 / 842.75 / 320 | 150% |
+| 20 | 2 bars | both | 119 | 39 | 1469 | 7,345 | 89.6 / -36.3 | 598.25 | 11 | -15.75 / 1032.5 / 452.25 | 106% |
+| 40 | 2 bars | zone pullback (main) | 71 | 54 | -603.5 | -3,017 | 22.1 / -43.7 | 861 | 5 | 241 / -774.25 / -70.25 | loss |
+| 40 | 2 bars | 1H EMA20 dip | 72 | 33 | 542.5 | 2,713 | 110.4 / -43.9 | 651 | 8 | -171 / 393.5 / 320 | 274% |
+| 40 | 2 bars | both | 134 | 38 | 653 | 3,265 | 73.7 / -37.4 | 790 | 11 | 63 / 137.75 / 452.25 | 237% |
+| 50 | 2 bars | zone pullback (main) | 68 | 50 | -668.5 | -3,342 | 22.3 / -42 | 861 | 5 | 176 / -774.25 / -70.25 | loss |
+| 50 | 2 bars | 1H EMA20 dip | 74 | 34 | 464.5 | 2,323 | 105.5 / -44.3 | 651 | 8 | -249 / 393.5 / 320 | 320% |
+| 50 | 2 bars | both | 138 | 38 | 470.75 | 2,354 | 69.1 / -37.5 | 790 | 11 | -119.25 / 137.75 / 452.25 | 329% |
+
+(X = 60 is identical to X = 50.)
+
+**Verdict: it still does not work as the owner's main rule. The EMA versions make points, but they are not trustworthy yet.**
+1. **Zone-pullback version (the owner's "buy the pullbacks back into the zones"): loses at 9 of 10 settings**, −26 to −684 pts. The only plus is X = 20 with hold, +168.5, and three trades make 448% of it. At X ≥ 40 the regime stays UP through November, so it buys every pullback in a 700-pt sell-off: November −774.
+2. **1H EMA20-dip and both-entry versions are positive at all 10 settings** (+435 to +1,469). But:
+   - **the top 3 trades make 106–357% of the total.** Dec 16 long +648.75, Nov 9 long +421.5 / +518.25, Nov 4 long +383.25. Without them the rest is about flat or losing: best version, rest −81;
+   - **October loses** in 8 of 10;
+   - **drawdown 455–790** (Strategy 1: 268), losing streaks 7–11;
+   - **X = 20 is a peak:** EMA dip +958 / +992 at X = 20 vs +465 to +783 at X = 0, 40, 50; both entries +1,360 / +1,469 vs +435 to +797.
+3. **Best version:** X = 20, hold-confirmed, both entries. 119 trades, 39% winners, **+1,469 pts (+$7,345)**, drawdown 598, losing streak 11; Oct −15.75 / Nov +1,032.5 / Dec +452.25; top-3 share 106%. It is the best of 270 variants overall. Treat it as luck until new days confirm it.
+4. Against Strategy 1 (+346.25, DD 268) and fix 1 (+668.5, DD 268): more points in the EMA versions, but double to triple the drawdown, and the points depend on 3 trades.
+
+**Next, if the owner wants to pursue it:**
+- run it over the 4-month window (Aug – Dec), which has more swings;
+- check the 6 X = 20 flip dates against his chart;
+- tally it live from Dec 21 as a paper-only "Strategy 2 watch".
+- Do not trade it on this evidence.
