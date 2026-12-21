@@ -304,16 +304,17 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   const events = [];
   const arrived = sideOf(bars[S - 1].close, z, cfg);
   let lastSide = arrived === "AT" ? null : arrived;
-  let owner = null, ownerSinceMs = null, pending = null, go = null, ended = null, lastChecks = null, negotiating = false;
+  let owner = null, ownerSinceMs = null, lastHeldMs = null, pending = null, go = null, ended = null, lastChecks = null, negotiating = false;
   const closesSides = [];
   const own = (side, b, how) => {
     if (owner !== side) { owner = side; ownerSinceMs = b.closeTimeMs; }
+    lastHeldMs = b.closeTimeMs; // the owner proved it again (take + hold / strong break); ownerSinceMs stays the first time
     closesSides.length = 0; // a take + hold or a strong break ends the negotiation: count crossings from here
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
   const loseOwner = (atMs, why) => {
     if (owner) events.push({ atMs, type: "LOST_THE_ZONE", side: owner, reason: why });
-    owner = null; ownerSinceMs = null; pending = null;
+    owner = null; ownerSinceMs = null; lastHeldMs = null; pending = null;
   };
   // Ending a GO (owner Dec 21, §00 4b): the side keeps the zone; only reaching the next zone ends it. An Engine 22 kill
   // ends the GO and blocks every new trade (the cage), but does not change who owns the zone (owner 13:15).
@@ -383,7 +384,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
     if (go) {
       const nz = nextZone(go.side, z, zones);
       const e = book.get(go.key);
-      if (owner === OPP[go.side] && ownerSinceMs > go.startMs) endGo("OTHER_SIDE_TOOK_AND_HELD_MIDLINE", b.closeTimeMs);
+      if (owner === OPP[go.side] && lastHeldMs > go.startMs) endGo("OTHER_SIDE_TOOK_AND_HELD_MIDLINE", b.closeTimeMs);
       else if (nz && (go.side === "LONG" ? b.high >= nz.low : b.low <= nz.high)) endGo("REACHED_NEXT_ZONE", b.closeTimeMs);
       else if (!filledThis(fill, go, cfg) && b.closeTimeMs - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", b.closeTimeMs);
       else if (e && e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);

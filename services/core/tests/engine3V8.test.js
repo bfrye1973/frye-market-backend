@@ -406,3 +406,21 @@ test("negotiation ends the same way for the side that already owns the zone: a s
   assert.equal(r.facts.zoneRead.negotiating, false);
   assert.equal(r.facts.zoneRead.ownerSinceMs ?? null, x.at(TAIL + 2).facts.zoneRead.ownerSinceMs ?? null, "they own it since the first time");
 });
+
+test("the other side taking the midline back and holding it ends the GO, also when that side already owned the zone", () => {
+  const closes = [...FROM_ABOVE, 7436, 7424, 7414, 7404, 7401, 7402, 7403, 7411, 7406.5, 7406], bars = candles(closes);
+  const T = bars[NA + 5].startMs + TEN, led = [{ key: `z|LONG|${T}`, side: "LONG", startMs: T, status: "LIVE", atMs: T + 6 * MIN }];
+  const at = (i) => decideV8({ ...IN, bars10m: bars.slice(0, i + 1), bars5m: [], now: bars[i].startMs + TEN + MIN, ledger: led });
+  const before = at(NA + 8), r = at(NA + 9);
+  assert.equal(before.call, "LONG", "one close back below does not end it: " + before.reasons.join(" | "));
+  assert.equal(before.facts.zoneRead.owner, "SHORT", "fixture: sellers owned it all along");
+  assert.equal(r.call, "WAIT");
+  assert.equal(r.go.lastEnded.reason, "OTHER_SIDE_TOOK_AND_HELD_MIDLINE");
+});
+
+test("negotiation: the owner's weak take back + one hold ends it", () => {
+  const x = goShort([7404, 7403, 7411, 7411.5, 7406, 7411, 7406, 7405.5, 7405.5]);
+  const mid = x.at(TAIL + 6), r = x.at(TAIL + 7);
+  assert.equal(mid.facts.zoneRead.negotiating, true, "fixture " + JSON.stringify([mid.facts.zoneRead.owner]));
+  assert.equal(r.facts.zoneRead.negotiating, false);
+});
