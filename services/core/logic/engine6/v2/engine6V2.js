@@ -51,25 +51,39 @@ export function engine6E4MemoryEnabled(env = process.env) {
 }
 
 /**
- * Engine 4's last confirmed read of this visit, used in place of the current read when the memory rule allows.
- * Returns { use: engine4 record to read | null, reason }. Engine 4 owns the fact (lastConfirmed); Engine 6 owns this rule.
- * Same side as the GO, same visit, said within the window, not confirming the other side now.
+ * Engine 4 memory rule (ENGINE6_E4_MEMORY_RULE_SHEET_2026-12-20 / ENGINE4.md "memory"). Engine 4 owns the facts
+ * (lastConfirmedBySide, this visit only); Engine 6 owns this rule. Returns { use: engine4 record to read | null, reason, source }.
+ * Options (owner to choose; Engine 20 replays each):
+ *   windowMin        60 (or 30)
+ *   windowFrom       "CONFIRMED" = from the confirming bar (default) | "LAST_SAID" = from the last bar Engine 4 still said it
+ *   cancelOnOpposite true (default) = a newer confirmation of the other side in the visit cancels the memory
  */
-export function engine4FromMemory(engine4V8, goSide, identity, nowMs, windowMin = ENGINE6_E4_MEMORY_WINDOW_MIN) {
+export function engine4FromMemory(engine4V8, goSide, identity, nowMs,
+  { windowMin = ENGINE6_E4_MEMORY_WINDOW_MIN, windowFrom = "CONFIRMED", cancelOnOpposite = true } = {}) {
   const e4 = engine4V8 && typeof engine4V8 === "object" ? engine4V8 : null;
   const need = goSide === "LONG" ? "BUYERS" : goSide === "SHORT" ? "SELLERS" : null;
-  if (!e4 || !need) return { use: null, reason: "ENGINE4_MEMORY_NOT_APPLICABLE" };
+  const opp = need === "BUYERS" ? "SELLERS" : "BUYERS";
+  const no = (reason) => ({ use: null, reason, source: "CURRENT" });
+  if (!e4 || !need) return no("ENGINE4_MEMORY_NOT_APPLICABLE");
   const cur = up(e4.side);
-  if (cur === need) return { use: null, reason: null }; // the current read already confirms
-  if (cur === "BUYERS" || cur === "SELLERS") return { use: null, reason: "ENGINE4_MEMORY_OPPOSITE_NOW" };
-  const lc = e4.lastConfirmed && typeof e4.lastConfirmed === "object" ? e4.lastConfirmed : null;
-  if (!lc) return { use: null, reason: "ENGINE4_MEMORY_NONE" };
-  if (up(lc.side) !== need) return { use: null, reason: "ENGINE4_MEMORY_OTHER_SIDE" };
-  if (!str(lc.visitId) || str(lc.visitId) !== str(e4.visitId) || str(e4.visitId) !== identity?.visitId) return { use: null, reason: "ENGINE4_MEMORY_OTHER_VISIT" };
-  const said = num(lc.lastSaidAtBarCloseMs);
-  if (said === null || said > nowMs || nowMs - said > windowMin * MIN) return { use: null, reason: "ENGINE4_MEMORY_TOO_OLD" };
-  return { use: { ...e4, side: need, bar1: lc.bar1 ?? null, bar2: lc.bar2 ?? null, confirmedAtBarCloseMs: num(lc.confirmedAtBarCloseMs) },
-    reason: "ENGINE4_FROM_MEMORY" };
+  if (cur === need) return no(null); // the current read already confirms
+  if (cur === opp) return no("ENGINE4_MEMORY_CANCELLED_BY_CURRENT_OPPOSITE");
+  const by = e4.lastConfirmedBySide && typeof e4.lastConfirmedBySide === "object" ? e4.lastConfirmedBySide : null;
+  if (!by) return no("ENGINE4_MEMORY_NOT_PUBLISHED");
+  const m = by[need] && typeof by[need] === "object" ? by[need] : null;
+  if (!m || up(m.side) !== need) return no("ENGINE4_MEMORY_NONE_FOR_SIDE");
+  for (const k of ["visitId", "candidateId", "zoneId"]) {
+    if (!str(m[k]) || str(m[k]) !== identity?.[k]) return no(`ENGINE4_MEMORY_${up(k)}_NOT_ENGINE3`);
+  }
+  const conf = num(m.confirmedAtBarCloseMs), said = num(m.lastSaidAtBarCloseMs);
+  const from = windowFrom === "LAST_SAID" ? said : conf;
+  if (conf === null || from === null || conf > nowMs || from > nowMs) return no("ENGINE4_MEMORY_TIME_INVALID");
+  if (nowMs - from > windowMin * MIN) return no("ENGINE4_MEMORY_TOO_OLD");
+  const o = by[opp] && typeof by[opp] === "object" ? by[opp] : null;
+  if (cancelOnOpposite && o && str(o.visitId) === str(m.visitId) && num(o.confirmedAtBarCloseMs) > conf) return no("ENGINE4_MEMORY_CANCELLED_BY_NEWER_OPPOSITE");
+  const use = { ...e4, side: need, bar1: m.bar1 ?? null, bar2: m.bar2 ?? null, confirmedAtBarCloseMs: conf };
+  if (!engine4BarEvidenceOk(use, nowMs)) return no("ENGINE4_MEMORY_BAR_EVIDENCE_INVALID");
+  return { use, reason: "ENGINE4_FROM_MEMORY", source: "MEMORY", atMs: conf };
 }
 
 /** ON only for an explicit 1/true/yes/on. Anything else (missing, typo) = OFF. */
@@ -270,7 +284,7 @@ export function v8FillFromStore(store) {
  * @returns record { action: MARKET_ALLOW | LIMIT_ALLOW | STAND_DOWN | HOLD_WORKING | CANCEL_WORKING, ... }
  */
 export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Feed = null, candidate = null, livePrice = null,
-  store = null, openTradeDirection = null, killSwitch = false, nowMs = null, engine4Memory = false } = {}) {
+  store = null, openTradeDirection = null, killSwitch = false, nowMs = null, engine4Memory = false, engine4MemoryOptions = null } = {}) {
   const now = num(nowMs);
   const out = {
     schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, evaluatedAtMs: now,
@@ -331,9 +345,8 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
     const e3 = engine3Receipt(v8, identity, { nowMs: now });
     let e4Read = engine4V8;
     if (engine4Memory === true) {
-      const m = engine4FromMemory(engine4V8, out.side, identity, now);
-      out.engine4Memory = { used: Boolean(m.use), reason: m.reason, windowMin: ENGINE6_E4_MEMORY_WINDOW_MIN,
-        lastSaidAtBarCloseMs: m.use ? num(engine4V8?.lastConfirmed?.lastSaidAtBarCloseMs) : null };
+      const m = engine4FromMemory(engine4V8, out.side, identity, now, engine4MemoryOptions ?? {});
+      out.engine4Memory = { engine4Source: m.source, engine4MemoryAtMs: m.atMs ?? null, reason: m.reason, used: Boolean(m.use) };
       if (m.use) e4Read = m.use;
     }
     const e4 = engine4Receipt(e4Read, identity, { nowMs: now });
