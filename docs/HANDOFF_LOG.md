@@ -1540,3 +1540,10 @@ Newest at the bottom. One short entry per work session.
 - New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
 - Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
 - Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
+
+## 2026-12-20 evening — Engine 20 Strategy Learner: first full review of every trade (Oct 20 – Dec 18)
+- Owner 18:30: "go through every damn trade until December 18". Run `E20R-20261221T011420` (CODE rule), all 24 trades and all 98 Engine 3 GOs (74 untraded) studied; write-up in `docs/engine20/LEARNER.md` section L1. No engine code, rule or switch changed; no AI calls; no bars committed.
+- Local replay of the chain reproduced the server run trade for trade (5m management). 90 variants counted (55 chain, 18 EMA-ride scan, 17 split looks). Sample: too few to judge.
+- Proposals (owner decides): (1) Engine 4 "memory" 60 min, same visit / side: +7 trades, +322 pts, 1 loser added, drawdown unchanged, robust 10–120 min (Engines 4 / 6). (2) No GO against a running Minute W5: removes 2 losers, +160, too few to judge, hindsight labels (Engine 3 / 22). (3) Entry area 20% vs 25%: for Engine 3's entry test only. Watch: skip the first GO at a fresh zone.
+- Rejected: early-failure exit, hours filters, limit at the entry-area edge, plain 30m EMA ride (EMA10 ~+0 to +137 gross on 54–107 trades; EMA20 negative). Keep the 30m EMA10 lock: it killed 55 GOs worth −762 pts as trades.
+- Next: re-run after #1009 (1m bars); tally fixes 1–2 on new live days from Dec 21; one scan of the EMA10 ride after a location-blocked GO.
