@@ -1565,3 +1565,7 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-21 — Engine 6 Manager (Claude): #972 live + Trader View Engine 6 v2 card (preview)
 - 07:45 AZ owner: "flip the new code we wrote to live" (no open trade). #972 merged → main 7f65447 (after merging main in; HANDOFF_LOG conflict, both sides kept). Live check 07:48: engine6.v2.4, market only, Active Move veto OFF.
 - 08:46 owner: "update engine 6 tradview so i can look at and see everthing going". New card `logic/traderView/engine6V2Card.js`, same style as the Engine 3 v8 card: the call, Engine 3, Engine 4 (now or memory), price vs entry area → order type, Engine 6's checks one box each (✓ / ✗ / not reached), switches, all reasons in words. Preview `?engine6=v2`; owner switch `TRADER_VIEW_ENGINE6=v2`. Display only.
+
+## 2026-12-21 — Engine 22 Recorder: Submicro W5 six boxes (owner 09:33 AZ)
+- Owner: "put all 6 fibs in submicro ... yes and merge it now". Submicro W5 UP card only: new decision `submicro-w5-six-fibs-20261221` (switch = its effectiveFromUtc; earlier views keep the three 12/18 boxes). Six W5 boxes ESH7: 7368.50 / 7381.75 / 7403.50 / 7419.00 / 7423.50 / 7438.50 (LAST box / ceiling). Second structural line: count wrong on a 10m close above 7438.75 (alert, not a stop); W2 7268.00 count-dead line, stop line, other degrees unchanged.
+- Next: the touch layer's ~120-bar window will drop today's touches (7403.50 / 7419.00 / 7423.50) in ~20 h, same as the existing boxes; add recordedTouches if the owner wants them kept.
