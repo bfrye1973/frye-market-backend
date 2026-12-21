@@ -1569,3 +1569,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-21 — Engine 22 Recorder: Submicro W5 six boxes (owner 09:33 AZ)
 - Owner: "put all 6 fibs in submicro ... yes and merge it now". Submicro W5 UP card only: new decision `submicro-w5-six-fibs-20261221` (switch = its effectiveFromUtc; earlier views keep the three 12/18 boxes). Six W5 boxes ESH7: 7368.50 / 7381.75 / 7403.50 / 7419.00 / 7423.50 / 7438.50 (LAST box / ceiling). Second structural line: count wrong on a 10m close above 7438.75 (alert, not a stop); W2 7268.00 count-dead line, stop line, other degrees unchanged.
 - Next: the touch layer's ~120-bar window will drop today's touches (7403.50 / 7419.00 / 7423.50) in ~20 h, same as the existing boxes; add recordedTouches if the owner wants them kept.
+
+## 2026-12-21 11:45 AZ — Engine 3 Manager: v8.3 — re-entry (2 h, rule A) + stop 11 pts past the edge (owner)
+- Owner 10:44–11:33: look at the whole visit; a GO that expired with no fill can come back within 2 h of the first GO without a midline retake, on a 10m close past the midline AND past the previous candle's low/high (rule A). Stop = 11 pts past the far edge (6-month count of pokes outside owner zones: ~90% survive).
+- decide.js: one shared `formGo` path for first GOs and re-entries; `reentry` state (opened only by NO_FILL_60_MIN; closed by the window, the other side owning the midline, next zone, Engine 22 kill); truthful reason line (the old one named an older blocked GO, which confused the AI twice today); `zoneRead.reentry`. config: `reentryWindowMin: 120`, `strategy1StopPtsPastEdge: 11`. Version engine3.v8.3.
+- Replay of today's real candles: 09:40 GO SHORT 7404 → expired 10:40 → 11:10 re-entry blocked (30m EMA10) → 11:30 re-entry GO SHORT 7401.75, stop 7439.
+- Tests: engine3V8* 4 new (stop, re-entry, window, other side). Needs owner merge OK (price at a zone during market hours). Engines 7/8/9/26/20 told about the stop.
