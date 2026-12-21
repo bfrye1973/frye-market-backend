@@ -36,5 +36,5 @@ jobs:
           node --check services/core/jobs/engine20Backtest.js
           node --check services/core/routes/engine20Backtest.js
           node --check services/core/server.js
-      - name: Engine 20 chain (synthetic data; the real engine functions)
-        run: node --test services/core/tests/engine20Chain.test.js
+      - name: Engine 20 tests (every engine20*.test.js; synthetic data; the real engine functions)
+        run: node --test services/core/tests/engine20*.test.js
