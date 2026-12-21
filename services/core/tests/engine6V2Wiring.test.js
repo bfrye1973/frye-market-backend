@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   decideEngine6V2, engine6V2Permission, engine6V2Enabled, engine6V2GoLimitSlot, priceVsEntryArea, isEngine6V2FinalDenial,
-  activeMoveReceipt, engine6ActiveMoveVetoEnabled,
+  activeMoveReceipt, engine6ActiveMoveVetoEnabled, engine6E4MemoryEnabled, engine4MemoryFor, E4_MEMORY_CONFIG,
 } from "../logic/engine6/v2/engine6V2.js";
 import { selectEngine6PaperPermission } from "../logic/engine6/engine3V7LiveGate.js";
 import { stepWorkingOrder } from "../logic/engine28GoLimit/workingOrder.js";
@@ -209,4 +209,70 @@ test("never throws on garbage", () => {
   assert.equal(decideEngine6V2({ engine3V8: "x", engine4V8: 5, engine29Feed: [], nowMs: NOW }).action, "STAND_DOWN");
   assert.equal(decideEngine6V2().action, "STAND_DOWN");
   assert.equal(engine6V2Permission({ env: ON, built: null, record: null }).allowed, false);
+});
+
+// ---------- Engine 4 memory (switch ENGINE6_E4_MEMORY_ENABLED, OFF by default) ----------
+// A memory entry as Engine 4 would publish it: its own completed 5m pair on that side, in the visit.
+function mem(side, confirmedCloseMs, extra = {}) {
+  const b = confirmedCloseMs - 5 * MIN, a = b - 5 * MIN;
+  return { side, candidateId: "C1", zoneId: "Z1", visitId: "V1", confirmedAtBarCloseMs: confirmedCloseMs,
+    bar1: { startMs: a, closeTimeMs: a + 5 * MIN, side }, bar2: { startMs: b, closeTimeMs: b + 5 * MIN, side }, ...extra };
+}
+// Engine 4 now quiet (NONE) but it confirmed BUYERS 30 min ago in this visit.
+const quietE4 = (book, extra = {}) => e4("BUYERS", { side: null, state: "NONE", bar1: null, bar2: null, confirmedAtBarCloseMs: null, lastConfirmedBySide: book, ...extra });
+
+test("memory switch is OFF by default; OFF = a quiet Engine 4 means no trade (today's rule)", () => {
+  assert.equal(engine6E4MemoryEnabled({}), false);
+  assert.equal(engine6E4MemoryEnabled({ ENGINE6_E4_MEMORY_ENABLED: "1" }), true);
+  const book = { BUYERS: mem("BUYERS", NOW - 30 * MIN) };
+  assert.equal(decide({ engine4V8: quietE4(book) }).action, "STAND_DOWN");
+  assert.equal(decide({ engine4V8: quietE4(book), e4Memory: false }).action, "STAND_DOWN");
+});
+
+test("memory ON: a same-side, same-visit confirmation within 60 min qualifies (the Dec 17 03:20 case)", () => {
+  const r = decide({ engine4V8: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }), e4Memory: true });
+  assert.equal(r.action, "MARKET_ALLOW");
+  assert.equal(r.engine4Source, "MEMORY");
+  assert.equal(r.engine4MemoryAtMs, NOW - 30 * MIN);
+  // a current confirmation still wins and is labelled CURRENT
+  assert.equal(decide({ e4Memory: true }).engine4Source, "CURRENT");
+  // the final permission accepts it the same way
+  const p = engine6V2Permission({ env: ON, built: BUILT, record: r, engine26LocationCandidate: CAND, engine3V8: v8(), nowMs: NOW });
+  assert.equal(p.allowed, true);
+});
+
+test("memory ON: never the wrong side, another visit, too old, future, bad bars, or a sick Engine 4", () => {
+  const cases = {
+    wrongSide: quietE4({ SELLERS: mem("SELLERS", NOW - 30 * MIN) }),
+    nothing: quietE4({}),
+    notPublished: quietE4(undefined),
+    otherVisit: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN, { visitId: "V0" }) }),
+    otherCandidate: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN, { candidateId: "C0" }) }),
+    tooOld: quietE4({ BUYERS: mem("BUYERS", NOW - 61 * MIN) }),
+    future: quietE4({ BUYERS: mem("BUYERS", NOW + 5 * MIN) }),
+    barsWrongSide: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN, { bar2: { startMs: NOW - 40 * MIN, closeTimeMs: NOW - 35 * MIN, side: "SELLERS" } }) }),
+    beforeVisit: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }, { visitStartedAt: new Date(NOW - 20 * MIN).toISOString() }),
+    e4Unhealthy: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }, { health: { ok: false } }),
+    e4Stale: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }, { evaluatedAt: new Date(NOW - 10 * MIN).toISOString() }),
+    visitEnded: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }, { visitActive: false }),
+    e4OnOtherVisit: quietE4({ BUYERS: mem("BUYERS", NOW - 30 * MIN) }, { visitId: "V2" }),
+  };
+  for (const [name, x] of Object.entries(cases)) assert.equal(decide({ engine4V8: x, e4Memory: true }).action, "STAND_DOWN", name);
+  // exactly 60 min old still counts
+  assert.equal(decide({ engine4V8: quietE4({ BUYERS: mem("BUYERS", NOW - 60 * MIN) }), e4Memory: true }).action, "MARKET_ALLOW");
+});
+
+test("memory ON: a newer opposite confirmation cancels it (owner to confirm; Engine 20 replays both)", () => {
+  const book = { BUYERS: mem("BUYERS", NOW - 40 * MIN), SELLERS: mem("SELLERS", NOW - 20 * MIN) };
+  const r = decide({ engine4V8: quietE4(book), e4Memory: true });
+  assert.equal(r.action, "STAND_DOWN");
+  assert.ok(r.reasons.join(",").includes("ENGINE4_MEMORY_CANCELLED_BY_NEWER_OPPOSITE"));
+  // an OLDER opposite read does not cancel
+  const older = { BUYERS: mem("BUYERS", NOW - 20 * MIN), SELLERS: mem("SELLERS", NOW - 40 * MIN) };
+  assert.equal(decide({ engine4V8: quietE4(older), e4Memory: true }).action, "MARKET_ALLOW");
+  // the "no cancel" variant (what the backtest ran) keeps the memory
+  const m = engine4MemoryFor(quietE4(book), "BUYERS", ID, { nowMs: NOW, cfg: { ...E4_MEMORY_CONFIG, oppositeCancels: false } });
+  assert.equal(m.ok, true);
+  // a 30-minute window variant
+  assert.equal(engine4MemoryFor(quietE4({ BUYERS: mem("BUYERS", NOW - 40 * MIN) }), "BUYERS", ID, { nowMs: NOW, cfg: { ...E4_MEMORY_CONFIG, windowMin: 30 } }).ok, false);
 });

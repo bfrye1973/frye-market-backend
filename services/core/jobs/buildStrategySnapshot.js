@@ -147,7 +147,7 @@ import { evaluateGoLimitForCycle, wrapEngine8OrderForRetest, openTradeDirectionO
 import { readWorkingOrderStore } from "../logic/engine28GoLimit/workingOrderStore.js";
 import { goLimitTodTable } from "../logic/engine28GoLimit/goLimitTod.js";
 // Engine 6 v2 (owner Dec 18 2026; ENGINE6_V2_LIVE_ENABLED, default OFF -> none of these change anything).
-import { engine6V2Enabled, engine6ActiveMoveVetoEnabled, decideEngine6V2, engine6V2GoLimitSlot } from "../logic/engine6/v2/engine6V2.js";
+import { engine6V2Enabled, engine6ActiveMoveVetoEnabled, engine6E4MemoryEnabled, decideEngine6V2, engine6V2GoLimitSlot } from "../logic/engine6/v2/engine6V2.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -9265,6 +9265,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         killSwitch: String(process.env.ENGINE8_KILL_SWITCH || "") === "1",
         nowMs,
         activeMoveVeto: engine6ActiveMoveVetoEnabled(process.env), // OFF by default (owner Dec 20)
+        e4Memory: engine6E4MemoryEnabled(process.env), // OFF by default (Engine 4 memory rule sheet, owner Dec 20 21:05)
       });
     } catch (err) {
       console.error("[E6 V2 ERROR]", err?.message || err);

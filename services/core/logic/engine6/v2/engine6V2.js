@@ -32,7 +32,15 @@ export const ENGINE6_V2_FLAG = "ENGINE6_V2_LIVE_ENABLED";
 // Owner Dec 20 2026 15:14 AZ: "Remove that rule for right now." The Engine 29 Active Move veto (no entry against a
 // fresh RUNNING move) is OFF by default. Only an explicit 1/true/yes/on turns it back on.
 export const ENGINE6_ACTIVE_MOVE_VETO_FLAG = "ENGINE6_ACTIVE_MOVE_VETO_ENABLED";
-export const ENGINE6_V2_VERSION = "engine6.v2.4";
+// Engine 4 memory (Engine 20 backtest finding, owner Dec 20 21:05 AZ; rule sheet in docs/engines/ENGINE6.md).
+// OFF by default. ON = Engine 6 also accepts Engine 4's last CONFIRMED read on the GO's side for the same visit,
+// if it confirmed within the window. Engine 4 owns the memory (publishes `lastConfirmedBySide`); Engine 6 owns this rule.
+export const ENGINE6_E4_MEMORY_FLAG = "ENGINE6_E4_MEMORY_ENABLED";
+export const E4_MEMORY_CONFIG = Object.freeze({
+  windowMin: 60,          // owner to confirm 60 vs 30 (Engine 20 replays both)
+  oppositeCancels: true,  // owner to confirm: a NEWER confirmed opposite read in the visit cancels the memory
+});
+export const ENGINE6_V2_VERSION = "engine6.v2.5";
 export const ENGINE6_V2_RECORD_SCHEMA = "engine6.v2.record.v1";
 export const ENGINE6_V2_ENTRY_TYPES = Object.freeze({ MARKET: "MARKET" });
 
@@ -50,6 +58,14 @@ const RECEIPT_MS = GO_LIMIT_CONFIG.goRecordMaxAgeMs;
 export function engine6ActiveMoveVetoEnabled(env = process.env) {
   try {
     return ["1", "TRUE", "YES", "ON"].includes(String(env?.[ENGINE6_ACTIVE_MOVE_VETO_FLAG] ?? "").trim().toUpperCase());
+  } catch {
+    return false;
+  }
+}
+
+export function engine6E4MemoryEnabled(env = process.env) {
+  try {
+    return ["1", "TRUE", "YES", "ON"].includes(String(env?.[ENGINE6_E4_MEMORY_FLAG] ?? "").trim().toUpperCase());
   } catch {
     return false;
   }
@@ -148,9 +164,74 @@ export function engine4BarEvidenceOk(e4, nowMs) {
  * Engine 4 v8 -> receipt. Engine 4's OWN candidate / zone / visit are compared with Engine 3's (never copied from it).
  * Engine 4 publishes no contract: the contract is the shared ES feed's, checked once on Engine 3's identity.
  */
-export function engine4Receipt(engine4V8, identity, { nowMs } = {}) {
+/**
+ * Engine 4 memory (switch ENGINE6_E4_MEMORY_ENABLED): the last CONFIRMED read on `e4Side` in this visit, from Engine 4's
+ * own `lastConfirmedBySide`. Valid only when: same visit / candidate / zone as Engine 3; two completed 5m bars on that
+ * side inside the visit (same evidence rule as a current read); confirmed at or before now and within the window;
+ * and (oppositeCancels) no newer confirmed opposite read and no current opposite confirmation. Never throws.
+ */
+export function engine4MemoryFor(e4, e4Side, identity, { nowMs, cfg = E4_MEMORY_CONFIG } = {}) {
+  try {
+    const opp = e4Side === "BUYERS" ? "SELLERS" : e4Side === "SELLERS" ? "BUYERS" : null;
+    if (!opp) return { ok: false, reason: "ENGINE4_MEMORY_NO_SIDE" };
+    const book = e4?.lastConfirmedBySide && typeof e4.lastConfirmedBySide === "object" ? e4.lastConfirmedBySide : null;
+    if (!book) return { ok: false, reason: "ENGINE4_MEMORY_NOT_PUBLISHED" };
+    const m = book[e4Side];
+    if (!m || typeof m !== "object") return { ok: false, reason: "ENGINE4_MEMORY_NONE_FOR_SIDE" };
+    for (const k of ["candidateId", "zoneId", "visitId"]) {
+      if (!str(m[k]) || str(m[k]) !== identity?.[k] || str(e4[k]) !== identity?.[k]) return { ok: false, reason: `ENGINE4_MEMORY_${up(k)}_NOT_ENGINE3` };
+    }
+    const at = num(m.confirmedAtBarCloseMs);
+    if (at === null || at > nowMs) return { ok: false, reason: "ENGINE4_MEMORY_TIME_INVALID" };
+    if (nowMs - at > cfg.windowMin * MIN) return { ok: false, reason: "ENGINE4_MEMORY_TOO_OLD" };
+    const evidence = { visitStartedAt: e4.visitStartedAt, bar1: m.bar1, bar2: m.bar2, confirmedAtBarCloseMs: at, side: e4Side };
+    if (!engine4BarEvidenceOk(evidence, nowMs)) return { ok: false, reason: "ENGINE4_MEMORY_BAR_EVIDENCE_INVALID" };
+    if (cfg.oppositeCancels) {
+      const o = book[opp];
+      const oAt = num(o?.confirmedAtBarCloseMs);
+      if (oAt !== null && oAt > at && str(o?.visitId) === identity?.visitId) return { ok: false, reason: "ENGINE4_MEMORY_CANCELLED_BY_NEWER_OPPOSITE" };
+      if (up(e4.side) === opp && up(e4.state) === `${opp}_CONFIRMED`) return { ok: false, reason: "ENGINE4_MEMORY_CANCELLED_BY_CURRENT_OPPOSITE" };
+    }
+    return { ok: true, atMs: at, side: e4Side };
+  } catch {
+    return { ok: false, reason: "ENGINE4_MEMORY_READ_ERROR" };
+  }
+}
+
+export function engine4Receipt(engine4V8, identity, { nowMs, needSide = null, memory = false, memoryCfg = E4_MEMORY_CONFIG } = {}) {
   const e4 = engine4V8 && typeof engine4V8 === "object" ? engine4V8 : null;
-  if (!e4) return { receipt: null, reason: "ENGINE4_V8_MISSING" };
+  if (!e4) return { receipt: null, reason: "ENGINE4_V8_MISSING", source: null };
+  // Memory path (switch ON): only when the CURRENT read does not already confirm the GO's side.
+  const needE4 = needSide === "LONG" ? "BUYERS" : needSide === "SHORT" ? "SELLERS" : null;
+  const currentConfirms = needE4 !== null && up(e4.side) === needE4 && up(e4.state) === `${needE4}_CONFIRMED`;
+  if (memory === true && needE4 && !currentConfirms) {
+    const mem = engine4MemoryFor(e4, needE4, identity, { nowMs, cfg: memoryCfg });
+    if (mem.ok) {
+      const evalMs = toMs(e4.evaluatedAt);
+      return {
+        source: "MEMORY",
+        memoryAtMs: mem.atMs,
+        receipt: {
+          source: SOURCES.engine4,
+          identity: { symbol: identity?.symbol, strategyId: identity?.strategyId, contract: identity?.contract,
+            candidateId: str(e4.candidateId), zoneId: str(e4.zoneId), visitId: str(e4.visitId) },
+          // The CURRENT Engine 4 record must still be healthy, fresh and on the active visit.
+          healthy: e4.ok === true && e4.schema === ENGINE4_V8_RECORD_SCHEMA && e4.health?.ok === true && e4.visitActive === true,
+          stale: evalMs === null || nowMs - evalMs > RECEIPT_MS || evalMs > nowMs + 1000,
+          completedEvidence: true,
+          publishedAtMs: evalMs === null ? null : Math.min(evalMs, nowMs),
+          lastCompletedAtMs: mem.atMs,
+          validUntilMs: evalMs === null ? null : evalMs + RECEIPT_MS,
+          confirmed: true,
+          direction: needSide,
+        },
+        reason: null,
+      };
+    }
+    // Memory not usable: fall through to the current read (which does not confirm) with the memory's reason.
+    const cur = engine4Receipt(e4, identity, { nowMs });
+    return { ...cur, source: "CURRENT", reason: [cur.reason, mem.reason].filter(Boolean).join(",") || null };
+  }
   const evalMs = toMs(e4.evaluatedAt);
   const side = up(e4.side);
   const own = { candidateId: str(e4.candidateId), zoneId: str(e4.zoneId), visitId: str(e4.visitId) };
@@ -171,6 +252,7 @@ export function engine4Receipt(engine4V8, identity, { nowMs } = {}) {
       direction: side === "BUYERS" ? "LONG" : side === "SELLERS" ? "SHORT" : null,
     },
     reason: mismatch.length ? `ENGINE4_${mismatch.map(up).join("_")}_NOT_ENGINE3` : evidenceOk ? null : "ENGINE4_COMPLETED_BAR_EVIDENCE_INVALID",
+    source: "CURRENT",
   };
 }
 
@@ -252,10 +334,10 @@ function tradeEntryMs(t) {
  * @returns record { action: MARKET_ALLOW | STAND_DOWN, ... }
  */
 export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Feed = null, candidate = null, livePrice = null,
-  strategyTrades = null, openTradeDirection = null, killSwitch = false, nowMs = null, activeMoveVeto = false } = {}) {
+  strategyTrades = null, openTradeDirection = null, killSwitch = false, nowMs = null, activeMoveVeto = false, e4Memory = false } = {}) {
   const now = num(nowMs);
   const out = {
-    schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, mode: "MARKET_ONLY", activeMoveVeto: activeMoveVeto === true,
+    schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, mode: "MARKET_ONLY", activeMoveVeto: activeMoveVeto === true, e4Memory: e4Memory === true,
     evaluatedAtMs: now, evaluatedAt: now === null ? null : new Date(now).toISOString(), checkId: null, final: false,
     action: "STAND_DOWN", entryType: null, side: null, goKey: null, entryArea: null, livePrice: num(livePrice),
     priceVsEntryArea: null, expiresAtMs: null, visitId: null, identity: null, marketVote: null, activeMove: null,
@@ -289,7 +371,9 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
 
     // The full qualification: Engine 3, Engine 4, safety, and the one market rule (#959 evaluator, VETO_ONLY).
     const e3 = engine3Receipt(v8, identity, { nowMs: now });
-    const e4 = engine4Receipt(engine4V8, identity, { nowMs: now });
+    const e4 = engine4Receipt(engine4V8, identity, { nowMs: now, needSide: out.side, memory: e4Memory === true });
+    out.engine4Source = e4.source ?? null;      // CURRENT | MEMORY
+    out.engine4MemoryAtMs = e4.memoryAtMs ?? null;
     const saf = safetyReceipt({ identity, candidate, killSwitch, nowMs: now });
     const ev = evaluateDirectionPermission({
       schema: INPUT_SCHEMA, asOfMs: now, identity,

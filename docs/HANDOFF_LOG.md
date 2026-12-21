@@ -1558,3 +1558,6 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-21 — Engine 4 Lead: Engine 4 memory facts live (owner "make it live")
 - PR (this): Engine 4 publishes `lastConfirmedBySide` (facts only, no change to its read). Replaces #1014; Engine 6 rule is Engine 6's #1013 (switch ENGINE6_E4_MEMORY_ENABLED OFF). Engine 20 tests on main already had 6 failures before this change.
+## 2026-12-20 — Engine 6 Manager (Claude): Engine 4 memory rule sheet + switch (branch `engine6-e4-memory-20261220`, stacked on #972)
+- Engine 20's backtest: accepting Engine 4's same-side, same-visit confirmation from the last 60 min took Strategy 1 from 24 trades / +346 pts to 31 / +668. Owner asked for a rule sheet and a switch, OFF by default.
+- Decided: Engine 4 owns the memory (publishes `lastConfirmedBySide` from its own visit state); Engine 6 owns the rule (window, side, visit, cancel). Engine 6 part built behind `ENGINE6_E4_MEMORY_ENABLED` (OFF); 18/18 v2 tests. Waits on: owner OK of the sheet (60 vs 30 min; does a newer opposite read cancel), Engine 4 building the field, Engine 20 re-run after #1009.
