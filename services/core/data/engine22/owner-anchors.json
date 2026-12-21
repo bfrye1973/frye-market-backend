@@ -481,7 +481,7 @@
       "degrees": [
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-21T17:15:00Z",
+      "effectiveFromUtc": "2026-12-21T16:55:00Z",
       "effectiveFromUtcNote": "Switch time set by the Engine 22 Recorder (2026-12-21 10:15 AZ), after the planned merge. If the merge lands later, the merger moves it to merge time + about 2 minutes (P3: never a past time).",
       "status": "OWNER_APPROVED",
       "ownerQuote": "put all 6 fibs in submicro ... yes and merge it now",
