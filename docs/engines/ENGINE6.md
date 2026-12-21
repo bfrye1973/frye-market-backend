@@ -54,7 +54,12 @@ What doesn't change: Engine 3 must still give the GO (same entry area and cage);
   This is the last confirmation on each side **in the current visit only**, cleared when a new visit starts. Engine 4 still says nothing about permission.
 - **Engine 6 owns the rule:** the 60-minute window, same side, same visit, and whether opposite volume cancels. Engine 6 keeps no memory of its own, because a second copy in Engine 6 would drift from Engine 4 and get lost on restart.
 
-#### Questions for Brian
+#### ANSWERED (owner Dec 21 2026 09:18 AZ) — matches the live code, no change
+1. **60 minutes: yes.** Counted from the 5m bar where Engine 4 confirmed (`confirmedAtBarCloseMs`).
+2. **Newer opposite volume cancels: yes.** Only a full 2-bar confirmation of the other side in the same visit cancels; one opposite bar alone does not. Engine 4 confirming the opposite side right now also blocks.
+Live since Dec 21 (#1013 + Engine 4 #1016, `ENGINE6_E4_MEMORY_ENABLED` ON per the owner's "make this week's Engine 4 code live").
+
+#### Questions for Brian (as asked Dec 20)
 1. **Window: 60 or 30 minutes?** The backtest: 60 min → 31 trades, +668.5 pts, profit factor 1.89. 30 min was also tried. Starting value: **60**.
 2. **Does opposite volume cancel the memory?** Example: BUYERS at 02:50, then SELLERS at 03:10. My recommendation: **yes, a newer SELLERS confirmation cancels the BUYERS memory**, because the last real volume read was against the trade. The backtest did *not* cancel. Engine 20 should replay both before you choose.
 
