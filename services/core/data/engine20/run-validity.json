@@ -1,0 +1,10 @@
+{
+  "schema": "engine20.run-validity.v1",
+  "note": "Owner game plan Dec 21 2026: no backtest result reaches the owner until the machine has passed its gates. Runs listed here show their status on the BACKTEST tab. Edit by PR only.",
+  "default": { "status": "NOT_VERIFIED", "reason": "Made before the Engine 20 gates (0-4) passed. Do not use for decisions." },
+  "runs": {
+    "E20R-20261221T153507-go-live-check": { "status": "INVALID", "reason": "Gate 0 bug: the harness did not give Engine 6 v2 the trade journal (every GO that passed Engines 3 and 4 died on TRADE_HISTORY_UNAVAILABLE), nor the Engine 4 record schema and Engine 3 record that Engine 6 v2.4 checks. Fixed in the Gate 0 PR." },
+    "E20R-20261221T011420": { "status": "NOT_VERIFIED", "reason": "Dec 20 run, before the gates. Engine 6 was v2.3 then; 1m data gaps (#1009) were not fixed yet." },
+    "E20R-20261221T003430": { "status": "NOT_VERIFIED", "reason": "Dec 20 baseline run, before the gates. 1m management gaps (#1007, #1009) not fixed yet." }
+  }
+}
