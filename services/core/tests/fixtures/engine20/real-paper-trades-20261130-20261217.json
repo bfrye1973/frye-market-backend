@@ -1,0 +1,597 @@
+{
+ "about": "Engine 20 Gate 2a: the 11 real Strategy 1 PAPER trades (Nov 30 - Dec 17 2026), management only, under today's Engine 9 v2 rules (halfway breakeven ON, 50% lock after P1, no owner manual exits).",
+ "source": {
+  "trades": "production Engine 10 journal (/api/v1/trade-journal, PAPER, strategy intraday_scalp@10m): entry, stop and plan blocks as recorded",
+  "proof": "#986 comment 7891043803 (Engine 9 Manager, Dec 20): v1 = v2 = +57.0 pts on the server 1m archive; re-run by the Engine 20 Prover Dec 21 on the archive (/api/v1/es-bar-archive, 1m) with the same result, no v2 flags",
+  "favorablePath": "only derived facts: the favourable excursions (points from entry, + = in the trade direction) that drive Engine 9 (best profit before the exit, the retrace that hit the stop). No market bars are stored; the test builds synthetic 1m bars through these points."
+ },
+ "expectedTotalPoints": 57.0,
+ "trades": [
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-11-30T11-00-57-315Z-2231",
+   "direction": "LONG",
+   "entry": {
+    "price": 7315.25,
+    "time": "2026-11-30T11:00:57.315Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7277.5,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7381.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7417.25,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7417.25,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    46.75,
+    0
+   ],
+   "expected": {
+    "points": 0,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7315.25,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "BREAKEVEN_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-01T03-01-04-879Z-fc92",
+   "direction": "LONG",
+   "entry": {
+    "price": 7352,
+    "time": "2026-12-01T03:01:04.879Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7306.75,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7471.25,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7513.25,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7513.25,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    86.25,
+    0
+   ],
+   "expected": {
+    "points": 0,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7352,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "BREAKEVEN_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-02T15-26-11-679Z-461a",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7432.75,
+    "time": "2026-12-02T15:26:11.679Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7464,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7378.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7352,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7352,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    36.75,
+    0
+   ],
+   "expected": {
+    "points": 0,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7432.75,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "BREAKEVEN_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-03T06-01-10-126Z-6f94",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7432.75,
+    "time": "2026-12-03T06:01:10.126Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7464,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7378.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7352,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7352,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    80.75
+   ],
+   "expected": {
+    "points": 215.75,
+    "exits": [
+     {
+      "blockId": "BLOCK_1",
+      "qty": 1,
+      "price": 7378.5,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     },
+     {
+      "blockId": "BLOCK_2",
+      "qty": 1,
+      "price": 7352,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     },
+     {
+      "blockId": "BLOCK_3",
+      "qty": 1,
+      "price": 7352,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-04T09-02-31-148Z-0d3a",
+   "direction": "LONG",
+   "entry": {
+    "price": 7344.75,
+    "time": "2026-12-04T09:02:31.148Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7306.75,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7411,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7427,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7427,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    51.5,
+    0
+   ],
+   "expected": {
+    "points": 0,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7344.75,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "BREAKEVEN_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-07T04-34-59-787Z-3a92",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7279,
+    "time": "2026-12-07T04:34:59.787Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7326.5,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7226,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7206,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7206,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    69.5,
+    34.75
+   ],
+   "expected": {
+    "points": 122.5,
+    "exits": [
+     {
+      "blockId": "BLOCK_1",
+      "qty": 1,
+      "price": 7226,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     },
+     {
+      "blockId": null,
+      "qty": 2,
+      "price": 7244.25,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "PROFIT_LOCK_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-09T07-11-40-969Z-bb93",
+   "direction": "LONG",
+   "entry": {
+    "price": 7227,
+    "time": "2026-12-09T07:11:40.969Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7168,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7255.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7288,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7288,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    31.5,
+    15.75
+   ],
+   "expected": {
+    "points": 60,
+    "exits": [
+     {
+      "blockId": "BLOCK_1",
+      "qty": 1,
+      "price": 7255.5,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     },
+     {
+      "blockId": null,
+      "qty": 2,
+      "price": 7242.75,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "PROFIT_LOCK_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-09T21-56-34-093Z-5391",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7271.5,
+    "time": "2026-12-09T21:56:34.093Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 1,
+   "officialStopPrice": 7326.5,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7238.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7206,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7206,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    33
+   ],
+   "expected": {
+    "points": 33,
+    "exits": [
+     {
+      "blockId": "BLOCK_1",
+      "qty": 1,
+      "price": 7238.5,
+      "exitReason": "TARGET_EXIT",
+      "stopReason": null
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-10T01-46-58-717Z-d5e1",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7192,
+    "time": "2026-12-10T01:46:58.717Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7244.25,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7145.25,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7106,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7106,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    23,
+    -52.25
+   ],
+   "expected": {
+    "points": -156.75,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7244.25,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "PROTECTIVE_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-10T18-45-53-798Z-1151",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7074.25,
+    "time": "2026-12-10T18:45:53.798Z",
+    "contract": "ESZ6"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7148,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7048.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7011,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7011,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    15.75,
+    0
+   ],
+   "expected": {
+    "points": 0,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7074.25,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "BREAKEVEN_STOP"
+     }
+    ]
+   }
+  },
+  {
+   "tradeId": "TRD-ES-intraday_scalp_10m-2026-12-17T07-05-54-830Z-44a1",
+   "direction": "SHORT",
+   "entry": {
+    "price": 7075.5,
+    "time": "2026-12-17T07:05:54.830Z",
+    "contract": "ESH7"
+   },
+   "originalQty": 3,
+   "officialStopPrice": 7148,
+   "blocks": [
+    {
+     "blockId": "BLOCK_1",
+     "targetId": "T1",
+     "contracts": 1,
+     "targetPrice": 7048.5,
+     "afterExitAction": "MOVE_STOP_TO_BREAKEVEN"
+    },
+    {
+     "blockId": "BLOCK_2",
+     "targetId": "T2",
+     "contracts": 1,
+     "targetPrice": 7011,
+     "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE"
+    },
+    {
+     "blockId": "BLOCK_3",
+     "targetId": "T3",
+     "contracts": 1,
+     "targetPrice": 7011,
+     "afterExitAction": "CLOSE_REMAINDER"
+    }
+   ],
+   "favorablePath": [
+    0,
+    -72.5
+   ],
+   "expected": {
+    "points": -217.5,
+    "exits": [
+     {
+      "blockId": null,
+      "qty": 3,
+      "price": 7148,
+      "exitReason": "STOP_EXIT",
+      "stopReason": "PROTECTIVE_STOP"
+     }
+    ]
+   }
+  }
+ ]
+}

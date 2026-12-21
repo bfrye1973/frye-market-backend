@@ -1587,3 +1587,12 @@ Newest at the bottom. One short entry per work session.
 - Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
 - Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.
 - Dec 21 (later): merged main (#1025 Engine 3 v8.3 re-entry, #1026 shared 11-pt stop) into #1018 and #1024; chain tests follow `strategy1StopPrice`. New `stopRule` run option (SHARED_11PT default via Engine 26B; LEGACY_0P25_PCT = old distance through the same shared function, Engine 26B's own geometry step; no Engine 26 code change). Table: E3-11 (re-entry; live `fill: null` → a re-entry can follow a filled GO, same in the backtest), G-4. Tests 27/27.
+
+## 2026-12-21 — Engine 20 Prover: Gate 2a + must-pass cases in CI
+- 2a: the 11 real PAPER trades (Nov 30 – Dec 17) replayed with the real Engine 9 v2 `advanceManagement` → **+57.0 pts**, same exits as the #993 proof. Re-checked on the server 1m archive (read-only API), then locked as a CI test from journal facts + favourable excursions (synthetic 1m bars, no market data committed): `tests/engine20RealTrades.test.js`, fixture `tests/fixtures/engine20/`.
+- 2c: `docs/engine20/MUST_PASS_CASES.md` + chain-level tests `tests/engine20MustPass.test.js` (Case 001, Dec 17 07:05Z fill rule, Case 003, Engine 4 Nov 30 04:00 / 05:01 / Dec 1 08:16), each with a control that proves the shape can trade.
+- CI: `engine20.yml` runs them (and the engine-level case suites) on every PR touching Engine 20 or the engines it calls.
+- Findings: chain tests only mean something with Gate 0 (#1018); this PR is stacked on Gate 1 (#1024) and the controls hard-fail if the chain stops trading. The AI-rule refusal seen on main is fixed by #1024 (now a real test). Case 003's AI exception can't occur in the backtest (needs a RUNNING_UP Active Move, which is off). Not tuned.
+- Review fixes (Engine 20 Reviewer PASS WITH FIXES): rebased onto #1024; Gate 0 switch removed; Dec 17 no-fill asserts the deciding reason; fill test needs ≥ 1 fill; cadence + AI-rule tests real.
+- 11-pt stop (owner Dec 21): rebased on #1024 2459807; chain controls assert the stop = `strategy1StopPrice`; the 2a fixture keeps the journal stops. No case outcome changed.
+- Next: 2b (Dec 1–18 full chain) after Gate 1.
