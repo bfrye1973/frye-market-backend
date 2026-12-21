@@ -1555,3 +1555,6 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-21 07:50 AZ — Engine 3 Manager: end-of-wave-5 lock (owner)
 - Live 07:20: v8 GO LONG at 7417 (zone 7390–7428) while Engine 22 Submicro W5 UP had already touched its 1.0 target 7403.5 (02:50); price fell back under the midline. No trade (Engine 6 v2 stood down; Engine 4 waiting). The Engine 3 AI was down (API 400 since 21:20 Dec 20).
 - New cage lock `NOT_AT_END_OF_WAVE5` (per side). Tests 121 pass. Needs the owner's merge OK (price is at a zone).
+
+## 2026-12-21 — Engine 4 Lead: Engine 4 memory facts live (owner "make it live")
+- PR (this): Engine 4 publishes `lastConfirmedBySide` (facts only, no change to its read). Replaces #1014; Engine 6 rule is Engine 6's #1013 (switch ENGINE6_E4_MEMORY_ENABLED OFF). Engine 20 tests on main already had 6 failures before this change.

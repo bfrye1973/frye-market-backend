@@ -38,6 +38,7 @@ export function engine4V8ReplayStep({ prior = null, visit = null, zone = null, b
     read: v.read, state: v.state, developingSide: v.developingSide ?? null,
     reasonCodes, reason: v.reason,
     lastBars: (v.recentBars ?? []).slice(-2),
+    lastConfirmedBySide: visit?.active ? v.lastConfirmedBySide ?? { BUYERS: null, SELLERS: null } : { BUYERS: null, SELLERS: null },
     nextState: r.state,
   };
 }
