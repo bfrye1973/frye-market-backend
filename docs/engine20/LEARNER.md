@@ -459,4 +459,4 @@ What would make it worth a second look:
 | 12-16 06:00 | LONG | 3c | 7006.25 | 6989.25 | 6989.25 | STOP | 12-16 07:40 | -51 | 1.7h |
 | 12-16 11:00 | LONG | 3c | 7008 | 6988.25 | 7224.25 | 1H close < EMA10 | 12-17 23:00 | 648.75 | 36h |
 
-Main version (owner's rules as read), 48 trades: mostly 1-hour exits on the EMA10 / EMA20 condition (31) and stops (14). Biggest win: Nov 15 19:30 short 7577.5 → 7384.25 (+193.25 a contract). Biggest losers: zone-stop hits of 29–42 pts × 3 contracts (Oct 30, Nov 2, Nov 3, Nov 4, Nov 5 ×2, Nov 9 ×2, Nov 13, Nov 19 ×2, Nov 27).
+Main version (owner's rules as read), 48 trades: 35 exits on the 1H EMA10 / EMA20 condition (often 1 hour after entry) and 13 stops. Biggest win: Nov 15 19:30 short 7577.5 → 7384.25 (+193.25 a contract). The ten worst were zone-stop hits on 3 contracts, −81.75 to −114 each (Oct 30, Nov 2, Nov 3, Nov 4, Nov 5, Nov 9 ×2, Nov 13, Nov 19, Nov 27).
