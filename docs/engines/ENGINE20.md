@@ -68,6 +68,9 @@ Output: `/var/data/replay/engine20/runs/<runId>.json` + `index.json`. Read with 
 
 Each split is shown for the whole window, the test period (Oct 20 – Nov 30) and the hold-out (Dec 1 – 18).
 
+## Team
+- **Strategy Learner** (`.claude/agents/engine20-learner.md`, from Dec 20 2026): studies every run (trades, missed GOs, trends with no GO), proposes fixes and tests them in the harness under strict anti-overfitting rules. Training file: `docs/engine20/LEARNER.md`. Proposes only; Brian decides.
+
 ## Open
 - The harness check on the real PAPER trades of Dec 1–18 (differences must be explained by rule changes or owner exits).
 - The must-pass cases (Case 001/002/003, Dec 17 07:05, Engine 4 cases) as a report section.
