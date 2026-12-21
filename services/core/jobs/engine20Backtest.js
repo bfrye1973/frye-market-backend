@@ -3,7 +3,7 @@
 // Runs on the server (Render shell) because the bars, the AI answers and the outputs live there, never in the repo:
 //   node services/core/jobs/engine20Backtest.js                       (Oct 20 – Dec 18, all three trade rules)
 //   node services/core/jobs/engine20Backtest.js --from 2026-12-01 --to 2026-12-18 --rule CODE --label harness-check
-// Options: --from / --to (AZ dates) · --rule CODE|AI|BOTH|ALL · --out-dir · --ai-cache-dir · --e22-file · --label
+// Options: --from / --to (AZ dates) · --rule CODE|AI|BOTH|ALL · --out-dir · --ai-cache-dir · --e22-file · --label · --trade-event-days
 // It spends nothing: the Engine 3 AI answers are read from Engine 3's saved answers (made once by
 // jobs/engine3V8Backtest.js --ai --max-usd <owner cap>); a missing answer counts as "no AI side" and is reported.
 //
@@ -20,7 +20,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { runStrategy1Chain, summarizeBacktest, BACKTEST_SWITCHES, ENGINE20_CHAIN_VERSION, TRADE_RULES } from "../logic/engine20/chain.js";
+import { runStrategy1Chain, summarizeBacktest, eventDayLookup, BACKTEST_SWITCHES, ENGINE20_CHAIN_VERSION, TRADE_RULES } from "../logic/engine20/chain.js";
 import { to10, zonesAtFactory, shiftRead } from "./engine3V8Backtest.js";
 import { buildHindsightHistoryV1 } from "../logic/engine22/backtest/buildHindsightHistoryV1.js";
 import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
@@ -161,10 +161,15 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
       bars10m: to10(h10), bars5m: to5(h5), mgmtBars1m: h1.map(asSec), mgmtBars5m: h5.map(asSec), oneMinuteFromMs: oneMinuteFrom(h1, Math.max(FROM, ROLL_FIRST_ESH7), TO) },
   ].filter((s) => s.fromMs < s.toMs);
 
+  // ---- FOMC / CPI days: no new trades (owner Dec 20 18:03 AZ); --trade-event-days turns it off for a comparison ----
+  const eventDoc = JSON.parse(fs.readFileSync(path.join(HERE, "..", "data", "engine20", "event-days-2026.json"), "utf8"));
+  const skipEventDays = !argv.includes("--trade-event-days");
+  const eventDayAt = skipEventDays ? eventDayLookup(eventDoc.days, (ms) => sessionDateAz(ms / 1000)) : () => null;
+
   const results = {};
   for (const rule of rules) {
     log(`[engine20] running trade rule ${rule}…`);
-    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, aiAt, tradeRule: rule, isExpectedGap });
+    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, aiAt, tradeRule: rule, isExpectedGap, eventDayAt });
     const testTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) < HOLD_OUT_FROM);
     const holdTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) >= HOLD_OUT_FROM);
     const testVisits = out.visits.filter((v) => Date.parse(v.startUtc) < HOLD_OUT_FROM);
@@ -181,7 +186,9 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const run = {
     schema: ENGINE20_RUN_SCHEMA, runId, createdAt, label, strategy: "STRATEGY_1", window: { from: fromAz, to: toAz, holdOutFrom: "2026-12-01" },
     gitSha: gitSha(), versions: { chain: ENGINE20_CHAIN_VERSION, engine3: V8_VERSION, engine4: ENGINE4_V8_VERSION, engine6: ENGINE6_V2_VERSION, engine8: REPLAY_FILL_VERSION, engine9Plan: ENGINE9_PLAN_BUILDER },
-    switches: BACKTEST_SWITCHES, limits: LIMITS,
+    switches: { ...BACKTEST_SWITCHES, NO_TRADES_ON_FOMC_CPI_DAYS: skipEventDays ? "ON (owner Dec 20)" : "OFF (--trade-event-days)" },
+    eventDays: skipEventDays ? eventDoc.days : [],
+    limits: [...LIMITS, skipEventDays ? `No new trades on FOMC / CPI session days: ${eventDoc.days.map((d) => `${d.sessionDate} ${d.event}`).join(", ")} (backtest rule; live has no such block yet).` : "FOMC / CPI days traded (--trade-event-days)."],
     data: {
       esz6: { bars10m: z10.length, bars5m: z5.length, bars1m: z1.length, oneMinuteFrom: Number.isFinite(segments[0]?.oneMinuteFromMs) ? new Date(segments[0].oneMinuteFromMs).toISOString() : "NONE (5m management)" },
       esh7: { bars10m: h10.length, bars5m: h5.length, bars1m: h1.length, oneMinuteFrom: Number.isFinite(segments.at(-1)?.oneMinuteFromMs) ? new Date(segments.at(-1).oneMinuteFromMs).toISOString() : "NONE (5m management)" },

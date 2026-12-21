@@ -38,6 +38,7 @@ The chain is evaluated on every completed 10m close. Engine 4 is stepped through
 - **Engine 22:** the reviewed hindsight file `/var/data/replay/engine22/backtest/hindsight-minute-minor-2026-10-20_2026-12-18.jsonl` (#997), MINUTE degree. Prices are moved onto ESZ6 before the roll (the same as Engine 3's job). A point counts only after its confirmation close. Results are labelled "hindsight wave labels".
 - **Engine 4 baselines:** front-contract 5m volume. Dec 10, 11 and 14 are left out (roll-split volume).
 - **Active Move:** off (owner Dec 20 15:15–15:18: removed from Engines 3 and 6). No Engine 29 input.
+- **FOMC / CPI days (owner Dec 20 18:03 AZ):** no new trades on those session days (`data/engine20/event-days-2026.json`: Oct 28 FOMC, Nov 10 CPI, Dec 9 FOMC, Dec 10 CPI; sources in the file). A trade already open keeps its management. This is a backtest rule; live has no such block yet. `--trade-event-days` runs without it for a comparison.
 - **AI answers:** read from `/var/data/replay/engine3/v8/backtest/ai-cache/`, made once by `jobs/engine3V8Backtest.js --ai --max-usd <owner cap>`. Engine 20 never calls the AI.
 
 ## Limits printed with every run
