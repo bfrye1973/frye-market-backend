@@ -719,3 +719,64 @@ Other variants tried (not in the table):
 - (b) gap 3 + pullback 10, no stop: **PROPOSED for paper side by side with A**. It is not a replacement for A. Early read; it beats A in one period only.
 - A stays the best rule tested in both periods.
 - Chart: `/home/claude/work/smi-gap3-4hexit.png` (not in the repo). Scripts: `/tmp/smi-learner/g8.mjs`, `g8b.mjs`, `gapplot8.py` (not in the repo, no bars committed).
+
+## L9 — Consolidation detector (EMA squeeze) as a no-trade filter (Dec 20 2026, owner 20:31 AZ)
+
+Owner's example: **Sep 23 – Sep 30 2026** on the 4h chart is "the definition of consolidation". The detector uses closed 4h candles only and applies from the next 1h check. It flags CONSOLIDATION when the spread between the highest and lowest of the 4h EMA10/20/50 is below S pts. Optional second checks:
+- (in N) the 4h close is still inside the prior N-candle high/low;
+- (box120) the 12-candle range is under 120 pts;
+- (x2) 2+ EMA20 crosses in the last 12 candles;
+- (smiX) 2–3 closed-4h SMI crosses in the last 12 candles.
+
+As a filter it blocks new entries only; open trades exit by their own rule. Tested on L6 A, L8 (b), and L8 (b) + stop + 50 skip. Base SHA fdadce8. **Variants: 99** (33 detectors × 3 strategies; both periods per rule). Running total L7–L9: 177. Sample: 8–47 trades a period after filtering = too few to judge / early read.
+
+**Answer:** yes, the squeeze finds the owner's week. EMA spread < 20 flags 81% of Sep 23–30 (< 25: 86%). **But as a no-trade filter it lowers the profit factor in Mar–Jul for every squeeze setting and in Aug–Dec for A.** The squeeze is tightest just before the breakouts: spread 9 pts on Sep 18, 3.6 pts on Oct 2. So it blocks the start of the big moves.
+
+**What it flags (S 20, stretches of 4+ 4h candles, Mar 2 – Dec 18, for the owner to check by eye):** Mar 4–6, May 19–21, Jun 4–5, Jun 17–22, Jul 7–9, Jul 13–14, Jul 16–17, Jul 21–23, Jul 30 – Aug 2, Aug 18, Aug 19–20, Aug 26 – Sep 1, Sep 3, Sep 6–9, **Sep 17–21**, **Sep 24–25**, **Sep 27 – Oct 5**, Oct 14, Oct 20–22, Oct 27–29, **Nov 13–16**, Dec 4–7. That is 19% of all 4h candles.
+
+**Big-move entries checked** (flag at the entry decision):
+- **Sep 17:** not flagged at S 15–30. The squeeze started a few hours after entry. Flagged at S 40.
+- **Oct 2:** flagged by every squeeze setting (spread 3.6). A's +109 is blocked.
+- **Nov 13–15:** flagged by S 15/20/25/30 without the box check. A's Nov 15 +191 and L8 (b)'s Nov 13 +196 are blocked.
+- **Nov 25–27 and Dec 16–17:** not flagged.
+- Also blocked: Oct 29 (A +83).
+
+**Main detector S 20, against the unfiltered rule**
+
+| Rule | Period | Trades | Net | PF (with / without open last) | Win % | Avg win / loss | Biggest loss | Max DD |
+|---|---|---|---|---|---|---|---|---|
+| A | Mar–Jul | 47 | +469 | 1.74 / 1.74 | 32 | +73 / −20 | −48 | 158 |
+| A + squeeze 20 | Mar–Jul | 36 | +183 | 1.38 / 1.38 | 31 | +60 / −19 | −48 | 158 |
+| A | Aug–Dec | 36 | +680 | 2.61 / 1.92 | 39 | +79 / −19 | −47 | 96 |
+| A + squeeze 20 | Aug–Dec | 22 | +332 | 2.18 / 1.15 | 36 | +77 / −20 | −46 | 162 |
+| L8 (b) | Mar–Jul | 39 | +348 | 1.42 / 1.42 | 46 | +66 / −40 | −124 | 248 |
+| L8 (b) + squeeze 20 | Mar–Jul | 35 | −19 | 0.98 / 0.98 | 40 | +56 / −38 | −124 | 385 |
+| L8 (b) | Aug–Dec | 29 | +944 | 3.53 / 2.75 | 59 | +77 / −31 | −74 | 106 |
+| L8 (b) + squeeze 20 | Aug–Dec | 20 | +512 | 2.61 / 1.69 | 55 | +75 / −35 | −74 | 106 |
+| L8 (b) + stop/50 | Mar–Jul | 41 | +310 | 1.55 / 1.55 | 34 | +62 / −21 | −48 | 151 |
+| L8 (b) + stop/50 + squeeze 20 | Mar–Jul | 34 | +167 | 1.38 / 1.38 | 32 | +55 / −19 | −48 | 125 |
+| L8 (b) + stop/50 | Aug–Dec | 25 | +466 | 2.44 / 1.54 | 40 | +79 / −22 | −47 | 107 |
+| L8 (b) + stop/50 + squeeze 20 | Aug–Dec | 18 | +304 | 2.29 / 1.06 | 39 | +77 / −21 | −46 | 131 |
+
+**What the filter removed (S 20):** in every case the removed trades were net winners.
+- A, Mar–Jul: 15 trades, net +388. That is 8 losers (−176) and big winners Mar 5 +141, May 20 +120, Jun 5 +121.
+- A, Aug–Dec: 14 trades, net +347. That is 8 losers (−142) and winners Sep 8 +77, Oct 2 +109, Oct 29 +83, Nov 15 +191.
+- L8 (b): 7 trades, +449 (only 1 loser) in Mar–Jul; 10 trades, +426 in Aug–Dec.
+- L8 (b) + stop/50: 10 trades, +216 in Mar–Jul; 8 trades, +157 in Aug–Dec.
+
+**Other settings**
+- Squeeze 15 / 25 / 30 / 40, alone or with the in-box, box-120 or EMA-cross checks: Mar–Jul PF is below the unfiltered rule for A and L8 (b) in all 40 cases.
+- In Aug–Dec, box 120 with S 25–40 raises A's PF (e.g. S 30: 4.03 / 2.73 on 21 trades) and L8 (b)'s (S 30: 4.10 / 3.02 on 20 trades). Mar–Jul falls in the same rules (A 1.40–1.52, L8 (b) 1.10–1.23): one-period only.
+- SMI-chop (smiX) does not find the owner's week: 0–25% of Sep 23–30, because the closed 4h SMI crossed only 1–2 times there. It also blocks Oct 2 / Nov 13–15.
+  - On L8 (b) + stop/50, all 8 smiX settings raise PF a little in both periods (e.g. squeeze 30 + smiX2: 1.71 / 1.75 against 1.55 / 1.54). Not proposed: Aug–Dec drops to 18–25 trades, and this is not the owner's consolidation.
+
+**Why it fails:** a tight EMA bunch is a coiled spring. It ends in the breakout that this strategy makes its money on, and the cross-and-pullback entry often fires while the EMAs are still bunched (Oct 2, Nov 13–15). The owner's box is real and the detector sees it. But "no trades in the squeeze" also means "no trades at the start of the move".
+
+**Status**
+- EMA-squeeze detector: **PROPOSED as a chart label only** (a "CONSOLIDATION" shade the owner can check by eye against the list above). No trading effect.
+- Squeeze as a no-trade filter (all 99 variants): **REJECTED**. It lowers PF in at least one period for A and L8 (b) and removes more winners than losers.
+- Untested idea: use the squeeze box as a **breakout trigger** (enter on a 4h close outside the box in the SMI direction) instead of a block.
+- Charts, not in the repo:
+  - `/home/claude/work/consolidation-detector-sep.png`: Sep 15 – Oct 10, EMA10/20/50, shaded, closed-4h SMI.
+  - `/home/claude/work/consolidation-best.png`: A + squeeze 20, Aug 20 – Dec 18, with the blocked trades as hollow markers.
+- Scripts, not in the repo: `/tmp/smi-learner/cons.mjs`, `cons2–7.mjs`, `consexp.mjs`, `consplot.py`.
