@@ -1540,3 +1540,6 @@ Newest at the bottom. One short entry per work session.
 - New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
 - Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
 - Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
+
+## 2026-12-20 — Engine 4 Lead: Engine 4 memory (from Engine 20), PROPOSED
+- Rule sheet in ENGINE4.md ("memory"). Engine 4 owns the fact (`lastConfirmed` per visit), Engine 6 owns the 60-min window + decision behind `ENGINE6_E4_MEMORY_ENABLED` (default OFF). Other side confirming cancels. Engine 20 chain gets `engine4Memory` option. Waits on owner: approve sheet + window; Engine 6 manager review; Engine 20 re-run (with cancel rule, after #1009).

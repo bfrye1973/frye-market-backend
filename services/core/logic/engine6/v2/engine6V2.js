@@ -37,6 +37,41 @@ const MIN = 60 * 1000;
 //   GO life without a fill                    = V8_CONFIG.goMaxNoFillMin (60 min, owner-locked P14 (d))
 const RECEIPT_MS = GO_LIMIT_CONFIG.goRecordMaxAgeMs;
 
+// Engine 4 memory (Dec 20 2026, docs/engines/ENGINE4.md "memory"; owner OK needed). Switch default OFF.
+export const ENGINE6_E4_MEMORY_FLAG = "ENGINE6_E4_MEMORY_ENABLED";
+export const ENGINE6_E4_MEMORY_WINDOW_MIN = 60;
+
+/** ON only for an explicit 1/true/yes/on. Anything else (missing, typo) = OFF. */
+export function engine6E4MemoryEnabled(env = process.env) {
+  try {
+    return ["1", "TRUE", "YES", "ON"].includes(String(env?.[ENGINE6_E4_MEMORY_FLAG] ?? "").trim().toUpperCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Engine 4's last confirmed read of this visit, used in place of the current read when the memory rule allows.
+ * Returns { use: engine4 record to read | null, reason }. Engine 4 owns the fact (lastConfirmed); Engine 6 owns this rule.
+ * Same side as the GO, same visit, said within the window, not confirming the other side now.
+ */
+export function engine4FromMemory(engine4V8, goSide, identity, nowMs, windowMin = ENGINE6_E4_MEMORY_WINDOW_MIN) {
+  const e4 = engine4V8 && typeof engine4V8 === "object" ? engine4V8 : null;
+  const need = goSide === "LONG" ? "BUYERS" : goSide === "SHORT" ? "SELLERS" : null;
+  if (!e4 || !need) return { use: null, reason: "ENGINE4_MEMORY_NOT_APPLICABLE" };
+  const cur = up(e4.side);
+  if (cur === need) return { use: null, reason: null }; // the current read already confirms
+  if (cur === "BUYERS" || cur === "SELLERS") return { use: null, reason: "ENGINE4_MEMORY_OPPOSITE_NOW" };
+  const lc = e4.lastConfirmed && typeof e4.lastConfirmed === "object" ? e4.lastConfirmed : null;
+  if (!lc) return { use: null, reason: "ENGINE4_MEMORY_NONE" };
+  if (up(lc.side) !== need) return { use: null, reason: "ENGINE4_MEMORY_OTHER_SIDE" };
+  if (!str(lc.visitId) || str(lc.visitId) !== str(e4.visitId) || str(e4.visitId) !== identity?.visitId) return { use: null, reason: "ENGINE4_MEMORY_OTHER_VISIT" };
+  const said = num(lc.lastSaidAtBarCloseMs);
+  if (said === null || said > nowMs || nowMs - said > windowMin * MIN) return { use: null, reason: "ENGINE4_MEMORY_TOO_OLD" };
+  return { use: { ...e4, side: need, bar1: lc.bar1 ?? null, bar2: lc.bar2 ?? null, confirmedAtBarCloseMs: num(lc.confirmedAtBarCloseMs) },
+    reason: "ENGINE4_FROM_MEMORY" };
+}
+
 /** ON only for an explicit 1/true/yes/on. Anything else (missing, typo) = OFF. */
 export function engine6V2Enabled(env = process.env) {
   try {
@@ -235,14 +270,14 @@ export function v8FillFromStore(store) {
  * @returns record { action: MARKET_ALLOW | LIMIT_ALLOW | STAND_DOWN | HOLD_WORKING | CANCEL_WORKING, ... }
  */
 export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Feed = null, candidate = null, livePrice = null,
-  store = null, openTradeDirection = null, killSwitch = false, nowMs = null } = {}) {
+  store = null, openTradeDirection = null, killSwitch = false, nowMs = null, engine4Memory = false } = {}) {
   const now = num(nowMs);
   const out = {
     schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, evaluatedAtMs: now,
     evaluatedAt: now === null ? null : new Date(now).toISOString(),
     action: "STAND_DOWN", entryType: null, side: null, goKey: null, limitPrice: null, entryArea: null, livePrice: num(livePrice),
     priceVsEntryArea: null, expiresAtMs: null, visitId: null, identity: null, workingGoKey: null,
-    cancelReason: null, cancelDetail: null, marketVote: null, activeMove: null, reasons: [], evaluation: null,
+    cancelReason: null, cancelDetail: null, marketVote: null, activeMove: null, reasons: [], evaluation: null, engine4Memory: null,
   };
   const deny = (...r) => { out.reasons.push(...r); out.action = "STAND_DOWN"; return out; };
   try {
@@ -294,7 +329,14 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
     if (used) return deny("GO_ALREADY_ORDERED");
 
     const e3 = engine3Receipt(v8, identity, { nowMs: now });
-    const e4 = engine4Receipt(engine4V8, identity, { nowMs: now });
+    let e4Read = engine4V8;
+    if (engine4Memory === true) {
+      const m = engine4FromMemory(engine4V8, out.side, identity, now);
+      out.engine4Memory = { used: Boolean(m.use), reason: m.reason, windowMin: ENGINE6_E4_MEMORY_WINDOW_MIN,
+        lastSaidAtBarCloseMs: m.use ? num(engine4V8?.lastConfirmed?.lastSaidAtBarCloseMs) : null };
+      if (m.use) e4Read = m.use;
+    }
+    const e4 = engine4Receipt(e4Read, identity, { nowMs: now });
     const saf = safetyReceipt({ identity, candidate, killSwitch, nowMs: now });
     const input = {
       schema: INPUT_SCHEMA, asOfMs: now, identity,
@@ -312,6 +354,7 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
     out.priceVsEntryArea = pv;
     out.expiresAtMs = num(go.startMs) !== null ? go.startMs + V8_CONFIG.goMaxNoFillMin * MIN : null;
     out.reasons.push(...ev.reasonCodes);
+    if (out.engine4Memory?.used) out.reasons.push("ENGINE4_FROM_MEMORY");
     if (pv === "INSIDE") {
       Object.assign(out, { action: "MARKET_ALLOW", entryType: ENGINE6_V2_ENTRY_TYPES.MARKET });
       return out;

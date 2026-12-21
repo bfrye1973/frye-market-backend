@@ -128,6 +128,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     heldCount: vw.heldCount ?? 0,
     confirmedAtBarCloseMs: vw.confirmedAtBarCloseMs ?? null,
     bar1: vw.bar1 ?? null, bar2: vw.bar2 ?? null,
+    lastConfirmed: usable ? vw.lastConfirmed ?? null : null, // memory fact for Engine 6 (used only with ENGINE6_E4_MEMORY_ENABLED)
     reason: (usable || vw.state === "OFF" ? vw.reason : `${vw.reason} [not usable: ${warnings.join(",")}]`) + (liquidity.available ? `; ${liquidity.summary}` : ""),
     visitId: sv.view.visitId, visitSource: sv.source, visitActive: sv.view.active, visitStartedAt: sv.view.startedAtMs ? new Date(sv.view.startedAtMs).toISOString() : null,
     candidateId: args.engine26LocationCandidate?.candidateId ?? null, zoneId: location.zoneId ?? null,

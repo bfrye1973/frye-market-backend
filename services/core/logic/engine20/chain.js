@@ -67,6 +67,7 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
     visitStartedAt: visit?.startedAtMs ? new Date(visit.startedAtMs).toISOString() : null,
     confirmedAtBarCloseMs: confirmed ? s.confirmedAtBarCloseMs ?? null : null,
     bar1: confirmed ? s.bar1 ?? null : null, bar2: confirmed ? s.bar2 ?? null : null,
+    lastConfirmed: step?.lastConfirmed ?? null, // Engine 4 memory fact; Engine 6 uses it only with engine4Memory on
   };
 }
 
@@ -116,7 +117,7 @@ function excursions(side, entry, bars) {
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
 export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
-  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
+  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null, engine4Memory = false } = {}) {
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
   const built = { blockers: [], countGate: { status: "OK" }, strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } } };
@@ -248,7 +249,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: now });
       const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: true };
       const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
-        openTradeDirection: null, killSwitch: false, nowMs: now });
+        openTradeDirection: null, killSwitch: false, nowMs: now, engine4Memory });
       if (d6.action === "LIMIT_ALLOW") { say("E6", ["LIMIT_NOT_MODELLED_MARKET_ONLY", `price ${livePrice} past entry area`]); continue; }
       if (d6.action !== "MARKET_ALLOW") { say("E6", d6.reasons); continue; }
       const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate });

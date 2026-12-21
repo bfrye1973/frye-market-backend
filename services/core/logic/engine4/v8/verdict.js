@@ -42,6 +42,12 @@ export function updateVerdict({ prior = null, visit = null, bars5m = [], zone = 
     s.bars = [...(s.bars ?? []), { startMs: r.startMs, closeTimeMs: r.closeTimeMs, close: r.close, side: r.side, how: r.how, qualifies: r.qualifies,
       relVol: r.relVol ?? r.relVol20, volBasis: r.volBasis ?? null, relVol20: r.relVol20, relVolTod: r.relVolTod, events: r.events ?? [], climax: r.climax ?? null }].slice(-8);
     s.cursorStartMs = r.startMs;
+    // Memory (Dec 20, ENGINE4.md "memory"): the latest confirmed side of THIS visit and the last bar it was said on.
+    // A confirmation of the other side replaces it. Facts only; Engine 6 decides whether a past read counts.
+    if (s.state === "CONFIRMED" && (s.side === "BUYERS" || s.side === "SELLERS")) {
+      s.lastConfirmed = { side: s.side, bar1: s.bar1, bar2: s.bar2, confirmedAtBarCloseMs: s.confirmedAtBarCloseMs,
+        lastSaidAtBarCloseMs: r.closeTimeMs, visitId: s.visitId };
+    }
   }
   return { state: s, view: viewOf(s, reads, config, namedReads(s, zone, wave, config), wave) };
 }
@@ -205,6 +211,7 @@ function viewOf(s, reads, config, named = {}, wave = null) {
     confirmedAtBarCloseMs: s.state === "CONFIRMED" ? s.confirmedAtBarCloseMs : null,
     beingTestedBy: s.state === "CONFIRMED" && s.tested ? s.tested.side : null,
     bar1: s.bar1, bar2: s.state === "CONFIRMED" ? s.bar2 : null,
+    lastConfirmed: s.lastConfirmed ?? null,
     newBarsRead: reads.length, lastReads: reads.slice(-3), history: s.history.slice(-8), reason: fullReason,
     // Last completed 5m bars of this visit (owner Dec 11: show the volume reads on the card).
     recentBars: (s.bars ?? []).slice(-6).map((b) => ({ startMs: b.startMs, closeTimeMs: b.closeTimeMs, close: b.close, side: b.side ?? null,
