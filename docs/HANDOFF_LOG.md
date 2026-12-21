@@ -1580,3 +1580,7 @@ Newest at the bottom. One short entry per work session.
 - New `logic/strategy1/strategy1Stop.js` (11 pts past the far drawn edge, rounded outward). Engine 26B and Engine 3 v8 both use it; the 0.25% code is gone from 26B and v8 config. Tests: shared rule + 26B (11-pt values, off-tick rounding, 26B == Engine 3 v8). ENGINE26.md updated.
 - Same 20 pre-existing failures before and after (engine20Chain, phase 4/5 Strategy 1, rollover, Engine 8/10 provenance) — not from this change.
 - Still for other teams: Engine 7 rule sheet §2 (says 0.25%), Engine 9 management/stop-lock math, Engine 20 11-pt vs 0.25% backtest. Owner to confirm `STRATEGY1_RISK40_SIZING_ENABLED=1`.
+
+## 2026-12-21 13:20 AZ — Engine 3 Manager: the Gatekeeper (owner 12:55–13:00 "Perfect. I love it. Lets get this done", pays for it)
+- One automatic reviewer for every PR to main: posts a 5-line plain verdict (Brian's words · added by the bot · removed · patch or rebuild · PASS/FAIL) and sets commit status `gatekeeper`. Rule sheet docs/GATEKEEPER.md; script scripts/gatekeeper/; workflow .github/workflows/gatekeeper.yml (pull_request_target, runs from main only).
+- Brian made API key "Gatekeeper" and the GitHub secret ANTHROPIC_GATEKEEPER_KEY (13:05). Starts REPORT ONLY; blocking later = repo variable GATEKEEPER_MODE=blocking + Brian ticks the required status check. OVERRIDE: comment from bfrye1973 only. Daily cap $10.
