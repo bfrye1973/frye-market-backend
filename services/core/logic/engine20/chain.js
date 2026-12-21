@@ -6,19 +6,21 @@
 //   Engine 3 v8   replayEngine3V8Step          (logic/engine3/v8/replay.js)       direction, GO, entryArea, stop shown
 //   Engine 4 v8   engine4V8ReplayStep          (logic/engine4/v8/replay.js)       BUYERS / SELLERS from two 5m bars
 //   Engine 6 v2   decideEngine6V2 + engine6V2Permission (logic/engine6/v2)        permission + market / no order
-//   Engine 26B    evaluateStrategy1Geometry    (logic/engine26/strategy1)         entry, stop, P1 (80% rule), P2
+//   Engine 26B    buildEngine26BPipeline       (logic/engine26/strategy1)         target zone, stop, P1 (80% rule), P2
 //   Engine 9 v2   buildEngine9PlanV2 + advanceManagement (logic/engine9/v2)       plan, breakeven, 50% lock, exits
 //   Engine 8      replayPaperFill              (logic/trading/engine8ReplayFill)  fill price + Engine 7 size (3 or 1)
 //
 // Point in time: Engine 3 sees completed 10m bars up to the step, Engine 4 completed 5m bars, Engine 8 / 9 completed
-// 1m (or 5m) bars. The chain is evaluated on every completed 10m close (Engine 3's candle), Engine 4 is stepped through
-// every 5m close in between. Labelled approximation: live runs every ~3 min, so a live fill can come up to ~7 min
-// earlier than here (CHAIN_ON_10M_CLOSES).
-import { replayEngine3V8Step } from "../engine3/v8/replay.js";
-import { nextZone, strategy1Stop, entryArea } from "../engine3/v8/decide.js";
+// 1m (or 5m) bars. The chain is evaluated on every completed 10m close (Engine 3's candle); while a GO is active it is
+// also evaluated between 10m closes at live's MEASURED pace (Gate 1, LIVE_CADENCE below: back-to-back run-all-engines
+// cycles of ~75 s, started by the Engine 6 fast 1m-bar trigger; the 3-min cron only finds the pipeline busy).
+// Engine 4 is stepped through every 5m close. Before the 1m history starts: 5m closes only (labelled).
+// Wiring table (every argument, live vs harness): docs/engine20/WIRING_TABLE.md.
+import { replayEngine3V8Step, pickZone } from "../engine3/v8/replay.js";
+import { strategy1Stop, entryArea } from "../engine3/v8/decide.js";
 import { engine4V8ReplayStep } from "../engine4/v8/replay.js";
 import { decideEngine6V2, engine6V2Permission, ENGINE4_V8_RECORD_SCHEMA } from "../engine6/v2/engine6V2.js";
-import { evaluateStrategy1Geometry } from "../engine26/strategy1/evaluateStrategy1Geometry.js";
+import { buildEngine26BPipeline } from "../engine26/strategy1/buildEngine26BPipeline.js";
 import { buildEngine9PlanV2 } from "../engine9/v2/buildPlan.js";
 import { advanceManagement } from "../engine9/v2/advanceManagement.js";
 import { readPolicy } from "../engine9/v2/rules.js";
@@ -43,6 +45,70 @@ export const BACKTEST_SWITCHES = Object.freeze({
   ENGINE6_E4_MEMORY_ENABLED: "0",        // live: unset; the memory code (#1013) is a proposal, OFF
   ENGINE8_KILL_SWITCH: "0",
 });
+
+/**
+ * How often live re-checks Engine 6 while a GO is active (Gate 1, measured Dec 21 2026 from the Render logs of
+ * frye-market-backend-1; `[run-all-engines] END build_es_strategy_snapshot` = the moment Engine 6 v2 decides):
+ *   RTH Dec 16 / 17 / 18 / 21, 389 gaps between Engine 6 decisions: median 75.5 s, p10 66.9 s, p90 100.0 s;
+ *   overnight Dec 21 03:00-08:00Z: median 62.9 s, p90 70.3 s.
+ * Live mechanics (routes/runAllEngines.js, logic/engine6/engine6FastBarTrigger.js): one pipeline at a time
+ * (ALREADY_RUNNING otherwise). The fast trigger polls every 10 s and dispatches a cycle for each newly completed ES 1m
+ * bar; a cycle takes longer than a minute, so cycles run back to back and some bars are never seen on their own
+ * (ES_FAST_BAR_PIPELINE_BUSY, then the next cycle sees a newer bar). The `*\/3` cron finds the pipeline busy.
+ * Model: the 10m close is a check; the next cycle starts cycleMs after the previous one and sees every bar closed by
+ * then (bars only: never a bar that closes later). If no new 1m bar has closed, it waits for the next 1m close (or a
+ * cron tick, which sees nothing new). The check's time is the close of the newest bar it sees (inputs = that bar).
+ * Engine 8 fills later in the same cycle (step 4, after the snapshot) and fetches its own fresh 1m bars
+ * (engine8Paper.js -> fetchMarketFill, nowMs = Date.now()): measured, the snapshot ends a median 94.6 s (Dec 21; Dec 18:
+ * 110 s; p90 117 / 140 s) after the close of the newest bar the cycle could see. So live fills at the close of a LATER
+ * 1m bar than Engine 6 saw: fillLagMs (the fill sees only bars closed by check + fillLagMs, never beyond).
+ */
+export const LIVE_CADENCE = Object.freeze({
+  kind: "LIVE_MEASURED", cycleMs: 75500, cronMs: 3 * MIN, pollMs: 10000, fillLagMs: 95000,
+  measured: Object.freeze({ fillLagMedianMs: 94600, fillLagP90Ms: 117300, rthMedianMs: 75500, rthP10Ms: 66900, rthP90Ms: 100000, overnightMedianMs: 62900, overnightP90Ms: 70300, gaps: 389,
+    days: "2026-12-16, 12-17, 12-18, 12-21 (RTH) + 12-21 03:00-08:00Z (overnight)" }),
+  source: "Render logs frye-market-backend-1 (srv-d2ds5nodl3ps73b7i2og): gaps between '[run-all-engines] END build_es_strategy_snapshot' lines; fast-bar receipts ES_FAST_BAR_PIPELINE_DISPATCHED / _BUSY",
+});
+/** Other cadences, for comparison runs only (labelled in the run). */
+export const CHECK_CADENCES = Object.freeze({
+  LIVE_MEASURED: LIVE_CADENCE,
+  EVERY_1M: Object.freeze({ kind: "EVERY_1M", fillLagMs: 0, source: "upper bound: every 1m close, filled at the bar Engine 6 saw (faster than live)" }),
+  TEN_MINUTE_CLOSES_ONLY: Object.freeze({ kind: "TEN_MINUTE_CLOSES_ONLY", fillLagMs: 0, source: "the pre-Gate-1 harness (slower than live)" }),
+});
+
+/**
+ * Engine 6 check times strictly after the 10m close `fromMs` and before `untilMs` (the next 10m close), for a GO that
+ * stays active. Each time is a 1m (or 5m) bar close: the check sees bars closed by then and nothing later.
+ * Before oneMinuteFromMs there are no 1m bars: 5m closes only (label ENGINE6_CHECKED_AT_5M_CLOSES_NO_1M_DATA).
+ */
+export function engine6CheckTimes({ fromMs, untilMs, cadence = LIVE_CADENCE, oneMinuteFromMs = -Infinity }) {
+  const out = [];
+  const kind = cadence?.kind ?? "LIVE_MEASURED";
+  if (kind === "TEN_MINUTE_CLOSES_ONLY") return out;
+  if (kind !== "LIVE_MEASURED" && kind !== "EVERY_1M") throw new Error(`unknown check cadence ${kind}`);
+  const oneMin = typeof oneMinuteFromMs === "number" && !Number.isNaN(oneMinuteFromMs) ? oneMinuteFromMs : Infinity;
+  const cycleMs = Number(cadence.cycleMs) > 0 ? Number(cadence.cycleMs) : MIN;
+  const cronMs = Number(cadence.cronMs) > 0 ? Number(cadence.cronMs) : 3 * MIN;
+  let seen = fromMs, start = fromMs;
+  for (let guard = 0; guard < 1000; guard++) {
+    let t;
+    if (seen + MIN < oneMin) t = seen + FIVE; // no 1m bars yet: the 5m close only
+    else if (kind === "EVERY_1M") t = seen + MIN;
+    else {
+      const s = start + cycleMs;                      // the previous cycle is over
+      const newest = Math.floor(s / MIN) * MIN;       // newest 1m bar closed by then
+      if (newest > seen) { start = s; t = newest; }
+      else {
+        const nextBar = seen + MIN, nextCron = Math.ceil(s / cronMs) * cronMs;
+        if (nextCron < nextBar) { start = nextCron; continue; } // a cron cycle: no new bar, same inputs -> not a new check
+        start = nextBar; t = nextBar;
+      }
+    }
+    if (t >= untilMs) break;
+    out.push(t); seen = t;
+  }
+  return out;
+}
 
 /** Last bar (open time sec or startMs) that has closed by nowMs, from bars sorted by time. */
 function lastClosedIndex(bars, nowMs, barMs, timeOf) {
@@ -75,20 +141,27 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
   };
 }
 
-/** Engine 26B geometry + Engine 9 plan for a GO (live objects, built with the harness's ids). */
-export function buildTradePlan({ side, zone, targetZone, stop, ids, nowMs }) {
+/**
+ * Engine 26B geometry + Engine 9 plan for a GO (live objects, built with the harness's ids). Gate 1: the target zone and
+ * the stop come from live's own 26B entry point (buildEngine26BPipeline -> buildEngine26BTargetStopGeometry, the
+ * day's owner zones as the approved inventory), as in buildStrategySnapshot.js; the trade's stop is the Engine 9
+ * plan's officialStopPrice. `targetZone` / `stop` are accepted only for old callers and ignored by the 26B step.
+ */
+export function buildTradePlan({ side, zone, zones = [], ids, nowMs }) {
   const identity = { laneId: "minute", strategyId: STRATEGY, symbol: "ES", setupClass: "NEGOTIATED_ZONE_ROTATION",
     setupGrade: "ENGINE20_REPLAY", identitySetupKey: `${ids.zoneId}|${side}|${nowMs}`, candidateIdentityVersion: ENGINE20_CHAIN_VERSION,
     candidateId: ids.candidateId, zoneId: ids.zoneId };
   const snapshotTime = new Date(nowMs).toISOString();
-  const entryZone = { low: zone.low, high: zone.high, midline: zone.midline };
-  const tz = { low: targetZone.low, high: targetZone.high, midline: targetZone.midline ?? (targetZone.low + targetZone.high) / 2 };
-  const candidate = { ...identity, snapshotTime, direction: side, entryZone, targetZone: tz, locationInvalidationBoundary: stop };
+  const entryZone = { low: zone.low, high: zone.high, midline: zone.midline, id: ids.zoneId, zoneId: ids.zoneId };
+  const inventory = (Array.isArray(zones) ? zones : []).map((z) => ({ low: z.low, high: z.high, midline: z.midline ?? (z.low + z.high) / 2, id: z.id ?? null, zoneId: z.id ?? null }));
+  const candidate = { ...identity, snapshotTime, direction: side, entryZone, approvedNegotiatedZoneInventory: inventory };
   const paper = { ...identity, allowed: true, paperAllowed: true, locked: true, direction: side, decision: "FAST_INTRADAY_PAPER_ALLOW" };
-  const geometry = evaluateStrategy1Geometry({ symbol: "ES", strategyId: STRATEGY, permission: { paper },
+  const geometry = buildEngine26BPipeline({ symbol: "ES", strategyId: STRATEGY, permission: { paper },
     engine26LocationCandidate: candidate, engine26GeometryHandoff: { ...candidate } });
-  const plan = geometry ? buildEngine9PlanV2({ engine26LocationCandidate: candidate, engine26ProposedGeometry: geometry, engine6PaperPermission: paper, snapshotTime }) : null;
-  return { geometry, plan };
+  const tsg = geometry?.targetStopGeometry ?? null;
+  const planCandidate = { ...candidate, targetZone: tsg?.targetZone ?? null, locationInvalidationBoundary: tsg?.locationInvalidationBoundary ?? null };
+  const plan = geometry ? buildEngine9PlanV2({ engine26LocationCandidate: planCandidate, engine26ProposedGeometry: geometry, engine6PaperPermission: paper, snapshotTime }) : null;
+  return { geometry, plan, targetZone: tsg?.targetZone ?? null, stop: plan?.officialStopPrice ?? null };
 }
 
 function ticketFor({ side, goKey, stop, plan, filledKeys }) {
@@ -132,10 +205,15 @@ function excursions(side, entry, bars) {
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
 export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
-  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null, eventWindowAt = null } = {}) {
+  switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null, eventWindowAt = null,
+  checkCadence = LIVE_CADENCE } = {}) {
   // Owner Dec 10 rule (Gate 1, Engine 6 manager answer 13): a time window around the release. The older whole-day
   // eventDayAt is still accepted for old callers and acts as a window covering the whole session.
   if (!eventWindowAt) eventWindowAt = (ms) => eventDayAt(ms);
+  const cadenceKind = checkCadence?.kind ?? "LIVE_MEASURED";
+  const fillLagMs = Number(checkCadence?.fillLagMs) > 0 ? Number(checkCadence.fillLagMs) : 0;
+  const cadenceLabel = cadenceKind === "LIVE_MEASURED" ? `ENGINE6_CHECKED_LIVE_MEASURED_CYCLE_${Math.round(Number(checkCadence.cycleMs) / 100) / 10}S`
+    : cadenceKind === "EVERY_1M" ? "ENGINE6_CHECKED_EVERY_1M_WHILE_GO" : "ENGINE6_CHECKED_AT_10M_CLOSES_ONLY";
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
   const built = { blockers: [], countGate: { status: "OK" }, strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } } };
@@ -251,8 +329,12 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       if (tradeRule === "CODE") callGo = go;
       else if (tradeRule === "BOTH") callGo = go && ai?.aiSide === go.side ? go : null;
       else if (ai?.aiSide === "LONG" || ai?.aiSide === "SHORT") {
-        // AI run: the AI's side at this 10m moment acts as the GO for this cycle only (labelled AI_GO_THIS_CYCLE).
-        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}|AI`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE" };
+        // AI run — RESEARCH ONLY, NOT LIVE: live has no AI trade path (Engine 3 v8's record.ai.slot is EMPTY; the AI
+        // caller, routes/engine3V8Ai.js, is display-only). The AI's side at this 10m moment acts as the GO for this cycle
+        // only (AI_GO_THIS_CYCLE), shaped the way a real Engine 3 GO is so Engine 6's receipt checks it like one
+        // (engine6V2.js engine3Receipt: key = zoneId|side|startMs, call = GO side). Engine 3's other checks
+        // (healthy, the Engine 22 count lock, completed 10m evidence) stay the code's own record.
+        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE_RESEARCH_ONLY_NOT_LIVE" };
       }
 
       // ---- Engines 6 -> 26B/9 -> 7/8 at one check time t (live re-checks every ~1 min while a GO is active) ----
@@ -267,13 +349,18 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         // Engine 3's record as live publishes it at this cycle: rebuilt every cycle from the same completed 10m bars,
         // so only its time stamp moves (Engine 6 manager, Gate 1 answer 12).
         const v8t = { ...v8, asOfMs: t };
-        const e3For6 = tradeRule === "AI" ? { ...v8t, go: callGo, entryOk: true, entryArea: entryArea(callGo.side, z) } : v8t;
+        const e3For6 = tradeRule === "AI" ? { ...v8t, call: callGo.side, go: callGo, entryOk: true, entryArea: entryArea(callGo.side, z) } : v8t;
         const mgmtIs1m = Number.isFinite(seg.oneMinuteFromMs) && t >= seg.oneMinuteFromMs;
         const mgmt = mgmtIs1m ? seg.mgmtBars1m : seg.mgmtBars5m, barMs = mgmtIs1m ? MIN : FIVE;
         const li = lastClosedIndex(mgmt, t, barMs, tSec);
         const livePrice = li >= 0 && t - (tSec(mgmt[li]) + barMs) <= barMs ? mgmt[li].close : null;
-        const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: t });
-        const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: visit?.active === true };
+        // Engine 26's candidate is active only while price is inside the visit's zone + buffer (Engine 6 manager, Gate 1
+        // answer 9); the harness's visit rule is Engine 3 v8 replay's pickZone, applied to this check's price.
+        const priceAtZone = livePrice !== null && pickZone({ zones: [z], last: { close: livePrice, high: livePrice, low: livePrice }, priorZone: null }).atZone === true;
+        const activeNow = visit?.active === true && priceAtZone;
+        if (!activeNow) counters.candidateInactiveChecks = (counters.candidateInactiveChecks ?? 0) + 1;
+        const e4For6 = engine4ForEngine6(e4, { ids, visit: { ...visit, active: activeNow }, nowMs: t });
+        const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: activeNow };
         // Gate 0 (Dec 21): the inputs live gives Engine 6 (buildStrategySnapshot.js, Engine 6 v2 block): the PAPER
         // journal (here: every trade the harness opened), the open trade's direction, and the two live switches.
         const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
@@ -289,17 +376,17 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate, engine3V8: e3For6, nowMs: t });
         if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); return false; }
 
-        // ---- Engine 26B + Engine 9 plan ----
-        const target = nextZone(callGo.side, z, zones);
-        if (!target) { say("E26B", ["NO_NEXT_ZONE_IN_DIRECTION"]); return false; }
-        const stop = callGo.stopShown ?? strategy1Stop(callGo.side, z);
-        const { geometry, plan } = buildTradePlan({ side: callGo.side, zone: z, targetZone: target, stop, ids, nowMs: t });
+        // ---- Engine 26B + Engine 9 plan (live's 26B entry point picks the target zone and the stop) ----
+        const { geometry, plan, targetZone: target, stop } = buildTradePlan({ side: callGo.side, zone: z, zones, ids, nowMs: t });
+        if (!target) { say("E26B", [geometry?.targetStopGeometry?.status ?? "NO_NEXT_ZONE_IN_DIRECTION"]); return false; }
         if (!geometry?.geometryReady) { say("E26B", [geometry?.status ?? "NO_GEOMETRY"]); return false; }
         if (!plan?.managementReady) { say("E9", [plan?.planStatus, ...(plan?.blockers ?? [])]); return false; }
 
-        // ---- Engine 8 fill (Engine 7 sizes inside it) ----
+        // ---- Engine 8 fill (Engine 7 sizes inside it), later in the same cycle (fillLagMs; live fetches fresh bars) ----
+        const fillAt = t + fillLagMs;
+        const lf = lastClosedIndex(mgmt, fillAt, barMs, tSec);
         const fill = replayPaperFill({ ticket: ticketFor({ side: callGo.side, goKey: callGo.key, stop, plan, filledKeys }),
-          bars1m: mgmt.slice(Math.max(0, li - 30), li + 1), asOf: t, contract, barMinutes: barMs / MIN, switches: { STRATEGY1_RISK40_SIZING_ENABLED: switches.STRATEGY1_RISK40_SIZING_ENABLED } });
+          bars1m: mgmt.slice(Math.max(0, lf - 30), lf + 1), asOf: fillAt, contract, barMinutes: barMs / MIN, switches: { STRATEGY1_RISK40_SIZING_ENABLED: switches.STRATEGY1_RISK40_SIZING_ENABLED } });
         if (!fill.filled) { say("E8", fill.reasons); return false; }
         filledKeys.add(callGo.key);
         const openingPlan = { ...fill.ticket.engine9OfficialManagementPlan, threeBlockManagement: fill.ticket.threeBlockManagement };
@@ -308,13 +395,14 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         const row = {
           tradeId, tradeRule, contract, side: callGo.side, goKey: callGo.key, goHow: callGo.how ?? null, visitId: ids.visitId,
           zone: { low: z.low, high: z.high, midline: z.midline }, targetZone: { low: target.low, high: target.high },
-          entryTimeUtc: fill.time, entryPrice: fill.price, stop, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
+          entryTimeUtc: fill.time, entryPrice: fill.price, stop, stopEngine3Shown: callGo.stopShown ?? strategy1Stop(callGo.side, z), contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
           p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
           engine4Side: e4?.side ?? null, engine4Source: d6.engine4Source ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
           aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
           checkedAtUtc: new Date(t).toISOString(), minutesAfter10mClose: Math.round((t - now) / MIN),
-          mgmtBars: barMs === MIN ? "1m" : "5m",
-          approximations: [...fill.approximations, barMs === MIN ? "ENGINE6_CHECKED_EVERY_1M_WHILE_GO" : "ENGINE6_CHECKED_EVERY_5M_WHILE_GO", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
+          mgmtBars: barMs === MIN ? "1m" : "5m", checkCadence: barMs === MIN ? cadenceKind : "5M_CLOSES_NO_1M_DATA",
+          approximations: [...fill.approximations, barMs === MIN ? cadenceLabel : "ENGINE6_CHECKED_AT_5M_CLOSES_NO_1M_DATA",
+            fillLagMs > 0 ? `ENGINE8_FILLS_${Math.round(fillLagMs / 1000)}S_AFTER_THE_BAR_ENGINE6_SAW` : "ENGINE8_FILLS_AT_THE_BAR_ENGINE6_SAW", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
           reasons: { engine6: d6.reasons, engine8: fill.reasons }, exits: [], flags: [],
         };
         visitRow.traded = true; visitRow.tradeId = tradeId; visitRow.saidNo = null;
@@ -322,15 +410,15 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
         return true;
       };
 
-      // The 10m close itself, then every 1m (5m before the 1m data starts) until the next 10m close, while a GO is
-      // active and nothing is open. Engine 3's record only changes at 10m closes; Engine 4 at 5m closes.
+      // The 10m close itself, then live's measured pace (checkCadence; 5m closes before the 1m data starts) until the
+      // next 10m close, while a GO is active. Engine 3's record only changes at 10m closes; Engine 4 at 5m closes. An open
+      // trade is managed at each check (live: Engine 9 is step 0 of every cycle); once it closes, the GO can still enter.
       if (tryEnter(now) || !callGo) continue;
       const nextClose = bars10m[i + 1]?.closeTimeMs ?? now + TEN;
-      for (let t = now + MIN; t < Math.min(nextClose, seg.toMs + 1); t += MIN) {
-        const step1m = Number.isFinite(seg.oneMinuteFromMs) && t >= seg.oneMinuteFromMs;
-        if (!step1m && (t - now) % FIVE !== 0) continue;
+      for (const t of engine6CheckTimes({ fromMs: now, untilMs: Math.min(nextClose, seg.toMs + 1), cadence: checkCadence,
+        oneMinuteFromMs: Number.isFinite(seg.oneMinuteFromMs) ? seg.oneMinuteFromMs : Infinity })) {
         manage(t);
-        if (open) break;
+        if (open) continue;
         advanceE4(t);
         if (tryEnter(t)) break;
       }
@@ -346,7 +434,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       }
     }
   }
-  return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, visits, trades, counters };
+  return { version: ENGINE20_CHAIN_VERSION, tradeRule, switches, checkCadence, visits, trades, counters };
 }
 
 /** UTC ms of a wall-clock time in New York (DST handled by the runtime's time-zone data). */

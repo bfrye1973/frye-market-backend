@@ -14,7 +14,7 @@ Coordination thread: #986. Project docs: `claude/ENGINE20_BACKTESTING_PASSOVER_2
 6. **Print the limits** with every result (list below).
 
 ## The chain (`services/core/logic/engine20/chain.js`)
-The chain is evaluated on every completed 10m close. Engine 4 is stepped through every 5m close in between.
+The chain is evaluated on every completed 10m close. Engine 4 is stepped through every 5m close in between. While a GO is active, Engine 6 is re-checked between 10m closes at **live's measured pace** (Gate 1, Dec 21: back-to-back ~75.5 s cycles, each seeing the newest closed 1m bar; Engine 8 fills ~95 s after the bar Engine 6 saw, on fresh bars, as live does). The full live-vs-harness argument table is `docs/engine20/WIRING_TABLE.md` (Sentinel reviews it at the PR SHA).
 
 | Step | Engine function | What the harness supplies (Engine 26 / journal / clock roles) |
 |---|---|---|
@@ -22,7 +22,7 @@ The chain is evaluated on every completed 10m close. Engine 4 is stepped through
 | Visit | — | Engine 26's role: visit / candidate ids, start = the 10m candle that put price at the zone |
 | Volume | `engine4V8ReplayStep` (E4 v8) | 5m bars, the visit, the zone, the time-of-day table |
 | Permission | `decideEngine6V2` + `engine6V2Permission` (E6 v2) | E3 record and E4 record with the shared ids, live price = last closed 1m close, no Active Move feed |
-| Geometry | `evaluateStrategy1Geometry` (E26B) | entry zone, next zone in the trade direction, stop = E3 `go.stopShown` |
+| Geometry | `buildEngine26BPipeline` (E26B, live's entry point) | entry zone + the day's owner zones; 26B picks the target zone and the stop (Gate 1) |
 | Plan | `buildEngine9PlanV2` (E9 v2) | the 26B geometry, a locked PAPER permission |
 | Fill + size | `replayPaperFill` (E8, calls E7 `sizeStrategy1ActualEntry`) | ticket with the E9 plan, bars, time, contract |
 | Management | `advanceManagement` (E9 v2) | 1m bars (5m where no 1m history), the journal (exits applied as Engine 10 books them) |
@@ -38,11 +38,13 @@ The chain is evaluated on every completed 10m close. Engine 4 is stepped through
 - **Engine 22:** the reviewed hindsight file `/var/data/replay/engine22/backtest/hindsight-minute-minor-2026-10-20_2026-12-18.jsonl` (#997), MINUTE degree. Prices are moved onto ESZ6 before the roll (the same as Engine 3's job). A point counts only after its confirmation close. Results are labelled "hindsight wave labels".
 - **Engine 4 baselines:** front-contract 5m volume. Dec 10, 11 and 14 are left out (roll-split volume).
 - **Active Move:** off (owner Dec 20 15:15–15:18: removed from Engines 3 and 6). No Engine 29 input.
-- **FOMC / CPI days (owner Dec 20 18:03 AZ):** no new trades on those session days (`data/engine20/event-days-2026.json`: Oct 28 FOMC, Nov 10 CPI, Dec 9 FOMC, Dec 10 CPI; sources in the file). A trade already open keeps its management. This is a backtest rule; live has no such block yet. `--trade-event-days` runs without it for a comparison.
+- **FOMC / CPI (Gate 1, Dec 21):** default = the owner's **Dec 10 window** (CPI: 1 h before 8:30 ET to 9:30 ET; FOMC: 1 h before 2:00 PM ET to the next weekday 9:30 ET), per the Engine 6 manager (#986 answer 13). `--event-whole-day` = the older Dec 20 rule below. Whether live follows: owner's call.
+- **FOMC / CPI days (owner Dec 20 18:03 AZ, now `--event-whole-day`):** no new trades on those session days (`data/engine20/event-days-2026.json`: Oct 28 FOMC, Nov 10 CPI, Dec 9 FOMC, Dec 10 CPI; sources in the file). A trade already open keeps its management. This is a backtest rule; live has no such block yet. `--trade-event-days` runs without it for a comparison.
 - **AI answers:** read from `/var/data/replay/engine3/v8/backtest/ai-cache/`, made once by `jobs/engine3V8Backtest.js --ai --max-usd <owner cap>`. Engine 20 never calls the AI.
 
 ## Limits printed with every run
-- The chain runs on 10m closes. Live runs every ~3 min, so a live fill can come up to ~7 min earlier.
+- Engine 3 decides on 10m closes; Engine 6 is re-checked at live's measured pace (`checkCadence` in the run). The check is stamped at the close of the bar it saw (live decides ~1 min into its cycle). 5m closes only before the 1m history starts.
+- No Engine 26 invalidations and no inherited hard blockers are modelled (optimistic).
 - Market orders only: price past the entry area means no order (limits are not modelled).
 - Ironbeam and owner manual exits are not simulated.
 - A bar touching both the stop and a target counts as stop first.

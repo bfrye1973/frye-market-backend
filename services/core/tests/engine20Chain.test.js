@@ -63,14 +63,18 @@ test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% r
   assert.equal(out.trades.length, 1, JSON.stringify(out.visits.map((v) => v.saidNo), null, 1));
   const t = out.trades[0];
   assert.equal(t.side, "LONG");
-  assert.equal(t.entryPrice, 1026, "fill = last closed 1m close at the GO's 10m close");
+  // Engine 6 saw the 10m close's bar (1026); Engine 8 fills later in the cycle (~95 s, measured) at the next 1m close
+  assert.equal(t.checkedAtUtc, "2099-01-19T16:30:00.000Z");
+  assert.equal(t.entryPrice, 1026.2, "fill = the 1m close after the bar Engine 6 saw (live fetches fresh bars at step 4)");
+  assert.equal(t.entryTimeUtc, "2099-01-19T16:31:35.000Z");
   assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
   assert.equal(t.contracts, 3);
   assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
   assert.equal(t.p2, 1120);
   assert.deepEqual(t.exits.map((x) => [x.qty, x.price, x.reason]), [[1, 1084, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"]]);
-  assert.equal(t.points, 58 + 2 * 94);
-  assert.equal(t.dollars, (58 + 2 * 94) * 5);
+  const pts = Math.round(((1084 - 1026.2) + 2 * (1120 - 1026.2)) * 100) / 100;
+  assert.equal(t.points, pts);
+  assert.equal(t.dollars, Math.round(pts * 5 * 100) / 100);
   assert.equal(t.status, "CLOSED");
   assert.equal(t.mgmtBars, "1m");
   assert.equal(t.engine4Side, "BUYERS");
@@ -139,8 +143,13 @@ test("helpers: Engine 26 ids, Engine 4 -> Engine 6 record copies fields only, 26
   assert.equal(ids.visitId, "E20V-1000-1040-5");
   const e = engine4ForEngine6({ side: null, nextState: { bar1: { startMs: 1 } } }, { ids, visit: { active: true, startedAtMs: 0 }, nowMs: 10 });
   assert.equal(e.bar1, null, "no confirmed side -> no bars passed");
-  const { geometry, plan } = buildTradePlan({ side: "SHORT", zone: { low: 1100, high: 1140, midline: 1120 }, targetZone: { low: 1060, high: 1080 }, stop: 1143, ids, nowMs: 0 });
+  // Gate 1: live's 26B entry point picks the target zone (nearest owner zone below for a SHORT) and the stop (0.25% past the edge)
+  const { geometry, plan, targetZone, stop } = buildTradePlan({ side: "SHORT", zone: { low: 1100, high: 1140, midline: 1120 },
+    zones: [{ low: 1100, high: 1140 }, { low: 1060, high: 1080 }, { low: 900, high: 940 }, { low: 1200, high: 1240 }], ids, nowMs: 0 });
   assert.equal(geometry.geometryReady, true);
+  assert.deepEqual([targetZone.low, targetZone.high], [1060, 1080]);
+  assert.equal(stop, 1143, "1140 + 0.25% = 1142.85, outward to the tick");
+  assert.equal(plan.officialStopPrice, 1143);
   assert.equal(geometry.target1Price, 1080, "gap 50 <= 80: P1 = the target zone's near edge");
   assert.equal(plan.managementReady, true);
   assert.equal(BACKTEST_SWITCHES.STRATEGY1_RISK40_SIZING_ENABLED, "1");
@@ -308,10 +317,111 @@ test("Gate 1: FOMC / CPI window (owner Dec 10 rule) — CPI 7:30-9:30 ET, FOMC 1
   assert.equal(at(u("2026-12-14T14:30:00Z")), null);          // Monday 9:30 ET
 });
 
-test("Gate 1: Engine 6 is re-checked between 10m closes while a GO is active (live checks every ~1 min)", () => {
+test("Gate 1: Engine 6 is re-checked between 10m closes while a GO is active, at live's measured pace (labelled)", () => {
   const out = run(scenario());
   const t = out.trades[0];
-  assert.ok(t.approximations.some((a) => a.startsWith("ENGINE6_CHECKED_EVERY_")));
+  assert.ok(t.approximations.includes("ENGINE6_CHECKED_LIVE_MEASURED_CYCLE_75.5S"), JSON.stringify(t.approximations));
+  assert.equal(t.checkCadence, "LIVE_MEASURED");
+  assert.equal(out.checkCadence.kind, "LIVE_MEASURED");
   assert.ok(Number.isFinite(t.minutesAfter10mClose) && t.minutesAfter10mClose >= 0 && t.minutesAfter10mClose < 10);
   assert.ok(out.counters.engine6Checks >= 1);
+});
+
+test("Gate 1 cadence: check times = 1m closes at live's measured cycle (75.5 s) — some bars are never seen alone; 5m closes before 1m data", async () => {
+  const { engine6CheckTimes, LIVE_CADENCE, CHECK_CADENCES } = await import("../logic/engine20/chain.js");
+  const T = Date.UTC(2099, 0, 5, 14, 0), mins = (a) => a.map((x) => (x - T) / MIN);
+  assert.equal(LIVE_CADENCE.cycleMs, 75500);
+  // 75.5 s cycles back to back: +1 +2 +3 +5 +6 +7 +8 (the bars closing at +4 and +9 are skipped, as BUSY in live)
+  assert.deepEqual(mins(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN })), [1, 2, 3, 5, 6, 7, 8]);
+  // a cycle shorter than a minute waits for each new 1m close (the cron tick in between sees nothing new)
+  assert.deepEqual(mins(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, cadence: { ...LIVE_CADENCE, cycleMs: 50000 } })), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  // slow cycles (p90 100 s): fewer checks
+  assert.deepEqual(mins(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, cadence: { ...LIVE_CADENCE, cycleMs: 100000 } })), [1, 3, 5, 6, 8]);
+  assert.deepEqual(mins(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, cadence: CHECK_CADENCES.EVERY_1M })), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, cadence: CHECK_CADENCES.TEN_MINUTE_CLOSES_ONLY }), []);
+  // no 1m history: the 5m close only
+  assert.deepEqual(mins(engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, oneMinuteFromMs: Infinity })), [5]);
+  // every check is a bar close strictly after the 10m close and before the next one (nothing is checked before its bar closes)
+  for (const c of [LIVE_CADENCE, { ...LIVE_CADENCE, cycleMs: 61000 }, { ...LIVE_CADENCE, cycleMs: 170000 }]) {
+    const ts = engine6CheckTimes({ fromMs: T, untilMs: T + 10 * MIN, cadence: c });
+    assert.ok(ts.every((x, i) => x % MIN === 0 && x > T && x < T + 10 * MIN && (i === 0 || x > ts[i - 1])), JSON.stringify(mins(ts)));
+  }
+});
+
+// A GO whose price is past the entry area at its 10m close (16:30) and only comes back inside between 10m closes.
+// The entry area for the LONG at 1000-1040 is 1000-1030; 1034 is past it but still inside the zone.
+const GO_CLOSE = Date.UTC(2099, 0, 19, 16, 30);
+function backInsideAt(insideMinutes) {
+  return (b1) => b1.map((b) => {
+    const closeMin = (b.time * 1000 + MIN - GO_CLOSE) / MIN; // minutes after the GO's 10m close at which this 1m bar closes
+    if (closeMin < 0 || closeMin > 9) return b;
+    const c = insideMinutes.includes(closeMin) ? 1026 : 1034;
+    return { ...b, open: c, high: c + 0.25, low: c - 0.25, close: c };
+  });
+}
+function runTweaked(sc, tweak1m, cadence) {
+  const { b5, b10, b1 } = series(sc);
+  const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
+  const todCache = new Map();
+  const todTableAt = (t) => { const k = Math.floor(t / 86400e3); if (!todCache.has(k)) todCache.set(k, engine4V8ReplayTodTable(hist, k * 86400e3)); return todCache.get(k); };
+  const fromMs = T0 + 13 * 86400e3;
+  return runStrategy1Chain({
+    segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: tweak1m(b1),
+      mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
+    zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
+    e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    todTableAt, ...(cadence ? { checkCadence: cadence } : {}),
+  });
+}
+
+test("Gate 1 cadence: a GO that can only start between 10m closes enters at live's next check; the fill sees only bars closed by then (no lookahead)", async () => {
+  const { CHECK_CADENCES } = await import("../logic/engine20/chain.js");
+  const sc = scenario();
+  const iso = (m) => new Date(GO_CLOSE + m * MIN).toISOString();
+  // past the area at the GO's 10m close (Engine 6 stands down, counted); back inside at +3 and +4
+  const live = runTweaked(sc, backInsideAt([3, 4]));
+  const t = live.trades[0];
+  assert.ok(t, JSON.stringify(live.visits.map((v) => v.saidNo)));
+  assert.equal(t.checkedAtUtc, iso(3), "Engine 6 approves at the +3 check");
+  assert.equal(t.minutesAfter10mClose, 3);
+  assert.equal(t.entryTimeUtc, new Date(GO_CLOSE + 3 * MIN + 95000).toISOString(), "Engine 8 fills ~95 s later in the cycle");
+  assert.equal(t.entryPrice, 1026, "the close of the +4 bar: the newest bar closed by the fill, never a later one");
+  assert.ok(live.counters.stoodDownPastEntryArea >= 1);
+  // back inside only at +4 / +5: live never sees the +4 bar alone (75.5 s cycles check +3 then +5) -> approves at +5, not +4
+  const live45 = runTweaked(sc, backInsideAt([4, 5]));
+  assert.equal(live45.trades[0].checkedAtUtc, iso(5));
+  assert.ok(!live45.trades.some((x) => x.checkedAtUtc === iso(4)));
+  // every 1m (comparison cadence, filled at the bar Engine 6 saw) takes +4
+  const every = runTweaked(sc, backInsideAt([4, 5]), CHECK_CADENCES.EVERY_1M);
+  assert.equal(every.trades[0].checkedAtUtc, iso(4));
+  assert.equal(every.trades[0].entryPrice, 1026);
+  assert.ok(every.trades[0].approximations.includes("ENGINE6_CHECKED_EVERY_1M_WHILE_GO"));
+  // the pre-Gate-1 harness (10m closes only) misses the between-closes entry
+  const ten = runTweaked(sc, backInsideAt([3, 4]), CHECK_CADENCES.TEN_MINUTE_CLOSES_ONLY);
+  assert.ok(!ten.trades.some((x) => Date.parse(x.checkedAtUtc) > GO_CLOSE && Date.parse(x.checkedAtUtc) < GO_CLOSE + 10 * MIN));
+  // no lookahead: bars that close after the fill (+4) cannot change the decision or the fill
+  const later = runTweaked(sc, (b1) => backInsideAt([3, 4])(b1).map((b) => {
+    const close = b.time * 1000 + MIN;
+    return close > GO_CLOSE + 4 * MIN && close <= GO_CLOSE + 9 * MIN ? { ...b, open: 1039, high: 1039.25, low: 1038.75, close: 1039 } : b;
+  }));
+  assert.deepEqual([later.trades[0].checkedAtUtc, later.trades[0].entryTimeUtc, later.trades[0].entryPrice], [t.checkedAtUtc, t.entryTimeUtc, t.entryPrice]);
+});
+
+test("Gate 1: Engine 26's candidate is active only while price is inside the visit's zone + buffer (Engine 6 manager answer 9)", () => {
+  // price leaves the zone (and its buffer) at every 1m close of the GO's first 10 minutes: no entry there, counted
+  const out = runTweaked(scenario(), (b1) => b1.map((b) => {
+    const closeMin = (b.time * 1000 + MIN - GO_CLOSE) / MIN;
+    return closeMin >= 0 && closeMin <= 9 ? { ...b, open: 1060, high: 1060.25, low: 1059.75, close: 1060 } : b;
+  }));
+  assert.ok(!out.trades.some((x) => Date.parse(x.checkedAtUtc) < GO_CLOSE + 10 * MIN));
+  assert.ok(out.counters.candidateInactiveChecks >= 1);
+});
+
+test("Gate 1: AI rule (research only, not live) builds a GO Engine 6 checks like a real Engine 3 GO — no GO_KEY / CALL / UNHEALTHY refusals", () => {
+  const out = run(scenario(), { tradeRule: "AI", aiAt: () => ({ aiSide: "LONG" }) });
+  const bad = out.visits.flatMap((v) => v.saidNo?.reasons ?? []).filter((r) => /ENGINE3_GO_KEY_INCONSISTENT|ENGINE3_CALL_NOT_GO_SIDE|ENGINE3_UNHEALTHY_OR_STALE/.test(String(r)));
+  assert.deepEqual(bad, []);
+  assert.ok(out.trades.length >= 1, JSON.stringify(out.visits.map((v) => v.saidNo)));
+  assert.equal(out.trades[0].goHow, "AI_GO_THIS_CYCLE_RESEARCH_ONLY_NOT_LIVE");
+  assert.match(out.trades[0].goKey, /^Z1000-1040\|LONG\|\d+$/);
 });
