@@ -2,6 +2,20 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-21 (Mon) — Learner run 9
+- Up again: session 7354.5–7434.5 (open 7380, close 7415.5; +42 on Friday's 7373). Zones visited: 7335.25–7373.25 (overnight), 7390–7428 (first visits: a 04:50Z spike, then 05:20Z to the close). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
+- 7335.25–7373.25 (mid 7354.25): from above 01:00–01:50Z, low 7354.5 = 0.25 from the midline, closes 7356–7366.5 — fight 7361.9, err +7.7 (band 10m +3.1, 5m +2.5). Midline was the exact turn; left up.
+- 7390–7428 (mid 7409): 04:50Z spike to 7402.5 (over 7400), back to 7373 in 20 min — err −10.3 (shallow). 05:20–14:30Z from below: 9 h of closes 7386–7417 around 7400 — fight 7402.7, err −6.3 (band 10m −1.25, 5m −2.1): on the 7400 (A4). RTH 14:30–21:00Z, both edges tested: high 7434.5 / 7431.25 (6.5 / 3.25 over 7428), lows 7387 / 7383 (3 / 7 under 7390), reclaimed every time — fight 7406.7, err −2.3 (band 10m −2.5, 5m +1.5). Edges sat where price turned (pokes 3–7, about the 5.7 buffer).
+- Midline error today: avg 6.7 over 4 scored visits (5.4 for the three full visits). Target ≤ 3. Running average: 11.0 over 42 visits (Dec 18: 10.8, Dec 17: 12.4, Dec 16: 12.0, Dec 15: 11.3, Dec 14: 13.0, Dec 11: 13.2, Dec 10: 7.6, Dec 9: 10.1, Dec 8: 16.7, Dec 7: 5.3).
+- Trades at zones: no Strategy 1 PAPER trade in the journal Dec 18–21 (last one Dec 17).
+- Zone file / Analyst calls: no Analyst KEEP/ADJUST runs logged Dec 18–21; file unchanged. 7390–7428 is NEW (rule 4, first visits today) — owner lesson 3's bottom edge at 7390 was right: turns at 7387–7390 all day. Lesson 7 vs file mismatch (7188.75–7230 vs 7186–7226) still open.
+- A3 check (for the owner): the close bar did NOT poke under a bottom edge on the last 3 sessions (Dec 17 up into 7268–7308; Dec 18 low 7358 inside 7335.25–7373.25; today up, 7409.25–7421.5). A3 so far holds on down/flat days only.
+- Watch (2 visits, not a lesson): 7335.25–7373.25 fights in its upper half (Dec 18 +6.7, today +7.7); band measures +2.5 to +3.1. One more same-side visit meets rule 3's count.
+- No new auto lesson (A1, A2 and A4 each got one more case: Dec 18 7186–7226 +17.5, Dec 18 7268–7308 −8.1, today 7400).
+
+## 2026-12-18 (Fri) — graded late on Dec 21 (no Dec 18 run was saved)
+- Trend day up: session 7218.5–7383.75 (close 7373). 7186–7226 from above overnight, low 7218.5, closes 7219–7228 — fight 7223.5, err +17.5 (upper half again, A1). 7268–7308 from below at the RTH open, ~1 h, passed through up — fight 7279.9, err −8.1 (lower half from below, A2). 7335.25–7373.25 from below 15:40–21:00Z, high 7383.75 (10.5 over the top edge), held 5 h — fight 7361.0, err +6.7 (band 10m +3.0, 5m +2.5). Close bar 20:50Z low 7358 stayed inside the zone. Avg 10.8 over 3 visits. No trades in the journal.
+
 ## 2026-12-17 (Thu) — Learner run 8
 - Trend day up: session 7029.25–7276.75 (open 7041, close 7267.5; +226). Zones visited: 6988–7034 (overnight edge touch), 7082–7130 (overnight → pre-market, broke up at the RTH open), 7186–7226 (RTH, then a top-edge retest), 7268–7308 (close-bar touch). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
 - 6988–7034 (mid 7011): from above 01:10Z, low 7029.25 (4.75 inside the top edge), one turn — fight 7030.5, err +19.5 (shallow edge turn). Price left up.

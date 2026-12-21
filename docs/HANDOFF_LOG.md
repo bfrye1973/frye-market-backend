@@ -1585,3 +1585,8 @@ Newest at the bottom. One short entry per work session.
 - Owner asked to close 1 contract alone and move each contract's stop alone. Rule sheet: `docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md`.
 - Backend `ownerClosePart` / `ownerSplitStops` (+ routes `/close-part`, `/split-stops`); frontend buttons on the ticket. Each contract gets its own 1-lot stop; the existing per-order Move moves it. Target is not put back (v1).
 - Waits on: owner merge of both PRs (backend first).
+
+## 2026-12-21 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 21 (up, 7354.5–7434.5) and Dec 18 late (no Dec 18 note was saved). Today: 7335.25–7373.25 turned on its midline (low 7354.5), fight +7.7; 7390–7428 first visits — fight on the 7400 overnight (−6.3, A4), RTH −2.3 with edge pokes 3–7 both sides, reclaimed. Day avg 6.7 (5.4 full visits); running 11.0 over 42.
+- No Strategy 1 trades Dec 18–21. No Analyst runs; zones file unchanged. No new auto lesson.
+- For the owner: A3 (close-bar poke) did not repeat on the last 3 up days; 7335.25–7373.25 upper-half watch (2 visits). Still open: lesson 7 vs file (7186–7226), gap parking (rule 7), approach side (rule 3).
