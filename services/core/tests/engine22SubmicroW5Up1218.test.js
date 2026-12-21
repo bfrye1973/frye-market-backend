@@ -94,3 +94,61 @@ test("lines after the decision: high to 7404 touches 7403.50; close above 7383.7
   const now = T + 4 * 3600000, r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: shown(d, now)}, now, r6: true});
   assert.equal(r.expectation.state, "CANCELLED");
 });
+
+// Owner 12/21 09:33 AZ (decision submicro-w5-six-fibs-20261221): "put all 6 fibs in submicro ... yes and merge it now". From its switch time
+// the same card shows six W5 boxes (ascending; W1 x 1.618 = LAST box / ceiling) and a second structural line (10m close above 7438.75).
+const six = A.document.policyDecisions.find(d => d.id === "submicro-w5-six-fibs-20261221");
+const T6 = Date.parse(six.effectiveFromUtc);
+const touch6 = (bars, evalMs = T6 + 4 * 3600000) => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: structuredClone(build(T6 + 60000))},
+  bars10m: bars, evaluationTimeMs: evalMs}).ownerNov29LowerDegree;
+
+test("six fibs: decision carries the owner's words; switch time after the 12/18 card; before it the three boxes, after it six in order", () => {
+  assert.deepEqual([six.ownerQuoteAz, six.degrees, six.status], ["2026-12-21 09:33", ["submicro"], "OWNER_APPROVED"]);
+  assert.match(six.ownerQuote, /put all 6 fibs in submicro/);
+  assert.ok(T6 > T);
+  const b = build(T6 - 60000), r = build(T6 + 60000), s = r.submicro;
+  assert.deepEqual(b.submicro.levels.map(l => l.price + K), [7381.75, 7403.5, 7423.5]);
+  assert.equal(b.submicro.ceilingLine, undefined);
+  assert.deepEqual(s.levels.map(l => [l.key, l.ratio, l.price + K]), [["w5.w1x0382", 0.382, 7368.5], ["w5.w1x0618", 0.618, 7381.75], ["w5.w1x1000", 1, 7403.5],
+    ["w5.w1x1272", 1.272, 7419], ["w5.w0w3x0618", 0.618, 7423.5], ["w5.w1x1618", 1.618, 7438.5]]);
+  assert.ok(s.levels.every((l, i, a) => i === 0 || a[i - 1].price < l.price));
+  assert.ok(s.levels.length === 6 && s.levels.every(l => l.ratio <= 1.618 && l.price < s.w5MaxBelow && l.displayOnly !== true));
+  assert.deepEqual([s.levels[5].lastBox, s.levels[5].ceiling], [true, true]);
+  assert.match(s.levels[5].label, /LAST box \/ ceiling/);
+  assert.deepEqual(s.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH"]); // the W5 end candidate high 7383.75
+  // Ceiling = second structural line; the W2 count-dead line is unchanged.
+  assert.deepEqual([s.ceilingLine.price + K, s.ceilingLine.type, s.ceilingLine.timeframe, s.ceilingLine.status, s.ceilingLine.alertOnly], [7438.75, "CLOSE_ABOVE", "10m", "WATCHING", true]);
+  assert.match(s.ceilingLine.label, /Count wrong on a 10m close above .* \(W5 would exceed W3\) — owner recounts; alert, not a stop\./);
+  assert.deepEqual(s.invalidationLines.map(l => [l.price + K, l.type]), [[7268, "CLOSE_BELOW"], [7438.75, "CLOSE_ABOVE"]]);
+  assert.deepEqual([s.readerInvalidation, s.mustHold, s.invalidation, s.countDeadLine, s.killRule], [b.submicro.readerInvalidation, b.submicro.mustHold, b.submicro.invalidation, b.submicro.countDeadLine, b.submicro.killRule]);
+  assert.deepEqual([s.publishFromUtc, s.publishedAtUtc, s.ownerDecision.id, s.levelsUpdate.id], [six.effectiveFromUtc, six.effectiveFromUtc, dec.id, six.id]);
+  for (const d of ["minor", "minute", "micro", "subminute"]) assert.deepEqual(r[d], b[d], d);
+  assert.ok(!/\b(buy|sell)\b/i.test(JSON.stringify(s)));
+});
+
+test("six fibs readers: Engine 3 v7 reads six levels and the W2 line; Engine 29 six levels", () => {
+  const t = T6 + 60000, cw = shown(build(t), t);
+  assert.deepEqual(cw.ownerNov29LowerDegree.submicro.levels.map(l => l.displayPrice), [7368.5, 7381.75, 7403.5, 7419, 7423.5, 7438.5]);
+  assert.equal(cw.ownerNov29LowerDegree.submicro.ceilingLine.displayPrice, 7438.75);
+  for (const r6 of [false, true]) {
+    const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: t, r6});
+    assert.equal(r.read, true, r.reasonIfNot);
+    assert.deepEqual([r.wave, r.direction, r.levels.map(l => l.price), r.invalidation.price, r.invalidation.when], ["W5", "UP", [7368.5, 7381.75, 7403.5, 7419, 7423.5, 7438.5], 7268, "CLOSE_BELOW"]);
+  }
+  const e = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cw}, now: t, barsContract: "ESH7"});
+  assert.deepEqual([e.available, e.wave, e.levelCount], [true, "W5", 6]);
+});
+
+test("six fibs touches: a 7434.50 high touches through 7423.50, not the 7438.50 ceiling; a 10m close above 7438.75 = count wrong (alert), W2 line unchanged", () => {
+  const x = touch6([bar(T + 600000, S(7434.5), S(7400), S(7404))]);
+  assert.deepEqual(x.submicro.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH"]);
+  assert.deepEqual([x.submicro.ceilingLine.status, x.submicro.countWrong], ["WATCHING", undefined]);
+  const w = touch6([bar(T6 + 600000, S(7445), S(7420), S(7438.75))]); // close AT the line is not above it (a wick alone is nothing)
+  assert.deepEqual([w.submicro.ceilingLine.status, w.submicro.levels[5].status], ["WATCHING", "TOUCHED"]);
+  const c = touch6([bar(T6 + 600000, S(7445), S(7420), S(7440))]);
+  assert.deepEqual([c.submicro.status, c.submicro.ceilingLine.status, c.submicro.countWrong.reason, c.submicro.invalidationLines[1].status],
+    ["SUBMICRO_W5_COUNT_WRONG_ABOVE_W3_CAP", "BROKEN", "SUBMICRO_W5_CLOSE_ABOVE_W3_CAP", "BROKEN"]);
+  assert.deepEqual([c.submicro.readerInvalidation.status, c.submicro.countDead], ["WATCHING", undefined]);
+  const early = touch6([bar(T6 - 1200000, S(7445), S(7420), S(7440))]); // closed before the line existed
+  assert.equal(early.submicro.ceilingLine.status, "WATCHING");
+});

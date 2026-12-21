@@ -4,7 +4,9 @@
 //   CODE_SAFETY    Data-safety value chosen by the Engine 3 Manager; never makes a trade easier.
 // Rules: docs/engines/ENGINE3.md §00 (the cage and the AI, owner-locked Dec 18 2026).
 
-export const V8_VERSION = "engine3.v8.2";
+import { STRATEGY1_STOP_POINTS_PAST_EDGE } from "../../strategy1/strategy1Stop.js";
+
+export const V8_VERSION = "engine3.v8.3";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
 export const V8_CONFIG = Object.freeze({
@@ -29,6 +31,10 @@ export const V8_CONFIG = Object.freeze({
   trendMinBars30m: 20,
   // GO ends after this many minutes with no fill (rulebook P14 (d), owner Dec 18 10:11). OWNER_LOCKED.
   goMaxNoFillMin: 60,
+  // Re-entry (owner Dec 21 10:44-11:04): a GO that ended with no fill can come back within this many minutes of when it
+  // first formed, without a new midline take, on a 10m close past the midline AND past the previous candle's low (SHORT)
+  // / high (LONG). Same checks as any new GO (location, cage, Engine 4 volume in Engine 6).
+  reentryWindowMin: 120,
   // Missing data (owner Dec 18 10:10): the last completed 10m candle may be at most this old, else WAIT. CODE_SAFETY.
   maxBarAgeMin: 12,
   // Cage: never against a running ES Active Move (Engine 29 feed). Phases that are NOT running (do not block). OWNER_LOCKED (Dec 17).
@@ -41,7 +47,9 @@ export const V8_CONFIG = Object.freeze({
   activeMoveStaleBlocks: false,
   // Engine 22 (owner Dec 7 2026): a killed count OR missing Engine 22 data stops all new trading. OWNER_LOCKED.
   engine22MissingBlocks: true,
-  // Strategy 1 stop (owner-locked, Engine 8 owns it): 0.25% beyond the far edge. Shown only.
-  strategy1StopPct: 0.0025,
+  // Strategy 1 stop shown with every GO: the shared rule (logic/strategy1/strategy1Stop.js) — owner Dec 21 11:29-11:33:
+  // 11 points past the far edge of the zone (6 months of pokes outside the owner's zones: 11 pts survives ~90%; the old
+  // 0.25% (~18.5 pts) pushed almost every trade to 1 contract). Engine 26B uses the same rule, so the two can't disagree.
+  strategy1StopPtsPastEdge: STRATEGY1_STOP_POINTS_PAST_EDGE,
   tick: 0.25,
 });

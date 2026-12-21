@@ -1356,6 +1356,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       const cd=nov29?.submicro;
       if(cd?.submicroW5Up1218===true){
         const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),X=finite(cd.w5Extending?.price),C=finite(cd.endConfirm?.price),D=finite(cd.countDeadLine?.price);
+        const Ce=finite(cd.ceilingLine?.price),CeMs=Date.parse(cd.ceilingLine?.fromUtc??"");
         const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
         const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
         for(const b of bars){
@@ -1376,9 +1377,17 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           }else if(C!==null&&b.c<C&&cd.endConfirm?.status!=="MET"){
             cd.endConfirm={...cd.endConfirm,status:"MET",metAtUtc:iso,close:b.c,label:`${cd.endConfirm.label} — condition met at ${iso} (close ${b.c.toFixed(2)}); waiting for the owner's yes`};
             cd.status="SUBMICRO_W5_END_CONFIRM_MET_OWNER_TO_CONFIRM";
+          }else if(Ce!==null&&b.c>Ce&&b.t+600000>CeMs&&cd.ceilingLine?.status!=="BROKEN"){
+            // Owner 12/21 09:33 AZ (submicro-w5-six-fibs-20261221): a 10m CLOSE above W4 + W3 length = count wrong (W5 would exceed W3);
+            // owner recounts. Alert, not a stop: the W2 count-dead line (readerInvalidation) is unchanged.
+            const lbl=`10m close ${b.c.toFixed(2)} above ${Ce.toFixed(2)}: count wrong (W5 would exceed W3), owner recounts`;
+            const br={...cd.ceilingLine,status:"BROKEN",brokenAtUtc:iso,close:b.c};cd.ceilingLine=br;
+            cd.invalidationLines=(cd.invalidationLines||[]).map(l=>l?.ruleId===br.ruleId?br:l);
+            cd.countWrong={reason:"SUBMICRO_W5_CLOSE_ABOVE_W3_CAP",line:Ce,closeUtc:iso,close:b.c,label:lbl};
+            cd.status="SUBMICRO_W5_COUNT_WRONG_ABOVE_W3_CAP";cd.headline=`SUBMICRO — COUNT WRONG: ${lbl}`;
           }else if(X!==null&&b.c>X&&cd.w5Extending?.status!=="BROKEN"){
-            cd.w5Extending={...cd.w5Extending,status:"BROKEN",brokenAtUtc:iso,close:b.c};cd.status="SUBMICRO_W5_EXTENDING";
-            cd.headline=`SUBMICRO W5 UP — STILL EXTENDING: 10m close ${b.c.toFixed(2)} above the end candidate ${X.toFixed(2)}`;
+            cd.w5Extending={...cd.w5Extending,status:"BROKEN",brokenAtUtc:iso,close:b.c};if(!cd.countWrong)cd.status="SUBMICRO_W5_EXTENDING";
+            if(!cd.countWrong)cd.headline=`SUBMICRO W5 UP — STILL EXTENDING: 10m close ${b.c.toFixed(2)} above the end candidate ${X.toFixed(2)}`;
           }
         }
       }
