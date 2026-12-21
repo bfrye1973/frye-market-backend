@@ -16,8 +16,8 @@
 //   - a side TAKES the midline (it was on the other side first, then a 10m close across) and the next 10m close HOLDS
 //     -> that side owns the zone. Out of a NEGOTIATION (closes switching sides) a STRONG break candle is its own confirmation;
 //   - OWNERSHIP LASTS THE WHOLE ZONE STORY, NO CLOCK INSIDE THE ZONE (owner Dec 21, ENGINE3.md §00 4b): lost only when the
-//     other side takes and holds the midline, price reaches the next zone, Engine 22 kills the count, or price is away from
-//     the zone for more than 2 hours. Leaving and coming back within 2 hours keeps the owner (never an old GO).
+//     other side takes and holds the midline, price reaches the next zone, or price is away from the zone for more than
+//     2 hours. An Engine 22 kill stops all trading (both sides) and ends the open GO, but does not change the owner. Leaving and coming back within 2 hours keeps the owner (never an old GO).
 //     A GO ending with no fill or a GO blocked by a lock does NOT take ownership away;
 //   - FIRST GO: right after the take + hold, a 10m close on the owner's side, inside the drawn zone, no more than 25% past the midline;
 //   - LATER GOs while the side still owns the zone and no GO is live: a 10m close past the midline AND past the previous 10m
@@ -292,21 +292,18 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
     owner = side; ownerSinceMs = b.closeTimeMs; ownerHow = how; fresh[side] = true; fresh[OPP[side]] = false;
     events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
   };
-  // An Engine 22 kill while a side owns the zone is written to the ledger (keyed by when that ownership started) so the
-  // zone stays lost on every later call, even when the kill clears (owner Dec 21, §00 4b).
-  const zoneLostKey = (side, sinceMs) => `${z.id}|ZONE_LOST|${side}|${sinceMs}`;
-  const zoneLostAt = () => { const e = owner ? book.get(zoneLostKey(owner, ownerSinceMs)) : null; return e ? num(e.atMs) : null; };
   const loseOwner = (atMs, why) => {
     if (owner) events.push({ atMs, type: "LOST_THE_ZONE", side: owner, reason: why });
     owner = null; ownerSinceMs = null; ownerHow = null; pending = null; fresh.LONG = fresh.SHORT = false;
   };
-  // Ending a GO (owner Dec 21, §00 4b): the side keeps the zone, unless the GO ended because the zone or the count is gone.
-  const KEEPS_ZONE = new Set(["NO_FILL_60_MIN", "OTHER_SIDE_TOOK_AND_HELD_MIDLINE"]);
+  // Ending a GO (owner Dec 21, §00 4b): the side keeps the zone; only reaching the next zone ends it. An Engine 22 kill
+  // ends the GO and blocks every new trade (the cage), but does not change who owns the zone (owner 13:15).
+  const LOSES_ZONE = new Set(["REACHED_NEXT_ZONE"]);
   const endGo = (why, atMs, idx) => {
     ended = { side: go.side, startMs: go.startMs, endMs: atMs, reason: why };
     events.push({ atMs, type: "GO_ENDED", side: go.side, reason: why });
     go = null; goEndIdx = idx ?? goEndIdx;
-    if (!KEEPS_ZONE.has(why)) loseOwner(atMs, why);
+    if (LOSES_ZONE.has(why)) loseOwner(atMs, why);
   };
 
   // A GO counts only at the moment it forms (latest candle, cage passing -> LIVE in the ledger) or if the ledger says LIVE.
@@ -359,9 +356,6 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
     if (nowNeg && !negotiating) events.push({ atMs: b.closeTimeMs, type: "NEGOTIATING", note: "Negotiation at the midline, big move likely soon" });
     negotiating = nowNeg;
 
-    // 2b) the zone was lost to an Engine 22 kill (ledger) -> the owner is gone from that moment
-    { const at = zoneLostAt(); if (at !== null && at <= b.closeTimeMs) { if (go) endGo("ENGINE22_COUNT_KILLED", at, i); loseOwner(at, "ENGINE22_COUNT_KILLED"); } }
-
     // 3) GO ends (candle rules + ends already written to the ledger)
     if (go) {
       const nz = nextZone(go.side, z, zones);
@@ -399,13 +393,9 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now, bars.length - 1); };
   // a GO the ledger already ended (e.g. by an Engine 22 kill between candles) stays dead, even if the kill has cleared
   if (go) { const e = book.get(go.key); if (e?.status === "ENDED" && num(e.atMs) !== null && e.atMs <= now) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs, bars.length - 1); }
-  { const at = zoneLostAt(); if (at !== null && at <= now) loseOwner(at, "ENGINE22_COUNT_KILLED"); }
-  if (engine22?.countKilled === true && (go || owner)) {
-    const side = owner, since = ownerSinceMs;
-    if (go) endNow("ENGINE22_COUNT_KILLED");
-    if (side) ledgerUpdates.push({ key: zoneLostKey(side, since), kind: "ZONE_LOST", side, startMs: since, status: "ZONE_LOST", reason: "ENGINE22_COUNT_KILLED", atMs: now });
-    loseOwner(now, "ENGINE22_COUNT_KILLED");
-  }
+  // Engine 22 kill (owner Dec 7 / Dec 21 13:15 "we can't take a trade. It doesn't matter what side we're on"): the open GO
+  // ends (dead for good, kept in the ledger) and the cage blocks every new GO, both sides, while the count is killed.
+  if (go && engine22?.countKilled === true) endNow("ENGINE22_COUNT_KILLED");
   if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
 
   const reasons = [];

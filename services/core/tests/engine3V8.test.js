@@ -460,14 +460,15 @@ function stepLive(bars, input, from, killAt = new Set()) {
   return { all, ledger };
 }
 
-test("an Engine 22 kill with no GO live takes the zone away, and it stays away after the kill clears", () => {
-  // sellers own (GO 7403, expires), kill on the candle after the expiry, then a turn-down candle that would be a later GO
+test("Engine 22 kill (owner Dec 21 13:15): no trade on either side while the count is killed; the owner is unchanged", () => {
+  // sellers own (GO 7403, expires); the kill is on during the turn-down candle that would otherwise be a later GO SHORT
   const visit = [7420, 7414, 7404, 7403, 7400, 7397, 7395, 7393, 7394, 7396, 7399, 7403, 7406, 7400];
   const bars = candles([...DEC21_BASE, ...visit]);
-  const { all } = stepLive(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length, new Set([10]));
-  assert.equal(all[10].facts.zoneRead.owner, null);
-  assert.equal(all.at(-1).facts.zoneRead.owner, null, all.at(-1).reasons.join(" | "));
-  assert.equal(all.at(-1).call, "WAIT");
+  const { all } = stepLive(bars, { zone: Z_DEC21, zones: [Z_DEC21], activeMove: null }, DEC21_BASE.length, new Set([13]));
+  const r = all.at(-1);
+  assert.equal(r.call, "WAIT", r.reasons.join(" | "));
+  assert.equal(r.cage.allowed.SHORT, false); assert.equal(r.cage.allowed.LONG, false);
+  assert.equal(r.facts.zoneRead.owner, "SHORT");
 });
 
 test("a GO ended by an Engine 22 kill never comes back, even when the kill clears a minute later", () => {
@@ -484,7 +485,6 @@ test("a GO ended by an Engine 22 kill never comes back, even when the kill clear
   const cleared = decideRaw({ ...input, engine22: E22_OK, bars10m: bars, now: t + 2 * MIN, ledger });
   assert.equal(cleared.call, "WAIT", cleared.reasons.join(" | "));
   assert.equal(cleared.go.active, false);
-  assert.equal(cleared.facts.zoneRead.owner, null);
 });
 
 test("no later GO while NEGOTIATING (owner Dec 21 12:37: no confirmation)", () => {
