@@ -16,6 +16,7 @@
 import { isEngine3NextLive, buildReactionNext } from "./engine3NextCard.js";
 import { buildReactionV8, checklistV8, relabelPermissionForV8 } from "./engine3V8Card.js";
 import { buildParticipationV8New } from "./engine4V8Card.js";
+import { buildPermissionV2 } from "./engine6V2Card.js";
 import { isEngine3V7Live, buildReactionV7, buildParticipationV8, buildPermissionV7, checklistV7, zoneDistances } from "./engine3V7Cards.js";
 
 export const TRADER_VIEW_SCHEMA = "traderView.v1";
@@ -830,7 +831,7 @@ export function buildEngine3NextView(node) {
     lastGo: r.lastGo ? { side: r.lastGo.side, signal: r.lastGo.signal, endReason: r.lastGo.endReason, endMs: r.lastGo.endMs } : null };
 }
 
-export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null, engine3V8 = false, engine3V8Ai = null, engine4New = false } = {}) {
+export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null, engine3V8 = false, engine3V8Ai = null, engine4New = false, engine6V2 = false } = {}) {
   const node = snapshot?.strategies?.[TRADER_VIEW_STRATEGY] || null;
   const asOfMs = ms(snapshot?.now);
   const ageMs = asOfMs != null ? Math.max(0, nowMs - asOfMs) : null;
@@ -860,8 +861,10 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
     : v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
   const participation = engine4New && node?.confluence?.context?.volume?.engine4V8 ? buildParticipationV8New({ node, section, nowMs })
     : v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
-  const permission = v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
-  if (engine3V8 && permission?.sec) relabelPermissionForV8(permission.sec, v8Rec, e6v2);
+  // Engine 6 v2 card (owner Dec 21 08:46): shown when TRADER_VIEW_ENGINE6=v2 or ?engine6=v2 (preview). Display only.
+  const permission = engine6V2 && e6v2 ? buildPermissionV2({ node, section, nowMs })
+    : v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
+  if (engine3V8 && permission?.sec && !(engine6V2 && e6v2)) relabelPermissionForV8(permission.sec, v8Rec, e6v2);
   const v7Rec = engine3V8 ? (v8Rec?.zone ? { location: { zone: v8Rec.zone } } : null) : v7Live ? node?.confluence?.context?.reaction?.engine3V7 ?? null : null;
   // While v7 is live, the zone and "price at the zone" in the summary come from v7's location
   // (the zone Engine 6 actually checks), and the Engine 26 card notes when they differ.
