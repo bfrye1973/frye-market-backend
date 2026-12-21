@@ -339,3 +339,18 @@ test("Fill timing: a fill of this GO counts only inside its 60 minutes", () => {
 test("Engine 29 feed marked STALE -> Active Move unknown (no vote); the 30m EMA10 lock still applies", () => {
   assert.equal(readActiveMove({ ...UP_RUNNING, feedStatus: "STALE" }).state, "UNKNOWN");
 });
+
+test("end of wave 5 lock (owner Dec 21 07:44): W5 UP with its 1.0 target touched blocks new LONGs only", async () => {
+  const { cage: cg, wave5AtTarget } = await import("../logic/engine3/v8/decide.js");
+  const trend = { ok: true, ema: 7406, len: 10, last30mClose: 7412.5, side: "ABOVE" };
+  const z = { low: 7390, high: 7428, midline: 7409, width: 38, id: "z" };
+  const e22 = (lv, complete = false, dir = "UP") => ({ countKilled: false, submicro: { wave: "W5", direction: dir, complete, levels: lv } });
+  const touched1 = [{ ratio: 0.618, price: 7381.75, touched: true }, { ratio: 1, price: 7403.5, touched: true }, { ratio: 0.618, price: 7423.5, touched: false }];
+  let c = cg({ z, price: 7412.5, atZone: true, healthy: true, trend, engine22: e22(touched1) });
+  assert.equal(c.allowed.LONG, false);
+  assert.ok(c.locks.find((l) => l.name === "NOT_AT_END_OF_WAVE5" && l.side === "LONG" && !l.pass));
+  c = cg({ z, price: 7412.5, atZone: true, healthy: true, trend, engine22: e22(touched1.slice(0, 1)) });
+  assert.equal(c.allowed.LONG, true, "only the 0.618 touched: wave 5 not at its end");
+  assert.equal(wave5AtTarget(e22([], true, "DOWN")).side, "SHORT");
+  assert.equal(wave5AtTarget({ submicro: { wave: "W3", direction: "UP" } }).atTarget, false);
+});

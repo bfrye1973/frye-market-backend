@@ -130,6 +130,14 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     locks.push({ name: "LOCATION", side, pass: !!z && insideZone(price, z) && withinLocation(side, price, z, cfg),
       detail: z ? `10m close ${price}: inside ${z.low}–${z.high} and no more than ${lim} pts past the midline ${z.midline}` : "no zone" });
   }
+  // Owner Dec 21 07:44 (live: GO LONG at 07:20 while Submicro W5 UP had already reached its 1.0 target -> price fell):
+  // no new trade in the direction of a wave 5 that has reached its 1.0 target (or is marked complete). Waits for the correction.
+  const w5 = wave5AtTarget(engine22);
+  for (const side of ["LONG", "SHORT"]) {
+    const blocks = w5.atTarget && w5.side === side;
+    locks.push({ name: "NOT_AT_END_OF_WAVE5", side, pass: !blocks,
+      detail: w5.atTarget ? `Engine 22 Submicro W5 ${w5.direction} ${w5.why} — no new ${w5.side}; wait for the correction` : (w5.detail ?? "not at the end of a wave 5") });
+  }
   const base = locks.filter((l) => !l.side).every((l) => l.pass);
   const sideOk = (s) => base && locks.filter((l) => l.side === s).every((l) => l.pass);
   // AI-only exception (owner 11:32): with the move, holding just outside the zone inside the approach buffer.
@@ -142,6 +150,19 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     if (price < z.low && price >= z.low - buf && am.state === "RUNNING_DOWN" && ok("SHORT", "NOT_AGAINST_30M_EMA") && trend?.side === "BELOW") aiExceptionCalls.push("SHORT_HOLDING_BELOW_ZONE");
   }
   return { ok: base, allowed: { LONG: sideOk("LONG"), SHORT: sideOk("SHORT") }, aiExceptionCalls, activeMove: am, trend, engine22: e22, locks };
+}
+
+/** Wave 5 at its end (owner Dec 21): Submicro W5 marked complete, or its 1.0 (or higher) projection already touched. */
+export function wave5AtTarget(engine22) {
+  const sm = engine22?.submicro ?? null;
+  if (!sm || String(sm.wave ?? "").toUpperCase() !== "W5") return { atTarget: false, detail: sm?.wave ? `Submicro ${sm.wave}` : "no Submicro read" };
+  const direction = String(sm.direction ?? "").toUpperCase();
+  const side = direction === "UP" ? "LONG" : direction === "DOWN" ? "SHORT" : null;
+  if (!side) return { atTarget: false, detail: "W5 without a direction" };
+  const hit = (Array.isArray(sm.levels) ? sm.levels : []).filter((l) => l?.touched === true && Number(l.ratio) >= 1).sort((a, b) => Number(b.ratio) - Number(a.ratio))[0] ?? null;
+  if (sm.complete === true) return { atTarget: true, side, direction, why: "is complete" };
+  if (hit) return { atTarget: true, side, direction, why: `reached its ${Number(hit.ratio)} target ${hit.price}` };
+  return { atTarget: false, side, direction, detail: `W5 ${direction} has not reached its 1.0 target` };
 }
 
 /** Engine 22 count state for the cage: killed -> blocks; not read -> blocks (owner Dec 7) unless the setting says otherwise. */

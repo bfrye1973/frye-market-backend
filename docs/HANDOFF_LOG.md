@@ -1551,3 +1551,7 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-20 — Engine 6 Manager (Claude): Active Move veto OFF (owner 15:14 AZ)
 - Owner: "Remove that rule for right now. We have to move on." Engine 6 v2.4: the Engine 29 Active Move veto is behind `ENGINE6_ACTIVE_MOVE_VETO_ENABLED` (default OFF). #972 updated; 14/14 v2 tests. Engine 3 v8's own Active Move lock is unchanged (Engine 3's call).
+
+## 2026-12-21 07:50 AZ — Engine 3 Manager: end-of-wave-5 lock (owner)
+- Live 07:20: v8 GO LONG at 7417 (zone 7390–7428) while Engine 22 Submicro W5 UP had already touched its 1.0 target 7403.5 (02:50); price fell back under the midline. No trade (Engine 6 v2 stood down; Engine 4 waiting). The Engine 3 AI was down (API 400 since 21:20 Dec 20).
+- New cage lock `NOT_AT_END_OF_WAVE5` (per side). Tests 121 pass. Needs the owner's merge OK (price is at a zone).

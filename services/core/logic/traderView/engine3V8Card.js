@@ -10,7 +10,7 @@ const pts = (x) => (num(x) === null ? "—" : Number(x).toFixed(2));
 const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) : null);
 const HOW = { TAKE_AND_HOLD: "took the midline + one 10m close held", STRONG_BREAK_OUT_OF_NEGOTIATION: "strong break out of a negotiation", TAKE: "took the midline" };
 const LOCK_WORDS = {
-  ENGINE22_COUNT_OK: "Engine 22 count OK", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "30m line ready",
+  ENGINE22_COUNT_OK: "Engine 22 count OK", NOT_AT_END_OF_WAVE5: "Not at the end of wave 5", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "30m line ready",
   NOT_AGAINST_RUNNING_ACTIVE_MOVE: "Not against the running move", NOT_AGAINST_30M_EMA: "Right side of the 30m EMA10", LOCATION: "Inside the zone, near the midline",
 };
 const REASON_WORDS = {
