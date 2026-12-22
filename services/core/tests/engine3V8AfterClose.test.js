@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterClose, afterCloseAllows, lastTradeFrom, AFTER_CLOSE_LOCK } from "../logic/engine3/v8/afterClose.js";
 import { decideV8, cage } from "../logic/engine3/v8/decide.js";
-import { readLedger, appendLedger, ledgerForDecision } from "../logic/engine3/v8/v8Store.js";
+import { readLedger, appendLedger, ledgerForDecision, readLastPaperTrade } from "../logic/engine3/v8/v8Store.js";
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
 
 const MIN = 60000, FIVE = 5 * MIN, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
@@ -36,13 +36,37 @@ test("sellers win (10m close below + next 5m below): only SHORT; buyers defend: 
   const b = run([7408, 7413, 7414]); assert.equal(b.winner, "LONG"); assert.deepEqual(both(b), [true, false]);
   assert.equal(run([7410, 7405, 7411]).state, "WATCHING", "the 5m went back over: nobody won");
 });
+test("a win needs the hit first: closes past the midline before it do not count", () => {
+  const { five, ten } = mk([7414, 7415, 7416, 7417]);
+  assert.equal(afterClose({ lastTrade: trade(), z: Z, five, ten, now: T0 + 4 * FIVE }).state, "WAITING");
+  assert.equal(run([7414, 7415, 7416, 7409, 7409]).state, "WATCHING");
+});
+test("live: a trade that closed after the cycle started is closed: no call", () => {
+  const j = [{ tradeId: "x", direction: "SHORT", status: "CLOSED", entry: { time: T0 - 60 * MIN }, summary: { closeTime: T0 + 20000 }, events: [] }];
+  assert.equal(afterClose({ lastTrade: lastTradeFrom(j), z: Z, now: T0 }).state, "WAITING");
+  const d = decideV8({ zone: Z, now: T0, lastTrade: lastTradeFrom(j), ledger: [{ key: "z|SHORT|1", side: "SHORT", startMs: T0 - TEN, status: "LIVE" }] });
+  assert.deepEqual(d.ledgerUpdates.map((u) => [u.status, u.atMs]), [["WAITING", T0], ["ENDED", T0]], "both are saved");
+});
+test("journal file: broken = not read; not there = missing; only this strategy's PAPER trades", () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e3j-")), "j.json"), q = { symbol: "ES", strategyId: "s" };
+  assert.deepEqual(readLastPaperTrade(f, q), { read: true, trade: null, missing: true });
+  fs.writeFileSync(f, "[{"); assert.equal(readLastPaperTrade(f, q).read, false);
+  fs.writeFileSync(f, "{}"); assert.equal(readLastPaperTrade(f, q).read, false);
+  const t = (id, x) => ({ tradeId: id, symbol: "ES", strategyId: "s", accountMode: "PAPER", status: "OPEN", entry: { time: T0 }, ...x });
+  fs.writeFileSync(f, JSON.stringify([t("a"), t("b", { accountMode: "REAL", entry: { time: T0 + 1 } }), t("c", { strategyId: "o", entry: { time: T0 + 2 } })]));
+  assert.equal(readLastPaperTrade(f, q).trade.tradeId, "a");
+});
 test("the other side can win it later", () => assert.equal(run([7408, 7413, 7414, 7404, 7403]).winner, "SHORT"));
 test("a touch before the close does not count; a jump over the midline does; closed at the midline does", () => {
   const { five, ten } = mk([7405, 7415, 7416, 7415, 7416], 7420, T0 - 2 * FIVE);
   assert.equal(afterClose({ lastTrade: trade(), z: Z, five, ten, now: T0 + 3 * FIVE }).state, "WAITING");
   const g = mk([7415, 7402, 7401, 7400]); g.five[1] = { ...g.five[1], open: 7403, high: 7403 };
   assert.notEqual(afterClose({ lastTrade: trade(), z: Z, ...g, now: T0 + 4 * FIVE }).hitAtMs, null);
-  assert.equal(run([7411, 7411.5], { lastTrade: trade({ exitPrice: 7409 }) }).hitAtMs, T0);
+  const inside = (exitPrice, x = {}) => run([7404, 7403], { lastTrade: trade({ closedAtMs: T0 + 2 * MIN, exitPrice, ...x }) }); // the 5m candle ran 7420 -> 7404
+  assert.equal(inside(7409).hitAtMs, T0 + 2 * MIN, "closed at the midline");
+  assert.equal(inside(7412).hitAtMs, T0 + 2 * MIN, "7412 to 7404 went through it after the close");
+  assert.equal(inside(7406).state, "WAITING", "the candle crossed before the close, not after");
+  assert.equal(run([7418, 7417], { lastTrade: trade({ closedAtMs: T0 + 2 * MIN, exitPrice: 7409 }) }).state, "WAITING", "booked late: price was not there");
 });
 test("open trade, no trade ever, or no list given: normal rules; unreadable trades: no call", () => {
   assert.deepEqual(both(run([7418, 7417], { lastTrade: trade({ open: true, closedAtMs: null }) })), [true, true]);
@@ -61,8 +85,12 @@ test("remembered: an empty journal after a restart cannot clear a waiting trade;
   const late = { lastTrade: trade(), z: Z, five: [], ten: [], book: m(d), now: T0 + 90 * 3600e3 };
   assert.equal(afterClose({ ...late, storyStartMs: T0 - TEN }).winner, "SHORT");
   assert.equal(afterClose({ ...late, storyStartMs: T0 + 80 * 3600e3 }).state, "NORMAL", "a new zone story");
-  assert.equal(afterClose({ ...late, z: { ...Z, id: "other", midline: 7354.25 } }).state, "NORMAL", "done, then another zone");
+  assert.equal(afterClose({ ...late, storyStartMs: T0 - TEN, z: { ...Z, id: "new id" } }).winner, "SHORT", "same drawn zone, new id");
+  assert.equal(afterClose({ ...late, z: { ...Z, id: "other", low: 7335.25, high: 7373.25, midline: 7354.25 } }).state, "NORMAL", "done, then another zone");
   assert.deepEqual(afterClose({ ...late, storyStartMs: T0 - TEN }).updates, [], "written once");
+  assert.equal(afterClose({ ...late, storyStartMs: T0 - TEN, lastTrade: { read: false, trade: null } }).state, "NOT_READ", "not read beats an older result");
+  assert.equal(afterClose({ ...late, storyStartMs: T0 - TEN, lastTrade: { read: true, trade: null, missing: true } }).state, "NOT_READ");
+  const flip = run([7410, 7405, 7404, 7413, 7414], { book: m(d) }); assert.deepEqual([flip.winner, flip.updates[0]?.winner], ["LONG", "LONG"], "a new winner is saved");
   assert.equal(afterClose({ ...late, lastTrade: trade({ tradeId: "t2", closedAtMs: T0 + 80 * 3600e3 }), storyStartMs: T0 }).state, "WAITING", "the next closed trade starts it again");
 });
 test("another zone before any reaction: that zone's own midline has to be hit", () => {
@@ -125,11 +153,14 @@ test("cage: the lock binds the AI's outside-the-zone exception too", () => {
   const x = { z: { ...Z, width: 38 }, price: 7430, atZone: true, healthy: true, activeMove: { value: "UP", phase: "RUNNING" }, trend: { ok: true, side: "ABOVE", blocks: null }, ema: 7420, engine22: { countKilled: false } };
   assert.deepEqual(cage(x).aiExceptionCalls, ["LONG_HOLDING_ABOVE_ZONE"]);
   assert.deepEqual(cage({ ...x, afterTrade: { state: "WAITING" } }).aiExceptionCalls, []);
+  const y = { ...x, price: 7388, ema: 7395, activeMove: { value: "DOWN", phase: "RUNNING" }, trend: { ok: true, side: "BELOW", blocks: null } };
+  assert.deepEqual(cage(y).aiExceptionCalls, ["SHORT_HOLDING_BELOW_ZONE"]);
+  assert.deepEqual(cage({ ...y, afterTrade: { state: "WAITING" } }).aiExceptionCalls, []);
 });
 test("wiring: the live cycle passes the trade through; the snapshot always gives the paper trades", () => {
   const { record } = runEngine3V8Cycle({ evaluationTimeMs: T0, lastTrade: trade({ closedAtMs: T0 - MIN }) });
   assert.equal(record.facts.afterTrade.state, "WAITING");
   const src = fs.readFileSync(new URL("../jobs/buildStrategySnapshot.js", import.meta.url), "utf8");
-  const call = src.slice(src.indexOf("let lastTrade = { read: false"), src.indexOf("appendEngine3V8Ledger(dir"));
-  assert.match(call, /accountMode: "PAPER"/); assert.match(call, /\n\s+lastTrade,\n/);
+  const call = src.slice(src.indexOf("const lastTrade = readLastPaperTradeForEngine3V8"), src.indexOf("appendEngine3V8Ledger(dir"));
+  assert.match(call, /strategy1PaperJournalFile\(\)/); assert.match(call, /\n\s+lastTrade,\n/);
 });

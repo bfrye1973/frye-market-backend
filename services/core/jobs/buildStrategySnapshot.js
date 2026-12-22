@@ -51,7 +51,7 @@ import { attachFastImbalanceReactionToConfluence } from "../logic/engine3/fastIm
 import { attachCurrentLevelActionToConfluence } from "../logic/priceAction/currentLevelAction.js";
 import { deriveCandleCompletionTruth } from "../logic/engine3/candleCompletionTruth.js";
 import { fetchEngine3DiagnosticBarStack, fetchEngine3DiagnosticBars } from "../logic/engine3/fetchEngine3DiagnosticBars.js";
-import { listTrades } from "../logic/journal/tradeJournalStore.js";
+import { listTrades, strategy1PaperJournalFile } from "../logic/journal/tradeJournalStore.js";
 import { buildReactionObservation1m } from "../logic/engine3/buildReactionObservation1m.js";
 import { buildReactionValidation5m } from "../logic/engine3/buildReactionValidation5m.js";
 import { buildReactionConfirmation10m } from "../logic/engine3/buildReactionConfirmation10m.js";
@@ -129,10 +129,9 @@ import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.j
 import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../logic/engine26/readManualImbalanceZones.js";
 // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner Dec 18 2026: "the cage and the AI"). ENGINE3_V8_ENABLED = run + publish (shadow).
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
-import { lastTradeFrom as lastTradeForEngine3V8 } from "../logic/engine3/v8/afterClose.js";
 import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
-  appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
+  readLastPaperTrade as readLastPaperTradeForEngine3V8, appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
 import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
 import { resolveContractPreference as resolveEsContractForEngine3V8 } from "../providers/futuresContractSelection.js";
 import {
@@ -9213,8 +9212,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
       } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
       // The last Strategy 1 PAPER trade (read only): after it closes, the midline reaction comes before the next call.
-      let lastTrade = { read: false, trade: null };
-      try { lastTrade = lastTradeForEngine3V8((await listTrades({ symbol, strategyId: s.strategyId, accountMode: "PAPER" }))?.trades, nowMs); } catch { lastTrade = { read: false, trade: null }; }
+      const lastTrade = readLastPaperTradeForEngine3V8(strategy1PaperJournalFile(), { symbol, strategyId: s.strategyId });
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,

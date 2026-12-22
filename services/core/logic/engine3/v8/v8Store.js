@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AFTER_CLOSE_KIND } from "./afterClose.js";
+import { AFTER_CLOSE_KIND, lastTradeFrom } from "./afterClose.js";
 
 const PERSISTENT = "/var/data/replay";
 const KEEP_DAYS = 7;
@@ -46,6 +46,16 @@ export function appendLedger(dir, updates, nowMs = Date.now()) {
     console.error("[E3 V8 LEDGER WRITE ERROR]", err?.message || err);
     return false;
   }
+}
+
+/** The last Strategy 1 PAPER trade from the journal file (read only). A broken file is "not read"; the journal's own reader turns it into an empty list. */
+export function readLastPaperTrade(file, { symbol, strategyId }) {
+  try {
+    if (!fs.existsSync(file)) return { read: true, trade: null, missing: true };
+    const all = JSON.parse(fs.readFileSync(file, "utf8")), up = (x) => String(x ?? "").trim().toUpperCase();
+    if (!Array.isArray(all)) return { read: false, trade: null };
+    return lastTradeFrom(all.filter((t) => up(t?.symbol) === up(symbol) && t?.strategyId === strategyId && up(t?.accountMode) === "PAPER"));
+  } catch { return { read: false, trade: null }; }
 }
 
 /** Latest entry per key (what decideV8 reads). */

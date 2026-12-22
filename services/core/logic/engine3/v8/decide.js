@@ -327,7 +327,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   // healthy. The cage blocks every new GO, both sides, while the count is killed.
   if (engine22?.countKilled === true) endAllOpen("ENGINE22_COUNT_KILLED", now);
   // A GO from before the trade closed is finished with it: the next call has to form after the midline reaction (owner Dec 22).
-  if (fin(after.closedAtMs)) for (const e of [...book.values()]) if (e.status === "LIVE" && e.startMs < after.closedAtMs) saveEnd(e, "TRADE_CLOSED", after.closedAtMs);
+  if (fin(after.closedAtMs)) for (const e of [...book.values()]) if (e.status === "LIVE" && e.startMs < after.closedAtMs) saveEnd(e, "TRADE_CLOSED", Math.min(after.closedAtMs, now));
   if (!healthy || L < 0) {
     return { ...base, call: "WAIT", reasons: [...health, ...(healthy ? ["NOT_AT_THE_ZONE"] : [])], go: { active: false }, entryOk: false,
       allowedCalls: ["WAIT"], ledgerUpdates, facts: { ...factsBase, last10m: bars.slice(-12).map(view10) } };

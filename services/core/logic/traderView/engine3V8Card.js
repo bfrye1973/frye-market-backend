@@ -112,7 +112,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const am = f.activeMove ?? {};
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : zr.owner ?? "NEUTRAL",
-    label, plainEnglish: plain, waitingFor: go ? null : zr.lastChecks?.waiting5m ? "The next 5m candle to follow through." : zr.pending ? "One more 10m close holding the midline." : "A 10m turn candle on the right side of the 10 EMA, confirmed by the next 5m candle.",
+    label, plainEnglish: plain, waitingFor: go ? null : ["WAITING", "WATCHING"].includes(f.afterTrade?.state) ? (f.afterTrade.state === "WAITING" ? "Price to hit the midline (a trade just closed)." : "One side to win the midline (a trade just closed).") : zr.lastChecks?.waiting5m ? "The next 5m candle to follow through." : zr.pending ? "One more 10m close holding the midline." : "A 10m turn candle on the right side of the 10 EMA, confirmed by the next 5m candle.",
     facts, sourceTimestamp: r.asOf ?? null,
     details: {
       zone: z ? `${pts(z.low)}–${pts(z.high)}, midline ${pts(z.midline)}` : null,
