@@ -166,7 +166,7 @@ export function submicroW5Up1218FromUtcV1(anchors) {
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
-    callStatus: d.callStatus ?? null, sixFibs: submicroW5SixFibs1221V1(anchors)} : null;
+    callStatus: d.callStatus ?? null, sixFibs: submicroW5SixFibs1221V1(anchors), simple: submicroCardSimple1221V1(anchors)} : null;
 }
 // Owner 2026-12-21 09:33 AZ ("put all 6 fibs in submicro ... yes and merge it now"): the Submicro W5 UP card shows six W5 boxes and a
 // second structural line (count wrong on a 10m close above W4 + W3 length) from this decision's effectiveFromUtc; earlier views keep the
@@ -174,6 +174,17 @@ export function submicroW5Up1218FromUtcV1(anchors) {
 export const SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID = "submicro-w5-six-fibs-20261221";
 export function submicroW5SixFibs1221V1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : []} : null;
+}
+// Owner 2026-12-21 20:24 AZ ("Rewrite the submicro card like the rest so its easy to read and not confusing bots"): from this decision's
+// effectiveFromUtc the Submicro W5 UP card reads like the MINOR card (plain title, PARENT, NEXT, one levels box, one structural line) and
+// the W5 ceiling line is gone (P1.2 caps W5 only when W3 < W1). Same points, six boxes and touch rules; earlier views keep the #1020 card.
+export const SUBMICRO_CARD_SIMPLE_1221_DECISION_ID = "submicro-card-simple-20261221";
+export function submicroCardSimple1221V1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_CARD_SIMPLE_1221_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,

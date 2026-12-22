@@ -1625,3 +1625,11 @@ Newest at the bottom. One short entry per work session.
 - `docs/engine3/v8ai/LESSONS.md` lesson 1. The wording of STRONG and GETTING HEAVY is the Manager's, from the owner's four names. Facts in `logic/engine3/v8/ai/esMaster.js` (now, 1 h and 6 h ago, last four sessions' high / low / last), from our own es-master-history route, saved with each call. Not read = the bot is told so; the call still happens.
 - Both the live and the next teaching get it. It changes no trade, vote or lock (the 50–61 rule stays on hold, owner Dec 18).
 - Held: the owner has a live short on (19:37). No merge or restart until he is out or says so. This branch includes #1039.
+
+## 2026-12-21 20:40 AZ — Engine 22 Recorder: Submicro card rewritten plain (owner 20:24)
+- Owner 20:23 "Why did you make these cards so confusing? It's confusing Engine 3's AI bot." / 20:24 "Rewrite the submicro card like the rest so its easy to read and not confusing bots" (MINOR card screenshot). Second change to this card today, by the owner's explicit order.
+- Decision `submicro-card-simple-20261221` (switch = effectiveFromUtc, placeholder; the Manager sets it at merge). Title / PARENT / NEXT / levels box / box labels in the MINOR layout; one structural line (W2 7268.00, unchanged). Same six boxes, touches, wave W5 UP, stage.
+- Removed the wrong W5 ceiling (#1020): the 7438.75 line, its wording, `ceilingLine` / `invalidationLines` / `w5MaxBelow`, and the touch-layer count-wrong rule. P1.2 caps W5 only when W3 < W1 (here W3 92.00 > W1 56.75). No 10m close above 7438.75 happened (high so far 7434.50), so it never fired.
+- Frontend (not touched): the "EARLY WARNING — NOT SET" box is hard-coded in Frye-Dashboard `src/pages/rows/RowChart/overlays/Engine22MarketStructureCard.jsx` (INVALIDATION ZONES panel for any card with `structuralReference`); the generic card also shows an Origin row and a Status row (`waveEnd.label`, a reader field, kept).
+- Owner 20:44 "Yes, that's what it should've been the entire time": all six boxes on ONE ruler (W1 from W4). Box 5 = W1 × 1.382 7425.25 (first touched 12/21 07:30 AZ bar, high 7434.50), replacing (W1 start → W3 end) × 0.618 7423.50. Plain card only.
+- Next: reviewer on the head SHA, owner "merge N".

@@ -502,7 +502,42 @@
       "ownerDirected": true,
       "updates": "submicro-w5-up-20261218 (Submicro W5 level boxes and a second structural line only)",
       "decision": "SUBMICRO W5 UP card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Same points as submicro-w5-up-20261218: W1 origin 7236.00 -> W1 7292.75 [56.75]; W2 7268.00; W3 7360.00 [92.00]; W4 7346.75; W5 end CANDIDATE 7383.75. Six W5 boxes, ascending (W4 7346.75 + length x ratio, 0.25 rounding): W1 x 0.382 7368.50 / W1 x 0.618 7381.75 / W1 x 1.000 7403.50 / W1 x 1.272 7419.00 / (W1 origin -> W3 end 124.00) x 0.618 7423.50 / W1 x 1.618 7438.50 = LAST box / ceiling (W5 must stay below 7438.75, else W3 is the shortest). Ratios never above 1.618. Lines: count DEAD on a 10m close below W2 7268.00 (unchanged; Engine 3 reads it via readerInvalidation; alert, not a stop); NEW second structural line: count wrong on a 10m close above 7438.75 (W5 would exceed W3) - owner recounts; alert, not a stop. End confirm (10m close below W4 7346.75, then the owner's yes) and W5-extending (10m close above 7383.75) unchanged. Touches: same rule as 12/18 (completed 10m bar highs from the 12/18 decision time; boxes the W5 end candidate high reached = TOUCHED at that bar close). Minute, Micro, Minor / Intermediate / Primary unchanged. Stop line unchanged (OFF).",
-      "source": "Owner 12/21 09:33 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. Box prices recomputed from the stored points; touches checked against the live-contract ESH7 10m feed (backend /api/v1/futures/ohlc?symbol=ES&timeframe=10m, read-only): 7368.50 first reached 12/18 09:30 AZ (high 7369.75), 7403.50 12/21 02:40 AZ (7405.00), 7419.00 and 7423.50 12/21 07:30 AZ (7434.50); 7438.50 not reached (high so far 7434.50 at 12/21 07:30 AZ); no 10m close above 7438.75."
+      "source": "Owner 12/21 09:33 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. Box prices recomputed from the stored points; touches checked against the live-contract ESH7 10m feed (backend /api/v1/futures/ohlc?symbol=ES&timeframe=10m, read-only): 7368.50 first reached 12/18 09:30 AZ (high 7369.75), 7403.50 12/21 02:40 AZ (7405.00), 7419.00 and 7423.50 12/21 07:30 AZ (7434.50); 7438.50 not reached (high so far 7434.50 at 12/21 07:30 AZ); no 10m close above 7438.75.",
+      "cardSimplifiedBy": "submicro-card-simple-20261221",
+      "cardSimplifiedNote": "From the effectiveFromUtc of submicro-card-simple-20261221 the Submicro W5 card is rewritten in the plain layout of the other cards (short title, PARENT, NEXT, one levels box, one structural line). Same six boxes (price, order, touch status). The W5 ceiling (7438.75 line, count wrong above it, W5 < W3 wording) is removed: WAVE_RULES P1.2 caps W5 only when W3 < W1; here W3 92.00 > W1 56.75. Earlier views keep this card."
+    },
+    {
+      "id": "submicro-card-simple-20261221",
+      "decisionDate": "2026-12-21",
+      "degrees": [
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-22T04:02:00Z",
+      "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-21 20:30 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the #1020 card (submicro-w5-six-fibs-20261221) stays.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "Rewrite the submicro card like the rest so its easy to read and not confusing bots",
+      "ownerQuoteAz": "2026-12-21 20:24",
+      "ownerQuotes": [
+        {
+          "quote": "Why did you make these cards so confusing? It's confusing Engine 3's AI bot.",
+          "az": "2026-12-21 20:23"
+        },
+        {
+          "quote": "Rewrite the submicro card like the rest so its easy to read and not confusing bots",
+          "az": "2026-12-21 20:24",
+          "meaning": "owner order, with a screenshot of the MINOR card as the layout to copy; second change to this card today by the owner's explicit order (two-strikes: owner said do it)"
+        },
+        {
+          "quote": "Yes, that's what it should've been the entire time",
+          "az": "2026-12-21 20:44",
+          "meaning": "owner yes to all six Submicro W5 boxes on ONE ruler, W1 (56.75) from W4 7346.75: box 5 = W1 x 1.382 instead of (W1 start -> W3 end) x 0.618"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "ownerDirected": true,
+      "updates": "submicro-w5-up-20261218 / submicro-w5-six-fibs-20261221 (Submicro W5 card wording and the removed ceiling line only)",
+      "decision": "SUBMICRO W5 UP card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75; the dashboard adds +63.75 to the prices in the text). Same points. Six boxes on ONE ruler, W1 (56.75) from W4 7346.75 (owner 12/21 20:44 AZ: \"Yes, that's what it should've been the entire time\"): W1 x 0.382 7368.50 / W1 x 0.618 7381.75 / W1 x 1.000 7403.50 / W1 x 1.272 7419.00 / W1 x 1.382 7425.25 (7346.75 + 78.43 = 7425.18, 0.25 rounding; replaces (W1 start -> W3 end) x 0.618 7423.50) / W1 x 1.618 7438.50 = last box. Touches by the same rule (completed 10m bar highs from the 12/18 decision time): 7425.25 first reached by the 12/21 07:30 AZ bar (high 7434.50). Card text in the MINOR card layout: title 'SUBMICRO W5 UP — developing from W4 7346.75; end confirmed only on a 10m close below W4 7346.75 + owner's yes'; PARENT 'MINUTE (i) UP — ends when Submicro W5 ends (owner 12/19)'; NEXT 'Correction down after W5 — owner's next count'; levels box 'SUBMICRO W5 UP — PROJECTIONS FROM W4 7346.75'; box labels plain ('W1 × 0.382' ... 'W1 × 1.382', 'W1 × 1.618 — last box'). ONE structural line, unchanged: count DEAD on a 10m close below W2 7268.00 — owner recounts (alert, not a stop); readerInvalidation / mustHold / countDeadLine / killRule unchanged. REMOVED: the W5 ceiling (the 7438.75 line, 'count wrong on a 10m close above 7438.75', 'W5 must stay below 7438.75', 'nothing at or above 7438.75 (W5 < W3)'). Why: WAVE_RULES P1.2 caps W5 only when W3 is shorter than W1; here W3 92.00 > W1 56.75, so W5 may extend past 7438.75. 7438.50 is only the last Submicro box (P3 intraday ratio cap 1.618), not a line. Wave name (W5), direction (UP), stage, levels shape, other degrees and the stop line (OFF) unchanged.",
+      "source": "Owner 12/21 20:23-20:24 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. Checked against the live-contract ESH7 10m feed (backend /api/v1/futures/ohlc ES 10m, read-only, at 2026-12-21 20:27 AZ): high so far 7434.50 (12/21 07:30 AZ), no 10m close above 7438.75, so the removed line never fired."
     },
     {
       "id": "minute-ii-20261218",
