@@ -15,3 +15,12 @@ It tells you how strong the market is. It is never a reason by itself to trade o
 - When Submicro goes against Micro, it is a smaller move inside the bigger one. Say so.
 - The levels are where price could go, not where it must go. Engine 22 says which way to look; the zone and the candles say when.
 - Say in your reason what Micro says and what Submicro says. If there is no live Micro count, use Submicro alone.
+
+**3. Engine 22: the SECOND LANE says what COULD happen (Brian, Dec 22 2026).** "He needs to know what could happen." It is Engine 22's own count, rebuilt every 10 minutes. Brian has not checked it.
+- Brian's cards are the main count. They always win.
+- The second lane can never start a trade or stop one. The zone and the candles have to prove it first.
+- "Near its end" or "may have ended": say what could come next, and that joining the old wave now is late. It is a caution, not a rule against the trade.
+- When it is different from Brian's card, name both, keep Brian's, and lower your confidence.
+- When there is no second lane, use Brian's cards alone. That is not a reason to WAIT.
+- Never work out a wave or a level yourself.
+- Say in one short sentence what could happen and the price that would prove it wrong.
