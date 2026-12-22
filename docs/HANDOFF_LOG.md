@@ -1611,3 +1611,17 @@ Newest at the bottom. One short entry per work session.
 - ENGINE3.md §00 items 2b and 6 first, then code: on = 10 straight 1h closes AND the last 10 on average 20+ pts from the 1h EMA10 (20 is the Manager's number: Dec 16 run 24, Dec 18 run 27, Dec 11 run 13, tonight 7). Wave-5 block against the wave: one 1h close across the EMA10 after the target was touched finishes it (the old "latest close" test is replaced; kept only when the card has no touch time).
 - Replay Dec 14-21 (Engine 3 only, one strong up week, not a profit test): v8.5 14 GOs, 10 reach +20 first, 4 stop first. v8.6 19 GOs, 12 / 5, 2 still open (tonight 17:15 and 18:15 SHORT).
 - 10 closes alone was also reviewed (1aa1bac AGREE), superseded by this commit in the same PR (#1038).
+
+## 2026-12-21 19:40 AZ — Engine 3 Manager: AI bot — new teaching + test job (not live)
+- Owner 19:15 "yes": build the new teaching and test it against the live one. Page: Project doc `claude/ENGINE3_AI_BOT_TEACHING_PAGE_DRAFT_2026-12-21.md`; Engine 22 answered our 16 questions.
+- Why: the bot read wave 5 as near its end until 09:49, then said "7438.50 is still ahead, don't short" from 10:00 on, after two more levels went on the card (#1020). The state now comes from what price reached, worded from the v8 record.
+- `logic/engine3/v8/ai/next/` (prompt, facts), `docs/engine3/v8ai/next/` (TEACHING, EXAMPLES), `jobs/engine3AiTeachingTest.js`, 15 moments in `data/engine3/`. Nothing live imports them (a test checks it). On the owner's switch they replace the live prompt and the old one is deleted.
+- "Near its end" is for wave 5 only (not wave 3). The bot no longer sees the code's own call.
+- Reviewer (db511ef: REQUEST CHANGES) fixed: rails off in the test (both are offered LONG / SHORT / WAIT everywhere, neither sees the code's call); unusable answers count as wrong; the Case 003 exception and range days are back in the teaching; three wrong fact lines; the money cap is a total over reruns and counts failed questions; the job is tested end to end.
+- Next: owner OK to merge (restarts the server), then the ~$2 test in the Render shell, results to the owner before any switch. Engine 22 still owes checked moments for waves 2 and 4 and moves down.
+
+## 2026-12-21 20:00 AZ — Engine 3 Manager: AI bot — ES Master lesson (owner 19:39, watching bot only)
+- Owner 19:35–19:39: "when ES master is in between 50 and 61 it's consolidating but right now it's not consolidating ... price is getting weak"; "keep an eye on the ES master ... that will tell him if market is strong, getting heavy, consolidating or getting weak".
+- `docs/engine3/v8ai/LESSONS.md` lesson 1. The wording of STRONG and GETTING HEAVY is the Manager's, from the owner's four names. Facts in `logic/engine3/v8/ai/esMaster.js` (now, 1 h and 6 h ago, last four sessions' high / low / last), from our own es-master-history route, saved with each call. Not read = the bot is told so; the call still happens.
+- Both the live and the next teaching get it. It changes no trade, vote or lock (the 50–61 rule stays on hold, owner Dec 18).
+- Held: the owner has a live short on (19:37). No merge or restart until he is out or says so. This branch includes #1039.

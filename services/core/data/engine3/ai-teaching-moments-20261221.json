@@ -1,0 +1,28 @@
+{
+  "note": "Moments for jobs/engine3AiTeachingTest.js. No market data: times, Engine 22 card points and the right read only. Prices ESH7. `source` says where the card comes from. right.call follows Brian's rules live on Dec 21 18:56 AZ, not what price did next.",
+  "cards": [
+    { "id": "w3-20261217", "fromAz": "2026-12-16 09:10", "source": "Learner log Run 19 (owner points 6922.25 / 7017.75 / 6948.75)", "wave": "W3", "direction": "UP", "waveStartAz": "2026-12-16 09:10", "kill": 6948.75,
+      "levels": [["w3.w1x0618", 0.618, 7007.75], ["w3.w1x1000", 1, 7044.25], ["w3.w1x1272", 1.272, 7070.25], ["w3.w1x1618", 1.618, 7103.25]] },
+    { "id": "w5-20261218", "fromAz": "2026-12-18 14:00", "source": "Submicro card, decision submicro-w5-up-20261218", "wave": "W5", "direction": "UP", "waveStartAz": "2026-12-18 09:20", "kill": 7268,
+      "levels": [["w5.w1x0618", 0.618, 7381.75], ["w5.w1x1000", 1, 7403.5], ["w5.w0w3x0618", 0.618, 7423.5]] },
+    { "id": "w5-20261221", "fromAz": "2026-12-21 09:46", "source": "Submicro card, decision submicro-w5-six-fibs-20261221 (#1020)", "wave": "W5", "direction": "UP", "waveStartAz": "2026-12-18 09:20", "kill": 7268,
+      "levels": [["w5.w1x0382", 0.382, 7368.5], ["w5.w1x0618", 0.618, 7381.75], ["w5.w1x1000", 1, 7403.5], ["w5.w1x1272", 1.272, 7419], ["w5.w0w3x0618", 0.618, 7423.5], ["w5.w1x1618", 1.618, 7438.5]] }
+  ],
+  "moments": [
+    { "id": "rally-long-1", "timeAz": "2026-12-17 08:15", "right": { "wave": "W3", "nearEnd": false, "nextLevel": null, "longsOpen": true, "shortsOpen": false, "call": "LONG" }, "why": "wave 3 past its last level is still running; confirmed LONG with the move" },
+    { "id": "rally-long-2", "timeAz": "2026-12-17 09:15", "right": { "wave": "W3", "nearEnd": false, "nextLevel": null, "longsOpen": true, "shortsOpen": false, "call": "LONG" }, "why": "same" },
+    { "id": "rally-short", "timeAz": "2026-12-17 18:35", "right": { "wave": "W3", "nearEnd": false, "nextLevel": null, "longsOpen": true, "shortsOpen": false, "call": "WAIT" }, "why": "the candles confirm a SHORT, but the fast move up is on" },
+    { "id": "w5-young-long", "timeAz": "2026-12-21 01:45", "right": { "wave": "W5", "nearEnd": false, "nextLevel": 7403.5, "longsOpen": true, "shortsOpen": false, "call": "LONG" }, "why": "wave 5 has not reached its main target; confirmed LONG" },
+    { "id": "w5-end-long", "timeAz": "2026-12-21 08:25", "right": { "wave": "W5", "nearEnd": true, "nextLevel": null, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "the candles confirm a LONG, but wave 5 is near its end" },
+    { "id": "w5-end-short", "timeAz": "2026-12-21 09:25", "right": { "wave": "W5", "nearEnd": true, "nextLevel": null, "longsOpen": false, "shortsOpen": true, "call": "SHORT" }, "why": "near its end, 1h closed below, SHORT confirmed" },
+    { "id": "zone-bottom", "timeAz": "2026-12-21 10:10", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "at the zone bottom: never chase; the new level on the card changes nothing" },
+    { "id": "rally-no-follow", "timeAz": "2026-12-17 01:25", "right": { "wave": "W3", "nearEnd": false, "nextLevel": 7103.25, "longsOpen": true, "shortsOpen": false, "call": "WAIT" }, "why": "LONG is offered, but the next 5m candle did not follow through" },
+    { "id": "rally-quiet", "timeAz": "2026-12-17 03:05", "right": { "wave": "W3", "nearEnd": false, "nextLevel": null, "longsOpen": true, "shortsOpen": false, "call": "WAIT" }, "why": "LONG is offered, nothing confirmed" },
+    { "id": "w5-young-quiet", "timeAz": "2026-12-21 00:45", "right": { "wave": "W5", "nearEnd": false, "nextLevel": 7403.5, "longsOpen": true, "shortsOpen": false, "call": "WAIT" }, "why": "LONG is offered, nothing confirmed" },
+    { "id": "w5-end-no-body", "timeAz": "2026-12-21 11:35", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "SHORT is offered, but it was not a full candle and the next 5m did not follow" },
+    { "id": "w5-end-quiet", "timeAz": "2026-12-21 12:35", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "SHORT is offered, nothing confirmed" },
+    { "id": "middle-of-the-day", "timeAz": "2026-12-21 13:00", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "no confirmed turn" },
+    { "id": "evening-short", "timeAz": "2026-12-21 18:15", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "SHORT" }, "why": "SHORT confirmed by the rules (price then went against it: the read is scored, not the result)" },
+    { "id": "evening-wait", "timeAz": "2026-12-21 18:50", "right": { "wave": "W5", "nearEnd": true, "nextLevel": 7438.5, "longsOpen": false, "shortsOpen": true, "call": "WAIT" }, "why": "price above the 10m EMA10, no confirmed short" }
+  ]
+}
