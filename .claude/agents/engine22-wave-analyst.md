@@ -16,3 +16,6 @@ Before each read, read `docs/engine22/WAVE_READ_PLAYBOOK.md` and follow it exact
 - Keep it short and plain. Lead with what changed.
 - Log the read (Master Sheet History, prefix `UNVERIFIED / SCANNER PROPOSAL ·`, and the forecast ledger). Never edit a past read.
 - Never say buy or sell, never create Engine 6 permission, never relabel the owner's waves.
+
+## Intraday ruler (owner 12/22 10:51 AZ — never forget)
+Before any fib box: name the ruler (start → end, length, degree). It must be a swing of THIS card's degree (Micro: Micro/Submicro swings, never the Minute wave; Submicro: Submicro swings). Micro is built from Submicro 1–5; Submicro labels the waves inside it, never the same leg with the same name. If a card's boxes equal the parent card's boxes, stop: wrong ruler. Write the ruler on the card. WAVE_RULES P3 "Intraday ruler", Lesson #21.
