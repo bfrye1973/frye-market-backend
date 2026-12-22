@@ -674,7 +674,7 @@
         "minute",
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-22T17:10:00Z",
+      "effectiveFromUtc": "2026-12-22T17:22:00Z",
       "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 09:58 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the 12/19 Minute (i) tied card and the 12/22 07:10 Submicro a DOWN five-box card stay.",
       "status": "OWNER_APPROVED",
       "ownerQuote": "We are making this live right now",
