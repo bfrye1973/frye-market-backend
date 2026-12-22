@@ -261,3 +261,18 @@ test("wave-read-inputs: twoLaneCards reader blocks ride along (ages recomputed a
   const st2 = extractWaveReadState({snapshot: snap(false), ownerAnchors: {source: "OWNER_ANCHORS_FILE", errors: [], document: {}, anchors: []}});
   assert.equal("twoLaneCards" in buildWaveReadInputsResponse(st2, {nowMs: now}), false);
 });
+
+test("E7 hotfix: every {price} under lanes carries displayPrice (Engine 3 v7 / Engine 29 roll translation)", async () => {
+  const { withDisplayPricesV1, withLanesOnCardsV1 } = await import("../logic/engine22/lanes/buildTwoLaneCardsV1.js");
+  const lane = { displayPlus: 63.75, owner: { to: { price: 7256.25 }, from: { price: 7200, displayPrice: 7263.75 } }, bot: { legs: [{ start: { price: 7300 } }] } };
+  const cw = { ownerNov29LowerDegree: { submicro: { wave: "W5" } } };
+  const out = withLanesOnCardsV1(cw, { available: true, degreeOrder: ["submicro"], degrees: { submicro: lane } });
+  const missing = [];
+  const walk = (o, p) => { if (Array.isArray(o)) return o.forEach((x, i) => walk(x, `${p}[${i}]`)); if (!o || typeof o !== "object") return;
+    if (typeof o.price === "number" && typeof o.displayPrice !== "number") missing.push(p); for (const [k, v] of Object.entries(o)) walk(v, `${p}.${k}`); };
+  walk(out.ownerNov29LowerDegree.submicro.lanes, "lanes");
+  assert.deepEqual(missing, []);
+  assert.equal(out.ownerNov29LowerDegree.submicro.lanes.owner.to.displayPrice, 7320);
+  assert.equal(out.ownerNov29LowerDegree.submicro.lanes.owner.from.displayPrice, 7263.75);
+  assert.equal(withDisplayPricesV1({ price: 1 }, null).displayPrice, 1);
+});
