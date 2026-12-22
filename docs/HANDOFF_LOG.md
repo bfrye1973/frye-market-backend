@@ -1655,3 +1655,9 @@ Newest at the bottom. One short entry per work session.
 - Frontend PR switches Submicro + Micro (nodes with owner price labels, card levels, Node Reader panel line). Minute / Minor / Subminute still draw from their older sources (Minute Nov 9 node, Minor degreeStates, Subminute Nov 16): owner to decide.
 - Note: the backend has ~120 closed 10m bars (~20 h), so older nodes are NO_BAR there; the chart re-checks those on its loaded 10m candles.
 - Next: reviewer on the head SHAs, owner preview + "merge" (not while price is in a zone).
+
+## 2026-12-22 ~10:30 AZ — Engine 22 Wave Reader: two-lane cards, Micro + Submicro (owner ~10:00 "update these strategy cards every 10 minutes with 2 different lanes"; 09:53 "making this live right now"; 09:54 "just do submicro and micro")
+- Backend (DESIGN): rule sheet `docs/engine22/TWO_LANE_CARDS_RULE_SHEET.md` + WAVE_RULES P17; `logic/engine22/lanes/buildTwoLaneCardsV1.js` adds `lanes` to the Micro / Submicro cards (owner lane = card unchanged; BOT — UNVERIFIED lane from closed 10m bars in the owner levels' contract: leading wave, RUNNING / NEAR_END / CANDIDATE_END, expected next + zone, six boxes, wrong-if, P1 checks, AI read beside; freshness; agreesWithOwner; `lanes.reader`). wave-read-inputs `twoLaneCards` (reader blocks, ages at read time). One alert per new disagreement on the existing path (`ENGINE22_TRANSITION_ALERTS_ENABLED`, normal priority). Never the gate, never the anchors file.
+- Manager defaults (owner did not answer): disagreement = FLAG ONLY; Engine 3 = EVIDENCE only, no veto.
+- Frontend PR: BOT lane block under the owner content of each laned card.
+- Next: reviewer on the head SHAs, owner "merge" (not while price is in a zone). Minor / Minute: add to `TWO_LANE_DEGREES` when the owner says.

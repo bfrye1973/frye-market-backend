@@ -11,6 +11,7 @@ import {COUNT_GATE_ALERT_KIND, buildCountGateAlert, countGateEvents} from "../ga
 import {STATUS_CHANGE_KIND, statusChangeEventsV1} from "./statusChangeAlertsV1.js";
 import {STANDDOWN_EXTREME_KIND, STANDDOWN_REMINDER_KIND, standDownEventsPathFromAlerts, standDownEventsV1, recordStandDownReceiptV1, refreshStandDownAckV1} from "../gate/standDownV1.js";
 import {getPushoverReceipt} from "../../alerts/pushover.js";
+import {BOT_LANE_ALERT_KIND} from "../lanes/buildTwoLaneCardsV1.js";
 export {STATUS_CHANGE_KIND};
 
 export const TRANSITION_ALERTS_FLAG = "ENGINE22_TRANSITION_ALERTS_ENABLED";
@@ -108,6 +109,7 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
   if (transition?.kind === STATUS_CHANGE_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   if (transition?.kind === COUNT_GATE_ALERT_KIND) return buildCountGateAlert(transition);
+  if (transition?.kind === BOT_LANE_ALERT_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   if (transition?.kind === STANDDOWN_REMINDER_KIND || transition?.kind === STANDDOWN_EXTREME_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
@@ -217,7 +219,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 
 // Sends at most one alert per rule (status changes: per degree + closed 10m bar). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
-  ownerTransitions = null, cards = null, countGate = null, fibLevels = null, standDown = null, env = process.env, send = sendPushover,
+  ownerTransitions = null, cards = null, countGate = null, fibLevels = null, standDown = null, laneEvents = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log, getReceipt = getPushoverReceipt,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
@@ -253,7 +255,9 @@ export async function dispatchTransitionAlertsV1({
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
     // Rule C1 count gate (owner 12/07): one alert per status episode into KILLED or UNKNOWN (id = episode), never for OK.
     const gateEvents = countGateEvents(countGate).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs));
-    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...gateEvents, ...standDownEvents, ...statusEvents]) {
+    // Two-lane cards (owner 12/22): one line per NEW bot-lane disagreement (id = the disagreement), normal priority, same switch.
+    const botLaneEvents = (Array.isArray(laneEvents) ? laneEvents : []).filter(e => e?.kind === BOT_LANE_ALERT_KIND && typeof e.id === "string" && e.alert);
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...gateEvents, ...standDownEvents, ...statusEvents, ...botLaneEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }
@@ -285,7 +289,7 @@ export async function dispatchTransitionAlertsV1({
         // until the owner acknowledges; after that a high-priority reminder (sound, no repeat).
         const pf = t.kind === STANDDOWN_REMINDER_KIND
           ? (t.escalate === true ? {priority: 2, retry: E6_RETRY_SEC, expire: Math.max(60, Math.round((Number(t.intervalMin) || 30) * 60))} : {priority: 1})
-          : t.kind === STATUS_CHANGE_KIND && t.high !== true ? (engine22AlertPriorityConfig(env).set ? {priority: 0} : {}) : alertPriorityFields(env);
+          : (t.kind === STATUS_CHANGE_KIND && t.high !== true) || t.kind === BOT_LANE_ALERT_KIND ? (engine22AlertPriorityConfig(env).set ? {priority: 0} : {}) : alertPriorityFields(env);
         try { res = await send({...buildTransitionAlert(t, cards ?? {}, {repoUrl}), ...pf}); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
         // One line per send attempt (never the token or the user key).
         try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", t.id, pf.priority ?? "default", res?.receipt)); } catch {}

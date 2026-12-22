@@ -20,7 +20,8 @@ import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3
 import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // Engine 22 Knowledge Base (text in git, owner pictures on disk)
 import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
 import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
-import { waveOverlayEnabled } from "./logic/engine22/waveReader/switches.js";
+import { waveOverlayEnabled, waveReaderEnabled } from "./logic/engine22/waveReader/switches.js";
+import { setAiReadSourceV1 } from "./logic/engine22/lanes/aiReadSourceV1.js"; // two-lane cards: AI read shown beside the bot lane
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
 import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
 import path from "path";
@@ -295,6 +296,7 @@ const getWaveReadInputs = () => waveReadInputsHandler.handle({ symbol: "ES" }).t
 const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
   getEngine3Bars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [] });
 setWaveReaderForInputs(engine22WaveReader);
+setAiReadSourceV1(() => (waveReaderEnabled() ? engine22WaveReader.latestSummary?.() ?? null : null)); // owner 12/22: beside the bot lane, never instead
 app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowledge[/images] (open); POST images needs ENGINE22_KNOWLEDGE_OWNER_KEY
 app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect

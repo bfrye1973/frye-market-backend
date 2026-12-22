@@ -65,6 +65,8 @@ import {
 import { buildMicroProjectionBundle } from "../microV2/buildMicroProjectionBundle.js";
 import { buildMicroW2W3TransitionFibs } from "../microV2/buildMicroW2W3TransitionFibs.js";
 import { buildCurrentCardChartV1 } from "../chart/buildCurrentCardChartV1.js";
+import { buildTwoLaneCardsV1, withLanesOnCardsV1, botLaneAlertEventsV1 } from "../lanes/buildTwoLaneCardsV1.js";
+import { latestAiWaveReadV1 } from "../lanes/aiReadSourceV1.js";
 import {
   mergeEngine22MicroSequenceState,
   persistEngine22MicroWaveRuntimeState,
@@ -1992,6 +1994,7 @@ export function buildEngine22WaveStrategy(input = {}) {
   let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
   let standDown = null; // P16: set only for ES futures (owner layer evaluated)
   let countHealth = null; // E1 (owner 12/15): card health, separate from the gate
+  let twoLaneCards = null; // owner 12/22: OWNER lane + BOT lane on the Micro / Submicro cards (evidence only; never the gate)
 
   // Owner-facing Fibonacci touch memory is independent from canonical wave
   // permission, lifecycle, execution and replay. ES quote and existing 10m
@@ -2071,9 +2074,19 @@ export function buildEngine22WaveStrategy(input = {}) {
       // would mix with the shifted window)
       liveContract:contractGuard?.barTranslation ? null : (contractGuard?.barContract ?? null),
     });
+    // Two-lane cards (owner 12/22 ~10:00 AZ; docs/engine22/TWO_LANE_CARDS_RULE_SHEET.md): built after the gate, health and stand-down
+    // from the same closed 10m bars (owner levels' contract); reads the cards, changes none of them, never feeds the gate.
+    try {
+      twoLaneCards = buildTwoLaneCardsV1({cards:currentWavelength?.ownerNov29LowerDegree ?? null, bars10m:ownerIn.bars10m,
+        evaluationTimeMs:context.evaluationTimeMs, barTranslation:ownerIn.barTranslation ?? null, contractsMatch:ownerIn.contractsMatch !== false,
+        aiWaveRead:input?.engine22AiWaveRead !== undefined ? input.engine22AiWaveRead : latestAiWaveReadV1(), symbol:context.symbol});
+    } catch (error) {
+      twoLaneCards = {schema:"engine22.twoLaneCards.v1", available:false, reason:`TWO_LANE_ERROR: ${error?.message || error}`};
+    }
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;
       dispatchTransitionAlertsV1({
+        laneEvents:botLaneAlertEventsV1(twoLaneCards),
         ownerTransitions:cwForAlerts?.ownerTransitions ?? null,
         cards:cwForAlerts?.ownerNov29LowerDegree ?? null,
         countGate,
@@ -2451,7 +2464,12 @@ export function buildEngine22WaveStrategy(input = {}) {
     waveFibState,
     degreeStates: publishedDegreeStates,
     engine22Display: publishedEngine22Display,
-    currentWavelength: publishedCurrentWavelength,
+    // Owner 12/22: the Micro / Submicro cards carry `lanes` (owner lane, BOT — UNVERIFIED lane, freshness, reader block); every
+    // other card field is unchanged.
+    currentWavelength: withLanesOnCardsV1(publishedCurrentWavelength, twoLaneCards),
+    ...(twoLaneCards ? {twoLaneCards:{schema:twoLaneCards.schema, available:twoLaneCards.available === true, reason:twoLaneCards.reason ?? null,
+      degreeOrder:twoLaneCards.degreeOrder ?? [], evaluatedAtUtc:twoLaneCards.evaluatedAtUtc ?? null, policy:twoLaneCards.policy ?? null,
+      readPath:"currentWavelength.ownerNov29LowerDegree.<degree>.lanes", evidenceOnly:true, noExecution:true, noPermissionCreated:true}} : {}),
     // Rule C1 count gate (owner 12/07): Engine 6 reads countGate.status; anything but OK (or missing) = no new trades.
     // Engine 22 removes permission only; it never creates it.
     countGate,
