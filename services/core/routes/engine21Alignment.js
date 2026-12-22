@@ -19,7 +19,7 @@ router.get("/engine21-alignment", async (req, res) => {
   }
 });
 
-// v1: 8 symbols, finished 10m candles, display only. v0 above is unchanged.
+// v1: 8 symbols, 10m + 30m finished candles, live price, display only. v0 above is unchanged.
 router.get("/engine21-alignment/v1", async (_req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store");
