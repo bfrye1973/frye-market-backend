@@ -47,7 +47,7 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low", "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end",
   "submicro.r1218.w1.start", "submicro.r1218.w1.end", "submicro.r1218.w2.low", "submicro.r1218.w3.high", "submicro.r1218.w4.low", "submicro.r1218.w5.high",
   "minute.r1218.i.start", "minute.r1218.w1.start", "minute.r1218.w1.end", "minute.r1218.w2.low", "minute.r1218.w3.high", "minute.r1218.w4.low", "minute.r1218.i.end",
-  "submicro.r1222.w5.high"];
+  "submicro.r1222.w5.high", "micro.r1222.a.end", "submicro.r1222.a.end", "submicro.r1222.b.end"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -252,6 +252,22 @@ export function microIntradayRuler1222FromUtcV1(anchors) {
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callStatus: d.callStatus ?? null, ruler: d.ruler ?? null,
     rollCoefficient: Number.isFinite(k) ? k : null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [],
     recordedLowSoFar: Array.isArray(d.recordedLowSoFar) ? d.recordedLowSoFar : []} : null;
+}
+// Owner 2026-12-22 14:32-14:54 AZ ("Remember, for the submicro, you need an ABC up, like I just did, for every move in the micro." / "And
+// micro A is done. So the best way to do this is update B up on micro, and that will tell you where C submicro should end."): Micro A
+// COMPLETE -> Micro B UP six boxes; Submicro A COMPLETE -> Submicro A-B-C up inside Micro B, C running (c = a from b). Points
+// micro.r1222.a.end / submicro.r1222.a.end / submicro.r1222.b.end. The cards' publish time = the decision time (publishFromUtc).
+export const MICRO_B_SUBMICRO_ABC_1222_DECISION_ID = "micro-b-submicro-abc-20261222";
+export const MICRO_B_SUBMICRO_ABC_1222_ROLES = ["micro.r1222.a.end", "submicro.r1222.a.end", "submicro.r1222.b.end"];
+export function microBSubmicroAbc1222FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_B_SUBMICRO_ABC_1222_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? ""), pub = Date.parse(d.publishFromUtc ?? "");
+  const k = Number(anchors?.contractRoll?.coefficient ?? anchors?.document?.contractRoll?.coefficient);
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, publishUtc: Number.isFinite(pub) && pub <= from ? d.publishFromUtc : d.effectiveFromUtc,
+    quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null, quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null,
+    callStatus: d.callStatus ?? null, rulers: d.rulers ?? null, rollCoefficient: Number.isFinite(k) ? k : null,
+    recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [], recordedHighSoFar: Array.isArray(d.recordedHighSoFar) ? d.recordedHighSoFar : []} : null;
 }
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
