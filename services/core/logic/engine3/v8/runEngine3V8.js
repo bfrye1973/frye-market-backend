@@ -6,6 +6,7 @@
 //   Engine 29's feed for Engine 4 (latest.activeMove + its freshness; another contract than the price feed's = unknown);
 //   the contract name from the PRICE FEED (the contract the candles come from) — never from Engine 29;
 //   the owner zone inventory (next zone);
+//   the last Strategy 1 PAPER trade (after it closes: the midline reaction first, afterClose.js);
 //   the GO ledger (kept on disk by the caller) and this GO's fill (when Engine 8 reports one).
 // Output: { record } — engine3.v8.record.v1 (decide.js). SHADOW: published for the dashboard / Engine 6 to read; nothing
 // uses it for permission until Brian switches it.
@@ -70,7 +71,7 @@ export function activeMoveForV8(feed, contract = null) {
 export function runEngine3V8Cycle({
   engine26LocationCandidate = null, engine26ReactionHandoff = null, engine26Location = null,
   bars5m = [], bars10m = [], currentPrice = null, evaluationTimeMs = null,
-  engine22WaveStrategy = null, engine29Feed = null, zoneInventory = null, ledger = [], fill = null, market = null,
+  engine22WaveStrategy = null, engine29Feed = null, zoneInventory = null, ledger = [], fill = null, lastTrade = null, market = null,
   contract = null, contractSource = null,
 } = {}, cfg = V8_CONFIG) {
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
@@ -97,6 +98,7 @@ export function runEngine3V8Cycle({
     activeMove: activeMoveForV8(engine29Feed, contract),
     engine22,
     fill,
+    lastTrade,
     ledger,
     market,
     // The contract comes from the PRICE FEED (the contract the candles are from), never from Engine 29 (Engine 6 Manager, Dec 18).

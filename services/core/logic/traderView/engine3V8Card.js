@@ -12,6 +12,7 @@ const HOW = { CONFIRMATION_10M_EMA: "confirmed: 10m turn past the 10 EMA + the n
 const LOCK_WORDS = {
   ENGINE22_COUNT_OK: "Engine 22 count OK", NOT_AT_END_OF_WAVE5: "Not at the end of wave 5", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "1h line ready",
   NOT_AGAINST_1H_EMA: "Not against the 1h EMA10 run", RIGHT_SIDE_OF_10M_EMA: "Right side of the 10m EMA10", WAVE5_NEEDS_1H_TURN: "Wave 5 almost done: 1h turn first", LOCATION: "Inside the zone, with room",
+  MIDLINE_AFTER_CLOSED_TRADE: "After a closed trade: midline first",
 };
 const REASON_WORDS = {
   NO_SIDE_HAS_TAKEN_THE_MIDLINE: "nobody has taken the midline yet", NOT_AT_THE_ZONE: "price is not at a zone", NO_ZONE: "no zone from Engine 26",
@@ -22,6 +23,7 @@ const plainReason = (s) => {
   if (REASON_WORDS[x]) return REASON_WORDS[x];
   if (x.startsWith("WAITING_FOR_HOLD:")) return x.replace(/^WAITING_FOR_HOLD:\s*/, "").replace(/^(LONG|SHORT)/, (m) => (m === "LONG" ? "buyers" : "sellers"));
   if (x.startsWith("WAITING_FOR_5M:") || x.startsWith("NO_CONFIRMATION:")) return x.replace(/^[A-Z0-9_]+:\s*/, "");
+  if (x.startsWith("AFTER_CLOSED_TRADE:")) return x.replace(/^[A-Z_]+:\s*/, "");
   if (x.startsWith("NEGOTIATING")) return "negotiating at the midline — neutral, big move likely soon";
   return x.replace(/_/g, " ").toLowerCase();
 };
@@ -110,7 +112,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const am = f.activeMove ?? {};
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : zr.owner ?? "NEUTRAL",
-    label, plainEnglish: plain, waitingFor: go ? null : zr.lastChecks?.waiting5m ? "The next 5m candle to follow through." : zr.pending ? "One more 10m close holding the midline." : "A 10m turn candle on the right side of the 10 EMA, confirmed by the next 5m candle.",
+    label, plainEnglish: plain, waitingFor: go ? null : ["WAITING", "WATCHING"].includes(f.afterTrade?.state) ? (f.afterTrade.state === "WAITING" ? "Price to hit the midline (a trade just closed)." : "One side to win the midline (a trade just closed).") : zr.lastChecks?.waiting5m ? "The next 5m candle to follow through." : zr.pending ? "One more 10m close holding the midline." : "A 10m turn candle on the right side of the 10 EMA, confirmed by the next 5m candle.",
     facts, sourceTimestamp: r.asOf ?? null,
     details: {
       zone: z ? `${pts(z.low)}–${pts(z.high)}, midline ${pts(z.midline)}` : null,
