@@ -2449,7 +2449,14 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
   const endBarCloseUtc = (() => { const ms = Date.parse(`${p5.dateAz}T${String(p5.timeAz).padStart(5, "0")}:00-07:00`); return Number.isFinite(ms) ? new Date(ms + 600000).toISOString() : null; })();
   // Owner 12/21 09:33 AZ (decision submicro-w5-six-fibs-20261221, from its effectiveFromUtc): six W5 boxes, ascending; the W1 x 1.618
   // box is the LAST box / ceiling (below the W4 + W3 cap). Earlier views keep the three 12/18 boxes.
-  const six = dec.sixFibs && t >= dec.sixFibs.fromMs ? dec.sixFibs : null;
+  // Owner 12/21 20:24 AZ (decision submicro-card-simple-20261221, from its effectiveFromUtc): "Rewrite the submicro card like the rest so
+  // its easy to read and not confusing bots" -> the MINOR card layout: plain title, PARENT, NEXT, one levels box with plain box labels,
+  // ONE structural line (W2 count dead). The W5 ceiling is gone: P1.2 caps W5 only when W3 < W1 (here W3 > W1), so no line above the
+  // last box; W1 x 1.618 is only the last Submicro box (P3 intraday cap). Same six boxes (price, order, touches); earlier views unchanged.
+  const simple = dec.simple && t >= dec.simple.fromMs ? dec.simple : null;
+  const six = simple ? (dec.sixFibs ?? simple) : dec.sixFibs && t >= dec.sixFibs.fromMs ? dec.sixFibs : null;
+  const plain = { "w5.w1x0382": "W1 × 0.382", "w5.w1x0618": "W1 × 0.618", "w5.w1x1000": "W1 × 1.000", "w5.w1x1272": "W1 × 1.272",
+    "w5.w0w3x0618": "W1 start → W3 end × 0.618", "w5.w1x1618": "W1 × 1.618 — last box" };
   const defs = six ? [{ key: "w5.w1x0382", ratio: 0.382, base: L1, basis: "W1" }, { key: "w5.w1x0618", ratio: 0.618, base: L1, basis: "W1" },
     { key: "w5.w1x1000", ratio: 1, base: L1, basis: "W1" }, { key: "w5.w1x1272", ratio: 1.272, base: L1, basis: "W1" },
     { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" }, { key: "w5.w1x1618", ratio: 1.618, base: L1, basis: "W1", ceiling: true }]
@@ -2457,14 +2464,14 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
     { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" }];
   const levels = defs.map(x => { const price = tick(W4 + x.base * x.ratio);
     const hit = p5.price >= price;
-    return { key: x.key, ratio: x.ratio, label: `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}${x.ceiling ? ` — LAST box / ceiling (W5 must stay below ${f2(cap)})` : ""}`,
-      price, basis: x.basis, levelType: "W5_PROJECTION_FROM_W4", ...(x.ceiling ? { lastBox: true, ceiling: true } : {}),
+    return { key: x.key, ratio: x.ratio, label: simple ? plain[x.key] : `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}${x.ceiling ? ` — LAST box / ceiling (W5 must stay below ${f2(cap)})` : ""}`,
+      price, basis: x.basis, levelType: "W5_PROJECTION_FROM_W4", ...(x.ceiling ? (simple ? { lastBox: true } : { lastBox: true, ceiling: true }) : {}),
       status: hit ? "TOUCHED" : "WATCH", notWaveEnding: false,
       ...(hit ? { touchedAt: endBarCloseUtc, touchedAtUtc: endBarCloseUtc, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_CALL_W5_HIGH",
         touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: p5.price } } : {}) }; })
-    .filter(l => l.price < cap).sort((a, b) => a.price - b.price).slice(0, 6);
+    .filter(l => simple || l.price < cap).sort((a, b) => a.price - b.price).slice(0, 6);
   if (!levels.length) return cards;
-  const ceilingLine = six ? { price: cap, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(cap)}`, status: "WATCHING", fromUtc: six.fromUtc,
+  const ceilingLine = six && !simple ? { price: cap, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(cap)}`, status: "WATCHING", fromUtc: six.fromUtc,
     ruleId: "SUBMICRO_W5_COUNT_WRONG_ABOVE_W3_CAP", alertOnly: true, notAStop: true,
     label: `Count wrong on a 10m close above ${f2(cap)} (W5 would exceed W3) — owner recounts; alert, not a stop.` } : null;
   const dead = { price: p2.price, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(p2.price)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_W5_COUNT_DEAD_BELOW_W2",
@@ -2476,15 +2483,17 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
   const stopOff = cards.submicro?.killRule ?? { price: p0.price, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(p0.price)}`, ownerRemoved: true,
     label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
   // ownerDecision stays the 12/18 decision (the touch layer counts bars from its time); the six-box update carries its own publish time.
-  const pubAt = six ? six.fromUtc : dec.fromUtc;
+  const pubAt = simple ? simple.fromUtc : six ? six.fromUtc : dec.fromUtc;
   const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] }, publishFromUtc: pubAt, publishedAtUtc: pubAt,
     ...(six ? { levelsUpdate: { id: six.id, fromUtc: six.fromUtc, quote: six.quote, quoteAz: six.quoteAz, quotes: six.quotes ?? [] } } : {}),
+    ...(simple ? { cardUpdate: { id: simple.id, fromUtc: simple.fromUtc, quote: simple.quote, quoteAz: simple.quoteAz, quotes: simple.quotes ?? [] } } : {}),
     callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
   const submicro = { degree: "submicro", activeWave: "W5", direction: "UP", stage: SUBMICRO_W5_UP_1218_STAGE, status: "SUBMICRO_W5_END_CANDIDATE",
-    headline: `SUBMICRO W5 UP — END CANDIDATE ${f2(p5.price)} (owner confirms after a 10m close below W4 ${f2(W4)}); count from ${f2(p0.price)}`,
-    parentDegree: null, parentWave: null, parentLabel: "Parent not labelled (owner's next count)", parentConfirmed: false,
+    headline: simple ? `SUBMICRO W5 UP — developing from W4 ${f2(W4)}; end confirmed only on a 10m close below W4 ${f2(W4)} + owner's yes`
+      : `SUBMICRO W5 UP — END CANDIDATE ${f2(p5.price)} (owner confirms after a 10m close below W4 ${f2(W4)}); count from ${f2(p0.price)}`,
+    parentDegree: null, parentWave: null, parentLabel: simple ? "MINUTE (i) UP — ends when Submicro W5 ends (owner 12/19)" : "Parent not labelled (owner's next count)", parentConfirmed: false,
     w1: { low: at(p0), high: at(p1), length: L1 }, w2Low: at(p2), w3High: { ...at(p3), waveEndStatus: "CANDIDATE" }, w4Low: at(p4),
-    w5High: { ...at(p5), waveEndStatus: "CANDIDATE" }, w3: { origin: p2.price, high: p3.price, length: L3, w1Length: L1 }, w5MaxBelow: cap,
+    w5High: { ...at(p5), waveEndStatus: "CANDIDATE" }, w3: { origin: p2.price, high: p3.price, length: L3, w1Length: L1 }, ...(simple ? {} : { w5MaxBelow: cap }),
     waveEnd: { status: "CANDIDATE", wave: "W5", price: p5.price, dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, scope: "SUBMICRO_W5", publishedAtUtc: dec.fromUtc,
       label: `W5 end CANDIDATE ${f2(p5.price)}: confirmed only after a 10m close below W4 ${f2(W4)} and the owner's yes` },
     waves: [{ wave: 1, mark: "1", from: at(p0), to: at(p1), length: L1, status: "COMPLETE" },
@@ -2493,15 +2502,15 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
       { wave: 4, mark: "4", from: { price: p3.price }, to: at(p4), length: tick(p3.price - p4.price), status: "COMPLETE", note: "W4 depth below the 0.236 norm (P7): weak point" },
       { wave: 5, mark: "5", from: { price: W4 }, to: at(p5), length: L5, status: "END_CANDIDATE" }],
     fibMethod: "W5_PROJECTION_FROM_W4", fibSource: "engine22.submicroW5Up1218",
-    levelsLabel: six ? `W5 BOXES from W4 ${f2(W4)}: W1 x 0.382 / W1 x 0.618 / W1 x 1.0 / W1 x 1.272 / (W1 origin -> W3 end) x 0.618 / W1 x 1.618 = LAST box (ceiling); nothing at or above ${f2(cap)} (W5 < W3)`
+    levelsLabel: simple ? `SUBMICRO W5 UP — PROJECTIONS FROM W4 ${f2(W4)}` : six ? `W5 BOXES from W4 ${f2(W4)}: W1 x 0.382 / W1 x 0.618 / W1 x 1.0 / W1 x 1.272 / (W1 origin -> W3 end) x 0.618 / W1 x 1.618 = LAST box (ceiling); nothing at or above ${f2(cap)} (W5 < W3)`
       : `W5 BOXES from W4 ${f2(W4)}: W1 x 0.618 / W1 x 1.0 / (W1 origin -> W3 end) x 0.618; nothing at or above ${f2(cap)} (W5 < W3)`, levels,
     invalidation: dead, mustHold: dead, readerInvalidation: dead, countDeadLine: dead, endConfirm: confirm, w5Extending: extending,
     ...(ceilingLine ? { ceilingLine, invalidationLines: [dead, ceilingLine] } : {}),
     structuralReference: p2.price, structuralReferenceLabel: dead.label, killRule: stopOff,
-    expectedNext: { active: true, after: "W5 END CONFIRMED", label: "Correction DOWN after W5 (owner's next count; no numbers yet)" },
-    next: { status: "AFTER_W5", label: "NEXT: correction DOWN after W5 — owner's next count; no numbers yet",
+    expectedNext: { active: true, after: "W5 END CONFIRMED", label: simple ? "Correction down after W5 — owner's next count" : "Correction DOWN after W5 (owner's next count; no numbers yet)" },
+    next: { status: "AFTER_W5", label: simple ? "Correction down after W5 — owner's next count" : "NEXT: correction DOWN after W5 — owner's next count; no numbers yet",
       rows: [{ wave: "A", mark: "A", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "Correction after W5 (display only; owner labels)", levels: [] }], levels: [] },
-    supersedes: { stage: cards.submicro?.stage ?? null }, ...pub,
+    supersedes: { stage: cards.submicro?.stage ?? null }, ...pub, ...(simple ? { plainCard1221: true } : {}),
     submicroW5Up1218: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
   return { ...cards, submicro };
 }
