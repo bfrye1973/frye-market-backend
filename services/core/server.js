@@ -74,6 +74,7 @@ import tradeJournalRouter from "./routes/tradeJournal.js";
 import { engine15AlertsRouter } from "./routes/engine15Alerts.js";
 import runShelvesJobRouter from "./routes/runShelvesJob.js";
 import engine21AlignmentRoute from "./routes/engine21Alignment.js";
+import { startEngine21AlignmentHistory } from "./logic/engine21AlignmentHistory.js"; // saves closed readings (record only)
 import engine25MarketHealthRouter from "./routes/engine25MarketHealth.js";
 import engine25EsOverlayRouter from "./routes/engine25EsOverlay.js";
 import engine25CompositeOverlayRouter from "./routes/engine25CompositeOverlay.js";
@@ -560,6 +561,7 @@ app.listen(PORT, HOST, () => {
   try { startHistoryImport(); } catch (e) { console.error("[engine18-history-import] start failed:", e?.message || e); }
   // Shared ES bar archive: once a day in the 14:05-14:55 AZ maintenance break; off unless ES_BAR_ARCHIVE_ENABLED=yes.
   setInterval(() => { maybeRunEsBarArchive(); }, 5 * 60 * 1000).unref();
+  try { const h = startEngine21AlignmentHistory(); console.log("[engine21-history] startup", JSON.stringify({ enabled: h.enabled })); } catch (e) { console.error("[engine21-history] start failed:", e?.message || e); }
   console.log("- /api/health  (Render healthcheck)");
   console.log("- /healthz");
   if(process.env.ENGINE2C_GITHUB_TOKEN || process.env.LIVE_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.ENGINE2C_HISTORY_BUNDLE_URL){

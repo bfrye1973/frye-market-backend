@@ -135,9 +135,9 @@ async function fetchBars(path) {
   return data;
 }
 
-export async function computeEngine21AlignmentV1({ nowMs = Date.now(), getBars = fetchBars } = {}) {
-  // One fetch per symbol feeds both frames and the price, so they can never come from different data.
-  const feeds = await Promise.all(
+// One fetch per symbol feeds both frames and the price, so they can never come from different data.
+export function loadFeeds(getBars = fetchBars) {
+  return Promise.all(
     SYMBOLS_V1.map(async (def) => {
       try {
         return { def, bars: await getBars(def.path) };
@@ -146,18 +146,26 @@ export async function computeEngine21AlignmentV1({ nowMs = Date.now(), getBars =
       }
     })
   );
+}
+
+// The reading for one finished candle. Bars after that candle are ignored (no lookahead).
+export function readFrame(feeds, candle, frameSec) {
+  return {
+    candleClose: new Date((candle + frameSec) * 1000).toISOString(),
+    ...summarize(
+      feeds.map(({ def, bars, reason }) => ({
+        ...readSymbol(def, bars, candle, frameSec),
+        ...(reason ? { reason } : {}),
+      }))
+    ),
+  };
+}
+
+export async function computeEngine21AlignmentV1({ nowMs = Date.now(), getBars = fetchBars } = {}) {
+  const feeds = await loadFeeds(getBars);
   const frames = {};
   for (const [tf, frameSec] of Object.entries(FRAMES)) {
-    const lastCandle = latestFinishedCandle(nowMs, frameSec);
-    frames[tf] = {
-      candleClose: new Date((lastCandle + frameSec) * 1000).toISOString(),
-      ...summarize(
-        feeds.map(({ def, bars, reason }) => ({
-          ...readSymbol(def, bars, lastCandle, frameSec),
-          ...(reason ? { reason } : {}),
-        }))
-      ),
-    };
+    frames[tf] = readFrame(feeds, latestFinishedCandle(nowMs, frameSec), frameSec);
   }
   return {
     ok: true,

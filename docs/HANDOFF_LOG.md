@@ -1703,3 +1703,8 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-22 — Engine 21 Manager (Claude): save every closed alignment reading (NOT MERGED)
+- #1055 (backend) and Frye-Dashboard #376 are live since 12:08 AZ.
+- New: every closed 10m / 30m reading is saved from Dec 22 on, record only (`docs/engines/ENGINE21.md`, "Saved readings"). Engine 3 can read `/api/v1/engine21-alignment/v1/history`.
+- Seen after the #1055 restart: Engine 25 served Dec 16 data for about 4 minutes until its next refresh (12:07 to 12:11 AZ). For the backend 1 downtime project.
