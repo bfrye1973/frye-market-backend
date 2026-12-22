@@ -403,17 +403,27 @@ export function buildBotDrivenCardV1({ownerCard, degree = "submicro", bars = [],
 export function withBotDrivenLaneV1(lane, card, k = null) {
   if (!lane || !card?.botDriven) return lane;
   const bd = card.botDriven;
-  const bot = {available: true, status: bd.status === "COUNT_BROKEN_RECOUNT_NEXT_BAR" ? "WRONG_IF_FIRED" : bd.status, drivenByBot: true,
-    leading: {wave: card.activeWave, direction: card.direction, status: bd.waveStatus, text: `${card.activeWave} ${card.direction} from ${f2(bd.leading.start.displayPrice)} (${bd.status}, bot-driven card)`},
-    expectedNext: {wave: card.expectedNext.wave, direction: card.expectedNext.direction, text: `${card.expectedNext.wave} ${card.expectedNext.direction}`},
+  const status = bd.status === "COUNT_BROKEN_RECOUNT_NEXT_BAR" ? "WRONG_IF_FIRED" : bd.status === "UNKNOWN" ? "UNKNOWN" : bd.waveStatus;
+  // Same shapes as the bot lane of buildTwoLaneCardsV1 (Engine 3 v8 ai/secondLane.js reads leading.start / extreme, wrongIf, expectedNext).
+  const zone = (() => {
+    const len = bd.leading.lengthPts, ext = bd.leading.extreme.price, nd = card.expectedNext.direction, sgn = nd === "UP" ? 1 : -1, nx = card.expectedNext.wave;
+    if (!(len > 0) || !(RETRACE.has(nx) || nx === "W2" || nx === "W4")) return null;
+    const a = tick(ext + sgn * len * 0.382), b = tick(ext + sgn * len * 0.618), m = tick(ext + sgn * len * 0.5);
+    const lo = Math.min(a, b), hi = Math.max(a, b), d = p => (Number.isFinite(k) ? tick(p + k) : p);
+    return {low: lo, mid: m, high: hi, lowDisplay: d(lo), midDisplay: d(m), highDisplay: d(hi), basis: `0.382–0.618 retrace of ${card.activeWave} (provisional, from the running extreme)`};
+  })();
+  const bot = {available: true, status, drivenByBot: true,
+    leading: {wave: card.activeWave, direction: card.direction, status, start: {...bd.leading.start}, extreme: {...bd.leading.extreme}, lengthPts: bd.leading.lengthPts,
+      text: `${card.activeWave} ${card.direction} from ${f2(bd.leading.start.displayPrice)}, ${card.direction === "UP" ? "high" : "low"} so far ${f2(bd.leading.extreme.displayPrice)} (${bd.status}, bot-driven card)`},
+    expectedNext: {wave: card.expectedNext.wave, direction: card.expectedNext.direction, text: `${card.expectedNext.wave} ${card.expectedNext.direction}`, zone},
     wrongIf: {price: card.killRule.price, displayPrice: card.killRule.displayPrice ?? card.killRule.price, rule: card.killRule.rule,
       displayRule: `10m close ${sideWord(card.killRule.type)} ${f2(card.killRule.displayPrice ?? card.killRule.price)}`},
     boxes: card.levels, legs: bd.legs};
   const agrees = lane.owner?.available ? (bot.leading.wave === lane.owner.wave && bot.leading.direction === lane.owner.direction ? "yes" : "no") : "none";
-  const owner = lane.owner?.available ? {...lane.owner, wrongIf: lane.owner.wrongIf ? {price: lane.owner.wrongIf.price, rule: lane.owner.wrongIf.rule} : null} : lane.owner;
-  const reader = buildReaderBlockV1({owner, bot, agrees, freshness: lane.freshness ?? {stale: bd.freshness.stale}, k});
-  if (reader.owner?.wrongIf && lane.reader?.owner?.wrongIf) reader.owner.wrongIf = lane.reader.owner.wrongIf;
-  return {...lane, bot, drivenByBot: true, agreesWithOwner: agrees, disagreement: null, reader: {...reader, drivenByBot: true}};
+  const freshness = {...(lane.freshness ?? {}), stale: lane.freshness?.stale === true || bd.freshness.stale === true};
+  const reader = buildReaderBlockV1({owner: lane.owner ?? {available: false}, bot, agrees, freshness, k});
+  if (lane.reader?.owner) reader.owner = lane.reader.owner;
+  return {...lane, bot, freshness, drivenByBot: true, agreesWithOwner: agrees, disagreement: null, reader: {...reader, drivenByBot: true}};
 }
 
 // ---- Server disk: store, append-only log, grades (live evaluations only) ----------------------------------------------------------

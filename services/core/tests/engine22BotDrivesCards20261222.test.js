@@ -248,7 +248,7 @@ test("readers (E7): the bot card keeps the field shapes, W1-W5 / A-C names, six 
   for (const f of ["mustHold", "parentMustHold", "invalidation", "aWrongIf", "structuralReference"]) assert.equal(c[f], undefined, f);
 });
 
-test("two-lane reader block on a bot-driven degree: bot side = the driven count, no disagreement flag, no disagreement alert", () => {
+test("two-lane reader block on a bot-driven degree: bot side = the driven count, no disagreement flag, no disagreement alert", async () => {
   const bars = barsOf(TODAY), now = lastClose(bars) + MIN;
   const lane = buildDegreeLanesV1({card: ownerCard(), degree: "submicro", bars: closedBarsV1(bars, now), nowMs: now, k: K, contracts: {levels: "ESZ6", bars: "ESH7"}});
   const r = drive(bars, {now});
@@ -258,6 +258,14 @@ test("two-lane reader block on a bot-driven degree: bot side = the driven count,
   assert.equal(out.reader.bot.wrongIf.price, r.card.killRule.price);
   assert.equal(out.reader.bot.expectedNext, `${r.card.expectedNext.wave} ${r.card.expectedNext.direction}`);
   assert.equal(botLaneAlertEventsV1({available: true, degreeOrder: ["submicro"], degrees: {submicro: out}}).length, 0);
+  // Engine 3 v8 AI second-lane reader (#1056, ai/secondLane.js) reads the driven lane: same wave, start / extreme on the chart contract.
+  const {readSecondLane} = await import("../logic/engine3/v8/ai/secondLane.js");
+  const sl = readSecondLane({engine22WaveStrategy: {currentWavelength: {ownerNov29LowerDegree: {submicro: {...r.card, lanes: out}}}}, now});
+  assert.equal(sl.submicro.read, true, sl.submicro.reason);
+  assert.equal(sl.submicro.wave, "C");
+  assert.equal(sl.submicro.start, 7323 + K);
+  assert.equal(sl.submicro.extreme, 7265 + K);
+  assert.deepEqual(sl.submicro.wrongIf, {price: 7370.75 + K, side: "above"});
 });
 
 test("switch off = byte-identical: the same object back, no file written, no events", () => {
