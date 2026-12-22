@@ -1703,3 +1703,8 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-22 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 22 (−29). 7390–7428: overnight on the midline (+3.6), then parked on 7400 from above (−11.2, A4 +1). 7335.25–7373.25: RTH fight +4.4, two partial visits +16.1 / +12.3. Day avg 9.5 (4.0 for the two full fights); running 11.3 over 40 visits. Dec 18 and Dec 21 not graded (no saved note).
+- PAPER short at the 7409 midline: T1 edge reached, +$385 — zone helped. Late T1 booking (~65 min) and profit-lock exit for Coach / Engine 8. No Analyst runs; zones file unchanged.
+- No new auto lesson. Still for the owner: gap parking (rule 7; 7373.25–7390 today), lesson 7 vs file, shallow-edge-turn scoring.
