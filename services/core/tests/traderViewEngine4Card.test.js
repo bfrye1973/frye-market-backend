@@ -62,3 +62,19 @@ test("market closed keeps the last 2 bars and the last read, no 'Bar to beat (cl
   assert.ok(!s.facts.some((f) => f.label === "Bar to beat"));
   assert.ok(!/not usable|\[/.test(s.details["last read"]));
 });
+
+test("owner Dec 21: the checks are also in the facts boxes; confirmed shows the confirming pair; no-side bar says 'no side'", () => {
+  const b1 = bar(20, "BUYERS", 1.4, true), b2 = bar(15, "BUYERS", 1.1, true);
+  const v8 = { ok: true, state: "BUYERS_CONFIRMED", side: "BUYERS", bar1: b1, bar2: b2,
+    lastConfirmedBySide: { BUYERS: { confirmedAtBarCloseMs: b2.closeTimeMs }, SELLERS: null },
+    recentBars: [b1, b2, bar(10, null, 1.06, false), bar(5, "SELLERS", 0.73, false)] };
+  const s = buildParticipationV8New({ node: node(v8, null), section, nowMs: T });
+  const labels = s.facts.map((f) => f.label);
+  assert.ok(labels.some((l) => l.startsWith("✓ Confirming bar 1")), labels.join(" | "));
+  assert.ok(labels.some((l) => l.startsWith("✓ Confirming bar 2")));
+  assert.ok(labels.some((l) => l.startsWith("✗ Latest bar")));
+  assert.ok(labels.includes("Memory (this visit)"));
+  const quiet = buildParticipationV8New({ node: node({ ok: true, state: "WATCHING", recentBars: [bar(10, null, 1.06, false), bar(5, "SELLERS", 0.73, false)] }, null), section, nowMs: T });
+  assert.equal(quiet.cage[0].blocks, "no side");
+  assert.equal(quiet.cage[1].blocks, "needs 1.0×");
+});
