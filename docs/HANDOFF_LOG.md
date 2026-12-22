@@ -1641,3 +1641,9 @@ Newest at the bottom. One short entry per work session.
 - NOT changed (flagged for the owner): the Minute card still shows (i) UP developing with its end tied to the old Submicro W5 candidate 7383.75 (owner 12/19 lock "minute 1 will end when submicro 1-5 end"); it needs its own owner word. The Submicro card was also changed twice on 12/21 (#1020, #1041); this change is a new owner order, not a patch of those.
 - Touches before the decision time are recorded in the decision (`recordedTouches`, `recordedLowSoFar`) so the 10m window cannot drop them. Test: `engine22SubmicroMicroADown1222.test.js`.
 - Next: reviewer on the head SHA, owner "merge N" (not while price is in a zone).
+
+## 2026-12-22 08:15 AZ — Engine 3 Manager: AI bot reads MICRO and SUBMICRO together (owner 08:05, watching bot only)
+- Owner 08:05: "I want your bot to start looking at micro and submicro. Tell them micro is a bigger picture ... Submicro are the 3 sublevels for micro."
+- `logic/engine3/v8/ai/microCard.js`: Engine 22's Micro card through the one shared reader (`readSubmicroCard`; same contract roll, publish-time and fail-closed rules), as `facts.engine22.micro`. `decide.js` never reads it; a test proves the record is the same with any Micro card. Lesson 2 in `docs/engine3/v8ai/LESSONS.md`; both teachings show Micro first.
+- Note: WAVE_RULES says a zigzag A has five waves inside; the owner reads three Submicro legs. The lesson follows the owner.
+- Night of Dec 21: GO SHORT 21:05 → PAPER short 3 MES filled 21:20 at 7408.25, closed 07:15 at +77 pts, +$385. The GO ledger still says NO_FILL_60_MIN because the fill is not passed to Engine 3 (`fill: null`, audit Dec 21): open item. Target 1 (7373.25) was reached 06:00 and booked 07:15: question for Engine 9.

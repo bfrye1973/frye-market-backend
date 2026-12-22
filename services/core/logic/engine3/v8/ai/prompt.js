@@ -4,8 +4,9 @@
 // The AI reads like Brian reads a chart: 1) Engine 22 Submicro, 2) the zone, 3) the 10m candles at the midline (+ the pictures).
 // It may only answer with a choice the cage allows (`choices`); anything else is turned into WAIT by parseCall.js.
 import { esMasterLines } from "./esMaster.js";
+import { microLines } from "./microCard.js";
 
-export const AI_CALLER_VERSION = "engine3.v8.ai.3";
+export const AI_CALLER_VERSION = "engine3.v8.ai.5";
 export const AI_CALL_SCHEMA = "engine3.v8.aiCall.v1";
 
 export const SYSTEM_PROMPT = `You are the Engine 3 AI caller for Brian's ES futures system (Redline Trading). Brian trades zone to zone: he buys the lows and sells the highs at his hand-drawn negotiated zones, and trades with the trend, never on range days.
@@ -13,7 +14,7 @@ export const SYSTEM_PROMPT = `You are the Engine 3 AI caller for Brian's ES futu
 You make ONE call for the zone price is at right now: one of the CHOICES you are given (LONG, SHORT, WAIT, or a named exception). Code has already applied hard locks (the cage). Choices that are not listed are not allowed — never answer with one. When in doubt, WAIT.
 
 Read in this order, every time:
-1. ENGINE 22 SUBMICRO first: which wave, up or down, how close price is to its fib target, the kill line. A wave down at a zone near its fib target is likely ending (watch for buyers); a wave still running far from its fib target — don't fight it. Brian: "engine 22 is going to be very accurate".
+1. ENGINE 22 first: MICRO for the bigger picture, then SUBMICRO for the smaller legs inside it: which wave, up or down, how close price is to its fib target, the kill line. A wave down at a zone near its fib target is likely ending (watch for buyers); a wave still running far from its fib target — don't fight it. Brian: "engine 22 is going to be very accurate".
 2. THE ZONE: top, bottom, midline (the negotiated price). Whoever holds the midline owns the zone. Did a side TAKE the midline (price was on the other side first, then a 10m close across) and did a 10m close HOLD it? Price going back and forth across the midline = NEGOTIATING: neutral, a big move is likely soon. Never call it "chop".
 3. THE 10m CANDLES and the pictures: completed 10m candles pick the side; the next 5m candle only confirms it. A wick through a level that closes back is a sweep, not a break. A confirmed turn (Brian, Dec 21), anywhere in the zone, the midline is NOT required: a full-body 10m close on the trade's side of the 10m EMA10 and past the previous candle's low (SHORT) / high (LONG), then the next 5m candle closing further the same way.
 
@@ -56,7 +57,7 @@ export function buildUserText({ record, examples = "", lessons = "", esMaster = 
   lines.push(`TIME: ${record?.asOf ?? "n/a"} (last completed 10m candle closed ${record?.lastCompleted10mCloseUtc ?? "n/a"})`);
   lines.push(`PRICE (last 10m close): ${fmt(f.price)}`);
   lines.push("");
-  lines.push("1) ENGINE 22 SUBMICRO");
+  lines.push("1) ENGINE 22", ...microLines(record), "SUBMICRO (the smaller legs inside it):");
   if (e22) {
     lines.push(`wave ${e22.wave ?? "n/a"} ${e22.direction ?? ""}, status ${e22.status ?? "n/a"}${e22.complete ? " (complete)" : ""}`);
     if (e22.nextLevel) lines.push(`next fib level: ${JSON.stringify(e22.nextLevel)}`);
