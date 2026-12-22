@@ -344,7 +344,7 @@ export function buildDegreeLanesV1({card, degree, bars, nowMs, k = null, contrac
   }
   const reader = buildReaderBlockV1({owner, bot, agrees, freshness, k});
   return {...base, available: owner.available || Boolean(bot?.available),
-    owner: owner.available ? {...owner, from: {...owner.from, ...priceOut(owner.from.price, k)}, wrongIf: wrongOut(owner.wrongIf, k),
+    owner: owner.available ? {...owner, from: {...owner.from, ...priceOut(owner.from.price, k)}, ...(owner.to ? {to: {...owner.to, ...priceOut(owner.to.price, k)}} : {}), wrongIf: wrongOut(owner.wrongIf, k),
       boxes: owner.boxes.map(bx => ({...bx, displayPrice: priceOut(bx.price, k).displayPrice})), waves: undefined, priorWave: owner.priorWave} : owner,
     bot, freshness, agreesWithOwner: agrees, disagreement, reader};
 }
@@ -391,11 +391,22 @@ export function buildTwoLaneCardsV1({cards = null, bars10m = [], evaluationTimeM
 }
 
 /** Cards with `lanes` added (a new object per laned card; no existing field changed or removed). */
+// E7 (reviewer #1051): every {price} object under lanes must carry displayPrice, or the Engine 3 v7 / Engine 29 roll
+// translation fails closed (ENGINE22_ROLL_TRANSLATION_INCOMPLETE). Fill any missing one from the lane's display offset.
+export function withDisplayPricesV1(o, k) {
+  if (Array.isArray(o)) return o.map(x => withDisplayPricesV1(x, k));
+  if (!o || typeof o !== "object") return o;
+  const out = {};
+  for (const [key, v] of Object.entries(o)) out[key] = withDisplayPricesV1(v, k);
+  if (fin(o.price) !== null && fin(o.displayPrice) === null) out.displayPrice = Number.isFinite(k) ? tick(o.price + k) : o.price;
+  return out;
+}
+
 export function withLanesOnCardsV1(currentWavelength, twoLane) {
   const nov = currentWavelength?.ownerNov29LowerDegree;
   if (!nov || typeof nov !== "object" || !twoLane?.available) return currentWavelength;
   const root = {...currentWavelength, ownerNov29LowerDegree: {...nov}};
-  for (const d of twoLane.degreeOrder ?? []) if (nov[d] && typeof nov[d] === "object" && twoLane.degrees?.[d]) root.ownerNov29LowerDegree[d] = {...nov[d], lanes: twoLane.degrees[d]};
+  for (const d of twoLane.degreeOrder ?? []) if (nov[d] && typeof nov[d] === "object" && twoLane.degrees?.[d]) root.ownerNov29LowerDegree[d] = {...nov[d], lanes: withDisplayPricesV1(twoLane.degrees[d], twoLane.degrees[d].displayPlus)};
   return root;
 }
 
