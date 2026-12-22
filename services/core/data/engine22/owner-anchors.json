@@ -666,6 +666,106 @@
       },
       "recordedTouchesNote": "Same idea as reviewer #981 note 1: touches and the low so far reached before the decision time are recorded here (stored ESZ6 lows) so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / lowers the low; it never removes or re-times these.",
       "source": "Owner 12/22 ~07:05 and ~07:10 AZ via the Engine 22 Manager (issue #475 Wave Reader proposal); built by the Engine 22 Recorder. Numbers checked against the ES 10m feed (wick extremes, ESH7)."
+    },
+    {
+      "id": "minute-i-end-submicro-six-20261222",
+      "decisionDate": "2026-12-22",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-22T17:10:00Z",
+      "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 09:58 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the 12/19 Minute (i) tied card and the 12/22 07:10 Submicro a DOWN five-box card stay.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "We are making this live right now",
+      "ownerQuoteAz": "2026-12-22 09:53",
+      "ownerQuotes": [
+        {
+          "quote": "minute 1 will end when submicro 1-5 end",
+          "az": "2026-12-19 13:14",
+          "rule": "WAVE_RULES P1 owner-locked: Minute (i) ends when Submicro 1-5 ends"
+        },
+        {
+          "quote": "Complete wave 5.  Now do fibs for micro a down and fibs for submicro a down does this make sense?",
+          "az": "2026-12-22 07:05",
+          "meaning": "Submicro W5 COMPLETE at 7434.50 ESH7 (decision submicro-w5-complete-a-down-20261222)"
+        },
+        {
+          "quote": "tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them.",
+          "az": "2026-12-11 07:08",
+          "rule": "WAVE_RULES P3 six boxes (card-ladder-six-box-20261211)"
+        },
+        {
+          "quote": "We are making this live right now",
+          "az": "2026-12-22 09:53",
+          "meaning": "go-ahead on the two-lane cards rule sheet (ENGINE22_TWO_LANE_CARDS_RULE_SHEET_2026-12-22, section 9 'Fix first'): bring the Minute and Submicro cards current first"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "updates": "minute-i-tied-submicro-20261219 (Minute (i) UP developing, end tied to the 7383.75 candidate) and the Submicro a DOWN levels of submicro-w5-complete-a-down-20261222 (five boxes)",
+      "decision": "MINUTE and SUBMICRO cards only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). MINUTE: by WAVE_RULES P1 (owner 12/19 13:14) the Minute (i) ends where Submicro 1-5 ends = the Submicro W5 COMPLETE 7434.50 (12/21 07:30 AZ wick, anchor submicro.r1222.w5.high; owner 12/22 07:05). Minute (i) UP COMPLETE 6922.25 (12/15 18:40 AZ) -> 7434.50 (512.25); inner (1)-(4) = minute.r1218.* (unchanged), (5) 7218.50 -> 7434.50. Minute (ii) DOWN running: six boxes = retrace of (i) from the shared retraceSixBoxLevelsV1 (0.25 rounding): 0.236 7313.50 / 0.382 7238.75 / 0.5 7178.50 / 0.618 7118.00 / 0.786 7031.75 / 1.000 6922.25 = hard limit / must hold (display only). Same numbers as the Micro A card (one ruler). Stage MINUTE_II_DOWN_AFTER_I_1219 (the (ii) card the P1 line switches to; readers already handle it). Wrong if a 10m close above 7434.50 ((i) not done, owner recounts; alert, not a stop). Count dead on a 10m close below 6922.25 (alert). NEXT: (iii) UP after (ii), no numbers. SUBMICRO A DOWN: the five boxes (0.618 / 0.786 / 1.0 / 1.272 / 1.618) are replaced by six on one ruler = retrace of W5 (W4 7346.75 -> 7434.50, 87.75), shared function: 0.236 7413.75 / 0.382 7401.00 / 0.5 7390.75 / 0.618 7380.25 / 0.786 7365.50 / 1.000 7346.75 (= W4; a normal box, not a hard limit). Wrong if a 10m close above 7434.50 (unchanged). Touches from closed 10m bars (wick lows since the 12/21 07:30 AZ end bar): Submicro 0.236 / 0.382 (12/21 07:40 AZ bar, low 7398.00), 0.5 (12/21 08:00, low 7387.00), 0.618 (12/22 05:40, low 7379.25), 0.786 (12/22 07:50, low 7364.50) TOUCHED; 1.000 7346.75 not touched. Minute (ii): no box touched. Low so far 7355.50 (12/22 09:20 AZ bar), both cards. Micro, Minor, Intermediate, Primary, Subminute unchanged. Stop line unchanged (OFF). Wave names W2 (Minute (ii)) and A, direction DOWN.",
+      "recordedTouches": [
+        {
+          "degree": "submicro",
+          "key": "r236",
+          "barStartAz": "2026-12-21 07:40",
+          "low": 7334.25,
+          "lowEsh7": 7398.0,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "key": "r382",
+          "barStartAz": "2026-12-21 07:40",
+          "low": 7334.25,
+          "lowEsh7": 7398.0,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "key": "r500",
+          "barStartAz": "2026-12-21 08:00",
+          "low": 7323.25,
+          "lowEsh7": 7387.0,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "key": "r618",
+          "barStartAz": "2026-12-22 05:40",
+          "low": 7315.5,
+          "lowEsh7": 7379.25,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "key": "r786",
+          "barStartAz": "2026-12-22 07:50",
+          "low": 7300.75,
+          "lowEsh7": 7364.5,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedLowSoFar": [
+        {
+          "degree": "minute",
+          "barStartAz": "2026-12-22 09:20",
+          "low": 7291.75,
+          "lowEsh7": 7355.5,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "barStartAz": "2026-12-22 09:20",
+          "low": 7291.75,
+          "lowEsh7": 7355.5,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 09:56 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedTouchesNote": "Same idea as reviewer #981 note 1: touches and the low so far reached before the decision time are recorded here (stored ESZ6 lows) so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / lowers the low; it never removes or re-times these.",
+      "source": "Owner 12/22 09:53 AZ via the Engine 22 Manager (two-lane cards rule sheet, 'Fix first'); P1 owner line 12/19 13:14 AZ; Submicro W5 complete owner 12/22 07:05 AZ; built by the Engine 22 Recorder. Numbers checked against the ES 10m feed (wick extremes, ESH7)."
     }
   ],
   "anchors": [

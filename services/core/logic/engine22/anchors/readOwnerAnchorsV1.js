@@ -228,6 +228,18 @@ export function submicroADown1222FromUtcV1(anchors) {
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
     callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [], recordedLowSoFar: d.recordedLowSoFar ?? null} : null;
 }
+// Owner 2026-12-22 09:53 AZ ("We are making this live right now"; two-lane cards rule sheet, "Fix first"): Minute (i) COMPLETE at the
+// Submicro W5 end (WAVE_RULES P1 owner line 12/19 13:14) + Minute (ii) six boxes; Submicro A DOWN six boxes on one ruler. No new points.
+export const MINUTE_I_END_SUBMICRO_SIX_1222_DECISION_ID = "minute-i-end-submicro-six-20261222";
+export function minuteIEndSubmicroSix1222FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_I_END_SUBMICRO_SIX_1222_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [],
+    recordedLowSoFar: Array.isArray(d.recordedLowSoFar) ? d.recordedLowSoFar : []} : null;
+}
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
