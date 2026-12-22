@@ -9,6 +9,8 @@ import { readEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveSto
 import { readEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
 import { readEngine29SqueezeMemory } from "../logic/engine29/v2/squeezeStore.js";
 import { buildEngine29ChartEvents, parseChartTime } from "../logic/engine29/v2/buildChartEvents.js";
+import { readEngine29ActiveMoveV3Memory } from "../logic/engine29/v3/activeMoveV3Store.js";
+import { buildActiveMoveV3ChartStrip } from "../logic/engine29/v3/activeMoveV3ChartStrip.js";
 
 const ROUTE_ENGINE = "engine29.chartEvents.route.v1";
 
@@ -16,6 +18,7 @@ export const defaultChartEventsReaders = Object.freeze({
   activeMove: () => readEngine29ActiveMoveMemory(),
   levelsTraps: () => readEngine29LevelsTrapsMemory(),
   squeeze: () => readEngine29SqueezeMemory(),
+  activeMoveV3: () => readEngine29ActiveMoveV3Memory(),
 });
 
 export function handleEngine29ChartEvents(query = {}, { readers = defaultChartEventsReaders, now = Date.now() } = {}) {
@@ -38,6 +41,8 @@ export function handleEngine29ChartEvents(query = {}, { readers = defaultChartEv
     contract,
     now,
   });
+  // Active Move v3 strip (shadow, owner Dec 22 2026): its own field; the v2 fields are unchanged.
+  data.activeMoveV3 = buildActiveMoveV3ChartStrip(readers.activeMoveV3 ? safe(readers.activeMoveV3) : null, { from, to, now });
   return { status: 200, body: { ok: true, engine: ROUTE_ENGINE, servedAt: new Date(now).toISOString(), data } };
 }
 
