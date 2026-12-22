@@ -27,3 +27,26 @@ test("the guard catches a copy (a card built on the Minute ruler)", () => {
   const minute = new Set(prices(c.minute));
   assert.ok(prices(c.micro).some(p => minute.has(p)), "before the switch the 07:10 Micro card copied the Minute boxes");
 });
+
+// E8 (owner 12/22 12:22 AZ): the bot-driven Submicro card measures only Submicro swings (P3 intraday ruler): it never shares a box price
+// with the Micro or Minute card, and its ruler leg is smaller than the Micro wave (198.50 pts).
+import {buildBotDrivenCardV1} from "../logic/engine22/lanes/botDrivesCardsV1.js";
+import {closedBarsV1} from "../logic/engine22/lanes/buildTwoLaneCardsV1.js";
+test("bot-driven Submicro boxes never copy the Micro / Minute boxes and use a Submicro-size ruler", () => {
+  const now = Date.parse("2026-12-22T19:40:00Z"), t0 = Date.parse("2026-12-21T14:30:00Z");
+  const c = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: now, ownerAnchors: A});
+  const tk = v => Math.round(v / 0.25) * 0.25;
+  for (const legs of [[[7370.75, 7280.5, 10], [7280.5, 7323, 6], [7323, 7265, 8]], [[7370.75, 7280.5, 10], [7280.5, 7323, 6], [7323, 7265, 8], [7265, 7300, 5], [7300, 7280, 4]]]) {
+    const bars = [];
+    let t = t0;
+    for (const [a, b, n] of legs) for (let j = 0; j < n; j++) { const p0 = tk(a + (b - a) * j / n), p1 = tk(a + (b - a) * (j + 1) / n);
+      bars.push({time: t / 1000, high: Math.max(p0, p1), low: Math.min(p0, p1), close: p1}); t += 600000; }
+    const r = buildBotDrivenCardV1({ownerCard: c.submicro, degree: "submicro", bars: closedBarsV1(bars, t + 60000), nowMs: t + 60000, k: 63.75});
+    assert.equal(r.summary.drivenByBot, true);
+    const parent = new Set([...prices(c.micro), ...prices(c.minute)]);
+    const shared = prices(r.card).filter(p => parent.has(p));
+    assert.deepEqual(shared, [], `bot Submicro (${r.card.activeWave}) shares ${shared.join(", ")}`);
+    const leg = r.card.botDriven.ruler.legPts;
+    if (leg !== null) assert.ok(leg < 198.5, `ruler ${leg} pts is not a Submicro swing`);
+  }
+});
