@@ -14,6 +14,7 @@ import { decideV8 } from "./decide.js";
 import { V8_CONFIG } from "./config.js";
 import { readLocation } from "../v7/location.js";
 import { readSubmicroCard } from "../v7/sourceEngine22.js";
+import { readMicroCard } from "./ai/microCard.js";
 import { build10m } from "../reader/readZone.js";
 import { engine26VisitFor } from "../next/runEngine3Next.js";
 
@@ -82,7 +83,9 @@ export function runEngine3V8Cycle({
   const zone = g ? { low: g.low, high: g.high, midline: g.midline, id: location.zoneId ?? null } : null;
   const visit = g ? engine26VisitFor(engine26Location, g) : null;
   const card = readSubmicroCard({ engine22WaveStrategy, now, bars10m: b10 });
-  const engine22 = engine22ForV8(card);
+  // micro: a fact for the AI bot only (owner Dec 22 08:05); decide.js reads countKilled and submicro, never micro.
+  let micro; try { micro = readMicroCard({ engine22WaveStrategy, now, bars10m: b10 }); } catch { micro = { read: false, reason: "MICRO_CARD_READ_FAILED" }; }
+  const engine22 = { ...engine22ForV8(card), micro };
   const record = decideV8({
     zone,
     zones: zonesFromInventory(zoneInventory),

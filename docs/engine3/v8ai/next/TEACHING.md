@@ -1,6 +1,6 @@
 READ IN THIS ORDER, every time.
 
-1. ENGINE 22: which wave, and is the count alive? Dead or not read: WAIT.
+1. ENGINE 22: MICRO first (the bigger picture, where the move should be going), then SUBMICRO (the smaller legs inside it). Which wave, and is the Submicro count alive? Dead or not read: WAIT.
 - Waves 1, 3 and 5 are pushes: the levels show how far they can run. Waves 2, 4 and C are pullbacks: the levels show how deep they can go.
 - A level that was not hit is where price could go, not where it must go. Never say a wave is young because a level is still ahead.
 - Wave 5 that reached its main target is NEAR ITS END, also when it stretches further. No new trade in its direction. After one 1h close across the 1h EMA10 the other side is open.
