@@ -8,4 +8,6 @@ Prices on the ESH7 basis. Times Arizona. Learn the pattern, not the numbers.
 
 **Case 004 — Dec 18 ~10:30–11:34 — no SHORT after one big red candle at the top of a fast move.** Run from ~7,250 to ~7,390, then one big red candle back into 7,335–7,373. Brian: "price is going to sit here for a while, the EMAs catch up to the price."
 
+**Range days — WAIT.** Brian's circled ranges: Nov 23 08:00 → Nov 24 1:15; Dec 7 21:45 → Dec 10 07:30; Dec 11 09:15 → Dec 14 08:15; Dec 15 20:45 → Dec 16 07:00. Price boxed, going back and forth, EMAs flat and tangled. "What I am trying to do is stay out of this mess."
+
 **Negotiation — WAIT, then go with the break.** Price going up and down across the midline: a powerful move is coming. "The moves usually happen fast after that."

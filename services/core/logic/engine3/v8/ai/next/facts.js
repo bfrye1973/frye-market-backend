@@ -43,13 +43,14 @@ export function engine22Lines(record) {
   out.push(`Levels hit: ${hit.map(line).join("; ") || "none"}.`);
   out.push(`Levels not hit: ${left.map(line).join("; ") || "none"}.`);
   out.push(`WAVE STATE: ${{
-    NEAR_ITS_END: `NEAR ITS END. Wave 5 has reached its main target.${left.length ? " The level left is how far it could stretch, not proof that the wave is young." : ""}`,
+    NEAR_ITS_END: `NEAR ITS END. ${hit.some((l) => Number(l.ratio) >= 1) ? "Wave 5 has reached its main target." : "Engine 22 marks wave 5 complete."}${left.length ? " The level left is how far it could stretch, not proof that the wave is young." : ""}`,
     RUNNING: "RUNNING.", PULLBACK: "A PULLBACK. The levels show how deep it can go.", COMPLETE: "marked complete.", UNKNOWN: "unknown.",
   }[state]}`);
   const w5 = wave5AtTarget(e22);
   if (w5.atTarget) {
     const other = w5.side === "LONG" ? "SHORT" : "LONG", open = lock(record, "WAVE5_NEEDS_1H_TURN", other)?.pass === true;
-    out.push(`So: no new ${w5.side}. ${other} is ${open ? `OPEN: a 1h candle has closed across the 1h EMA10 since the target was hit. It still needs the candles to confirm.` : "NOT open yet: it needs one 1h close across the 1h EMA10 first."}`);
+    const fast = record?.facts?.trend?.ok === true && record.facts.trend.blocks === other;
+    out.push(`So: no new ${w5.side}. ${other} is ${open && fast ? "NOT open: a 1h candle has closed across the 1h EMA10 since the target was hit, but a fast move is on against it." : open ? `OPEN: a 1h candle has closed across the 1h EMA10 since the target was hit. It still needs the candles to confirm.` : "NOT open yet: it needs one 1h close across the 1h EMA10 first."}`);
   }
   return out;
 }
@@ -66,14 +67,17 @@ export function confirmationLines(record) {
   const out = [`10m EMA10 ${p2(f.ema10m)}; last 10m close ${p2(f.price)}.`];
   if (!c?.side) return [...out, "CONFIRMATION: none."];
   const ok = (n) => c.checks?.find((x) => x.name === n)?.pass === true;
-  const five = c.waiting5m ? "the next 5m candle has not closed yet" : ok("FOLLOW_THROUGH_5M") ? "the next 5m candle closed further the same way" : "no follow-through from the next 5m candle";
+  const next5 = c.checks?.find((x) => x.name === "FOLLOW_THROUGH_5M") ?? null;
+  if (!next5) return [...out, `CONFIRMATION for ${c.side}: NO (the previous 10m candle is missing, so this one cannot confirm).`];
+  const five = /has not closed yet/.test(next5.detail ?? "") ? "the next 5m candle has not closed yet" : next5.pass ? "the next 5m candle closed further the same way" : "no follow-through from the next 5m candle";
   const all = (c.checks ?? []).length > 0 && c.checks.every((x) => x.pass);
   out.push(`CONFIRMATION for ${c.side}: ${all ? "YES" : "NO"} (closed past the previous candle: ${ok("TURN_CANDLE") ? "yes" : "no"}; full body: ${ok("FULL_BODY") ? "yes" : "no"}; ${five}).`);
   return out;
 }
 
 export function roomLines(record) {
-  const out = [];
-  for (const side of ["LONG", "SHORT"]) { const l = lock(record, "LOCATION", side); if (l) out.push(`${side}: ${l.pass ? "inside the zone with room to the far edge" : "NO ROOM (outside the zone or too close to the far edge)"}`); }
+  const out = [], ex = record?.cage?.aiExceptionCalls ?? [];
+  if (ex.length) out.push(`Price is holding just outside the zone with a running move: the named exception ${ex.join(", ")} is offered.`);
+  for (const side of ["LONG", "SHORT"]) { const l = lock(record, "LOCATION", side); if (l && !ex.some((e) => e.startsWith(side))) out.push(`${side}: ${l.pass ? "inside the zone with room to the far edge" : "NO ROOM (outside the zone or too close to the far edge)"}`); }
   return out;
 }

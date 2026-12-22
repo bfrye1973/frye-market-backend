@@ -19,5 +19,7 @@ Engine 22 says which side to look for. The candles say when.
 - LONG: the same, above the EMA10 and past the previous high, then the next 5m candle closes higher.
 - Not confirmed: WAIT. No room to the far edge of the zone: WAIT, never chase.
 - A wick through a level that closes back is a sweep, not a break.
+- The one exception outside the zone: LONG_HOLDING_ABOVE_ZONE (or SHORT_HOLDING_BELOW_ZONE), only when it is in CHOICES. Price holds just outside the zone in a strong move, with higher lows, and a 10m candle closes above the recent small high (mirror for shorts): make that call. It does not need the midline or room inside the zone.
+- Range days: price boxed for many hours, going back and forth, EMAs flat: WAIT.
 
-THE CALL: a side is open (Engine 22 and the 1h allow it), the zone has room and is not negotiating, and the candles confirm it: call that side. Any of these missing: WAIT, and say which one. If everything is there and you still see a real reason to stay out, say WAIT and name it.
+THE CALL: a side is open (Engine 22 and the 1h allow it), the zone has room and is not negotiating, and the candles confirm it: call that side. Or the exception above is offered and its candle is there: make that call. Any of these missing: WAIT, and say which one. If everything is there and you still see a real reason to stay out, say WAIT and name it.

@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Engine 3 AI teaching test (owner Dec 21 19:15 "yes"): the live teaching against the next one, on the same past moments, answers
-// hidden from both. Research only: it reads bars, asks the AI, scores the answers, writes one result file. It never trades and
+// Engine 3 AI teaching test (owner Dec 21 19:15 "yes"): the live teaching against the next one, on the same past moments.
+// THE RAILS ARE OFF in this test, for both: LONG, SHORT and WAIT are always offered and the code's own call is not shown, so
+// neither can copy the answer or be saved by the cage. An answer that is not usable counts as wrong.
+// What it can show: does the new teaching follow Brian's rules better. NOT: does it read fibs by itself (the new one is handed the
+// wave state, that is the point of it) or does it make money. Research only: it reads bars, asks the AI, scores the answers, writes one result file. It never trades and
 // changes nothing live. The AI key is only on the server, so it runs in the Render shell:
 //   node services/core/jobs/engine3AiTeachingTest.js --dry-run                 (free: builds every moment, checks the facts)
-//   node services/core/jobs/engine3AiTeachingTest.js --max-usd 3 --repeat 3    (asks both teachings; stops at the cap)
+//   node services/core/jobs/engine3AiTeachingTest.js --max-usd 3 --repeat 3    (asks both teachings; the cap is the TOTAL for this out-dir)
 // Every answer is saved; a rerun uses the saved answers and spends nothing.
 import fs from "node:fs";
 import path from "node:path";
@@ -20,6 +23,7 @@ import { hourly } from "./engine3V8Backtest.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(HERE, "../../../docs/engine3/v8ai");
+const FAILED_CALL_USD = 0.05; // a failed or unpriced question may still have cost money: count more than a normal one (~$0.02)
 const MIN = 60000, FIVE = 5 * MIN, TEN = 10 * MIN;
 const arg = (a, n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };
 export const azMs = (s) => Date.parse(`${s.replace(" ", "T")}:00-07:00`);
@@ -65,8 +69,12 @@ export function recordAt({ moment, cards, bars5, zones, contract = "ESH7", warmu
   return { now, record, b10 };
 }
 
+/** The record as both teachings see it in the test: every call offered, the code's own call hidden. */
+export const railsOff = (record) => ({ ...record, call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ...record.cage, aiExceptionCalls: [] } });
+
 /** One answer against the right read. Every field counts the same; the call is also counted on its own. */
 export function score(answer, right) {
+  if (answer?.valid === false) return { fields: { wave: false, nearEnd: false, nextLevel: false, longsOpen: false, shortsOpen: false, call: false }, points: 0, of: 6 };
   const q = answer?.quiz ?? {}, num = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
   const near = (a, b) => (b === null ? a === null : a !== null && Math.abs(a - b) <= 0.25);
   const f = { wave: String(q.wave ?? "").toUpperCase().replace(/^(WAVE )?(\d)$/, "W$2") === right.wave, nearEnd: q.nearEnd === right.nearEnd, nextLevel: near(num(q.nextLevel), right.nextLevel),
@@ -93,10 +101,10 @@ async function loadBars() {
   return fetchFuturesAggs({ resolvedSymbol: "ESH7", resolution: "5min", startDate: "2026-12-13", endDate: "2026-12-23", limit: 50000 });
 }
 
-export async function runTeachingTest({ argv = process.argv.slice(2), env = process.env, log = console.log, load = loadBars, ask = null, zones = null, now = Date.now() } = {}) {
+export async function runTeachingTest({ argv = process.argv.slice(2), env = process.env, log = console.log, load = loadBars, ask = null, zones = null, data = null, now = Date.now() } = {}) {
   const dry = argv.includes("--dry-run"), maxUsd = Number(arg(argv, "--max-usd", "0")), repeat = Math.max(1, Number(arg(argv, "--repeat", "3")));
   const outDir = arg(argv, "--out-dir", "/var/data/replay/engine3/v8/teaching-test");
-  const { cards, moments } = JSON.parse(fs.readFileSync(MOMENTS_FILE, "utf8"));
+  const { cards, moments } = data ?? JSON.parse(fs.readFileSync(MOMENTS_FILE, "utf8"));
   const bars5 = [...(await load())].filter((b) => b.time * 1000 + FIVE <= now).sort((a, b) => a.time - b.time);
   const zs = zones ?? readZones();
   const built = moments.map((m) => ({ m, ...recordAt({ moment: m, cards, bars5, zones: zs }) }));
@@ -105,7 +113,7 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
     const choices = record ? choicesOf(record) : [];
     log(`${m.timeAz} ${m.id}: price ${record?.facts?.price ?? "n/a"} · code ${record?.call ?? "n/a"} · choices ${choices.join("/")} · right ${m.right.call}`);
     if (!record?.healthy) bad.push(`${m.id}: no healthy record (${(record?.health ?? []).join(", ") || "not at a zone"})`);
-    else if (!choices.includes(m.right.call)) bad.push(`${m.id}: the right call ${m.right.call} is not among the choices`);
+    else if (!choices.includes(m.right.call)) bad.push(`${m.id}: the right call ${m.right.call} is not one the live rules allow there`);
   }
   if (bad.length) throw new Error(`MOMENTS_NOT_USABLE: ${bad.join(" | ")}`);
   if (dry) return { dry: true, moments: built.length, calls: built.length * repeat * 2, built };
@@ -115,8 +123,12 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
   const { callClaude, costUsd } = ask ? {} : await import("../routes/engine3ChartReader.js");
   const askAi = ask ?? (async (p) => { const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, effort, maxTokens: 8000, ...p }); return { text: r.text, usd: costUsd(model, r.usage) }; });
   const cache = path.join(outDir, "answers"); fs.mkdirSync(cache, { recursive: true });
-  const rows = []; let usd = 0, stopped = false; const errors = [];
-  for (const { m, record, now: at, b10 } of built) {
+  // the money spent in this out-dir, over every run; written after each question, so a rerun can never spend the cap again
+  const spendFile = path.join(outDir, "spent.json"), before = fs.existsSync(spendFile) ? Number(JSON.parse(fs.readFileSync(spendFile, "utf8")).usd) || 0 : 0;
+  const rows = []; let usd = before, stopped = false; const errors = [];
+  const spend = (x) => { usd += x; fs.writeFileSync(spendFile, JSON.stringify({ usd: r4(usd) })); };
+  for (const { m, record: real, now: at, b10 } of built) {
+    const record = railsOff(real);
     const cut = (a, span) => a.filter((b) => b.time * 1000 + span <= at && b.time * 1000 >= at - 6 * 86400e3);
     const ten = b10.map((b) => ({ time: b.startMs / 1000, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
     const pics = makePictures({ bars1m: [], barsByTf: { "5m": cut(bars5, FIVE), "10m": cut(ten, TEN), "1h": hourly(cut(ten, TEN)) }, now: at, price: record.facts.price,
@@ -131,23 +143,24 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
       if (fs.existsSync(f)) raw = JSON.parse(fs.readFileSync(f, "utf8")).text;
       else {
         if (stopped || usd >= maxUsd) { stopped = true; continue; }
-        try { const r = await askAi({ system: t.system, images, text }); usd += r.usd ?? 0; raw = r.text; fs.writeFileSync(f, JSON.stringify({ text: raw, usd: r.usd ?? 0 })); }
-        catch (e) { errors.push(`${m.id} ${t.id} ${k}: ${String(e?.message || e).slice(0, 160)}`); if (errors.length >= 5 && !rows.length) stopped = true; continue; }
+        try { const r = await askAi({ system: t.system, images, text }); spend(r.usd ?? FAILED_CALL_USD); raw = r.text; fs.writeFileSync(f, JSON.stringify({ text: raw, usd: r.usd ?? 0 })); }
+        catch (e) { spend(FAILED_CALL_USD); errors.push(`${m.id} ${t.id} ${k}: ${String(e?.message || e).slice(0, 160)}`); if (errors.length >= 5 && !rows.length) stopped = true; continue; }
       }
       const chk = checkCall(raw, choicesOf(record)), j = extractJson(raw);
-      const s = score({ call: chk.call, quiz: j?.quiz }, m.right);
+      const s = score({ valid: chk.ok, call: chk.call, quiz: j?.quiz }, m.right);
       rows.push({ moment: m.id, timeAz: m.timeAz, teaching: t.id, k, call: chk.call, valid: chk.ok, right: m.right.call, ...s, quiz: j?.quiz ?? null, reason: chk.read?.reason ?? null });
     }
   }
   const sum = (id) => { const a = rows.filter((r) => r.teaching === id), n = a.length || 1, pct = (f) => Math.round(100 * a.filter(f).length / n);
-    return { answers: a.length, callRightPct: pct((r) => r.fields.call), nearEndRightPct: pct((r) => r.fields.nearEnd), nextLevelRightPct: pct((r) => r.fields.nextLevel),
+    return { answers: a.length, notUsable: a.filter((r) => !r.valid).length, callRightPct: pct((r) => r.fields.call), tradeMomentsRight: `${a.filter((r) => r.right !== "WAIT" && r.fields.call).length}/${a.filter((r) => r.right !== "WAIT").length}`, waitMomentsRight: `${a.filter((r) => r.right === "WAIT" && r.fields.call).length}/${a.filter((r) => r.right === "WAIT").length}`,
+      nearEndRightPct: pct((r) => r.fields.nearEnd), nextLevelRightPct: pct((r) => r.fields.nextLevel),
       sidesRightPct: pct((r) => r.fields.longsOpen && r.fields.shortsOpen), allRightPct: pct((r) => r.points === r.of) }; };
   const result = { schema: "engine3.aiTeachingTest.v1", ranAt: new Date(now).toISOString(), model, repeat, expected: built.length * repeat * 2, complete: rows.length === built.length * repeat * 2,
-    stoppedAtCap: stopped, usd: r4(usd), errors, summary: { LIVE: sum("LIVE"), NEXT: sum("NEXT") }, rows };
+    stoppedAtCap: stopped, usdThisRun: r4(usd - before), usdTotal: r4(usd), errors, summary: { LIVE: sum("LIVE"), NEXT: sum("NEXT") }, rows };
   fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify(result, null, 1));
   log(`\n${"moment".padEnd(20)} right  | LIVE teaching        | NEXT teaching`);
-  for (const { m } of built) { const c = (id) => rows.filter((r) => r.moment === m.id && r.teaching === id).map((r) => `${r.call}${r.fields.call ? "" : "✗"} ${r.points}/${r.of}`).join(", "); log(`${m.id.padEnd(20)} ${m.right.call.padEnd(6)} | ${c("LIVE").padEnd(34)} | ${c("NEXT")}`); }
-  log(JSON.stringify(result.summary, null, 1)); log(`complete ${result.complete} · spent $${result.usd} · errors ${errors.length} · ${path.join(outDir, "result.json")}`);
+  for (const { m } of built) { const c = (id) => rows.filter((r) => r.moment === m.id && r.teaching === id).map((r) => `${r.valid ? r.call : "NOT USABLE"}${r.fields.call ? "" : "✗"} ${r.points}/${r.of}`).join(", "); log(`${m.id.padEnd(20)} ${m.right.call.padEnd(6)} | ${c("LIVE").padEnd(34)} | ${c("NEXT")}`); }
+  log(JSON.stringify(result.summary, null, 1)); log(`complete ${result.complete} · spent $${result.usdThisRun} this run, $${result.usdTotal} in total · errors ${errors.length} · ${path.join(outDir, "result.json")}`);
   if (errors.length) log(errors.slice(0, 5).join("\n"));
   return result;
 }

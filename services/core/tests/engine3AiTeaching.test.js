@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { waveState, engine22Lines, trendLines, confirmationLines, measuredFrom } from "../logic/engine3/v8/ai/next/facts.js";
 import { nextUserText, nextSystemPrompt } from "../logic/engine3/v8/ai/next/prompt.js";
-import { cardAt, score, teachings, runTeachingTest, azMs, MOMENTS_FILE } from "../jobs/engine3AiTeachingTest.js";
+import { cardAt, score, railsOff, teachings, runTeachingTest, azMs, MOMENTS_FILE } from "../jobs/engine3AiTeachingTest.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const lv = (key, ratio, price, touchedAt = null) => ({ key, ratio, price, touched: !!touchedAt, touchedAt });
@@ -33,6 +33,11 @@ test("wave state comes from what price reached: a new level still ahead never ma
 test("near its end is for wave 5 only; wave 3 past its last level is running; a 0.618 touch is not the main target", () => {
   assert.equal(waveState(rec({ wave: "W3", levels: [lv("w3.w1x1618", 1.618, 7103.25, T)] }).facts.engine22), "RUNNING");
   assert.equal(waveState(rec({ levels: [lv("w5.w1x0618", 0.618, 7381.75, T)] }).facts.engine22), "RUNNING");
+  assert.doesNotMatch(engine22Lines(rec({ wave: "W3", levels: [lv("w3.w1x1000", 1, 7044.25, T)] })).join(" "), /NEAR ITS END|no new/);
+  const done = rec({ levels: [lv("w5.w1x0618", 0.618, 7381.75, T)] }); done.facts.engine22.submicro.complete = true;
+  assert.match(engine22Lines(done).join(" "), /marks wave 5 complete/);
+  assert.doesNotMatch(engine22Lines(done).join(" "), /reached its main target/);
+  assert.match(engine22Lines(rec({ blocks: "SHORT", levels: [lv("w5.w1x1000", 1, 7403.5, T)] })).join(" "), /SHORT is NOT open: .*fast move is on/);
   assert.equal(waveState(rec({ wave: "W4" }).facts.engine22), "PULLBACK");
 });
 
@@ -47,10 +52,11 @@ test("level labels, zone spots, 1h and candle facts", () => {
   assert.match(engine22Lines(rec({ levels: [lv("w5.w1x1000", 1, 7411.5, T)] })).join(" "), /at the midline/);
   assert.doesNotMatch(engine22Lines(rec({ levels: [lv("w5.w1x1000", 1, 7413, T)] })).join(" "), /at the midline/);
   assert.match(trendLines(rec({ blocks: "SHORT" })).join(" "), /FAST MOVE ON: no new SHORT/);
-  const c = (a, b, f) => [{ name: "TURN_CANDLE", pass: a }, { name: "FULL_BODY", pass: b }, { name: "FOLLOW_THROUGH_5M", pass: f }];
+  const c = (a, b, f, open = false) => [{ name: "TURN_CANDLE", pass: a }, { name: "FULL_BODY", pass: b }, { name: "FOLLOW_THROUGH_5M", pass: f, detail: open ? "the next 5m candle has not closed yet" : "next 5m close" }];
   assert.match(confirmationLines(rec({ checks: c(true, true, true) })).join(" "), /SHORT: YES/);
   assert.match(confirmationLines(rec({ checks: c(true, true, false) })).join(" "), /SHORT: NO .*no follow-through/);
-  assert.match(confirmationLines(rec({ checks: c(true, true, false), waiting5m: true })).join(" "), /has not closed yet/);
+  assert.match(confirmationLines(rec({ checks: c(false, true, false, true) })).join(" "), /has not closed yet/, "a weak 10m candle with the 5m still open is not called a failed follow-through");
+  assert.match(confirmationLines(rec({ checks: [] })).join(" "), /previous 10m candle is missing/);
 });
 
 test("the next teaching never shows the code's own call, and carries no 30m rule", () => {
@@ -88,14 +94,71 @@ test("scoring", () => {
   assert.equal(score({ call: "SHORT" }, { ...right, nextLevel: 7438.5 }).points, 1, "no quiz = only the call counts");
 });
 
-// flat drift then a turn: enough candles for the job to build a healthy record at a zone we hand it
-const T0 = azMs("2026-12-17 00:00") / 1000;
-const drift = (from, to) => { const out = []; for (let t = from; t < to; t += 300) { const i = (t - from) / 300, c = 7100 + 3 * Math.sin(i / 9); out.push({ time: t, open: c, high: c + 1, low: c - 1, close: c + 0.25, volume: 1 }); } return out; };
+test("Case 003: the offered exception is taught, not called no room", () => {
+  const r = rec(); r.cage.aiExceptionCalls = ["LONG_HOLDING_ABOVE_ZONE"];
+  const t = nextUserText({ record: r });
+  assert.match(t, /exception LONG_HOLDING_ABOVE_ZONE is offered/);
+  assert.doesNotMatch(t, /^LONG: NO ROOM/m);
+  const [, next] = teachings();
+  assert.match(next.system, /LONG_HOLDING_ABOVE_ZONE/);
+  assert.match(next.system, /Range days/);
+});
 
-test("the job: unusable moments stop it before any money is spent; the cap and the saved answers hold", async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "e3teach-")), log = () => {};
-  await assert.rejects(runTeachingTest({ argv: ["--max-usd", "1", "--out-dir", out], env: {}, log, load: async () => [], ask: async () => assert.fail("asked") }), /MOMENTS_NOT_USABLE/);
-  const bars = drift(T0 - 5 * 86400, T0 + 5 * 86400);
-  await assert.rejects(runTeachingTest({ argv: ["--dry-run", "--out-dir", out], env: {}, log, load: async () => bars, zones: [{ low: 7080, high: 7120, id: "t" }] }), /MOMENTS_NOT_USABLE|not among the choices/);
-  fs.rmSync(out, { recursive: true, force: true });
+// ---------- the job, end to end, on synthetic candles and fake answers ----------
+const Z = { low: 7080, high: 7120, id: "t" }, NOW = azMs("2026-12-17 08:00");
+// two days above the zone, then ten hours inside it
+const BARS = (() => { const out = []; for (let i = 0; i < 700; i++) { const t = NOW / 1000 - (700 - i) * 300, inside = i >= 580, c = (inside ? 7101 : 7200) + 4 * Math.sin(i / 7), o = (inside ? 7101 : 7200) + 4 * Math.sin((i - 1) / 7);
+  out.push({ time: t, open: o, high: Math.max(o, c) + 1, low: Math.min(o, c) - 1, close: c, volume: 10 }); } return out; })();
+const RIGHT = { wave: "W3", nearEnd: false, nextLevel: 7300, longsOpen: true, shortsOpen: true, call: "WAIT" };
+const DATA = { cards: [{ id: "c", fromAz: "2026-12-15 00:00", wave: "W3", direction: "UP", waveStartAz: "2026-12-15 00:00", kill: 6900, levels: [["w3.w1x1000", 1, 7150], ["w3.w1x1618", 1.618, 7300]] }],
+  moments: [{ id: "a", timeAz: "2026-12-17 07:35", right: RIGHT }, { id: "b", timeAz: "2026-12-17 07:55", right: RIGHT }] };
+const good = JSON.stringify({ call: "WAIT", reason: "x", quiz: RIGHT });
+const run = (out, argv, ask, extra = {}) => runTeachingTest({ argv: ["--out-dir", out, ...argv], env: {}, log: () => {}, load: async () => BARS, zones: [Z], data: DATA, now: NOW, ask, ...extra });
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "e3teach-"));
+
+test("rails off: both teachings are offered every call and neither sees the code's own call", async () => {
+  const seen = [], out = tmp();
+  const r = await run(out, ["--max-usd", "9", "--repeat", "2"], async (p) => { seen.push(p); return { text: good, usd: 0.01 }; });
+  assert.equal(seen.length, 8); assert.equal(r.complete, true);
+  for (const p of seen) { assert.match(p.text, /CHOICES: WAIT, LONG, SHORT/); assert.equal(p.images.length, 3); assert.match(p.text, /ONE EXTRA THING/); }
+  assert.ok(seen.filter((p) => /THE CODE CALLER SAYS/.test(p.text)).every((p) => /THE CODE CALLER SAYS: n\/a — no reason/.test(p.text)));
+  assert.deepEqual([r.summary.LIVE.callRightPct, r.summary.NEXT.allRightPct, r.summary.NEXT.waitMomentsRight], [100, 100, "4/4"]);
+  assert.deepEqual(railsOff({ call: "SHORT", reasons: ["r"], allowedCalls: ["WAIT"], cage: { ok: true, aiExceptionCalls: ["X"] } }), { call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ok: true, aiExceptionCalls: [] } });
+});
+
+test("no lookahead: candles after the moment change nothing the AI is shown", async () => {
+  const cut = azMs("2026-12-17 07:35") / 1000, grab = async (bars) => { const s = []; await run(tmp(), ["--max-usd", "9", "--repeat", "1"], async (p) => { s.push(p.text + p.images.map((x) => Buffer.from(x).toString("base64")).join()); return { text: good, usd: 0 }; }, { load: async () => bars, data: { ...DATA, moments: [DATA.moments[0]] } }); return s; };
+  const a = await grab(BARS), b = await grab(BARS.map((x) => (x.time >= cut ? { ...x, high: 7400, low: 6950, close: 7000 } : x)));
+  assert.equal(a.length, 2);
+  assert.ok(a.every((x, i) => x === b[i]));
+  const c = await grab(BARS.map((x) => (x.time === cut - 300 ? { ...x, close: x.close + 2, high: x.high + 2 } : x)));
+  assert.ok(a.some((x, i) => x !== c[i]), "the last closed candle does count");
+});
+
+test("money: a cap is required, it is the total over reruns, failed questions count, saved answers are free", async () => {
+  const out = tmp(); let n = 0; const ask = async () => { n++; return { text: good, usd: 0.4 }; };
+  await assert.rejects(run(out, [], ask), /--max-usd/);
+  await assert.rejects(run(out, ["--max-usd", "9"], null), /ANTHROPIC_API_KEY missing/);
+  assert.equal(n, 0);
+  const r1 = await run(out, ["--max-usd", "1", "--repeat", "2"], ask);
+  assert.deepEqual([n, r1.stoppedAtCap, r1.complete, r1.usdTotal], [3, true, false, 1.2]);
+  const r2 = await run(out, ["--max-usd", "1", "--repeat", "2"], ask);
+  assert.deepEqual([n, r2.usdThisRun, r2.usdTotal, r2.rows.length], [3, 0, 1.2, 3], "a rerun does not spend the cap again");
+  const r3 = await run(out, ["--max-usd", "20", "--repeat", "2"], ask);
+  assert.deepEqual([n, r3.complete], [8, true], "only the missing ones are asked");
+  const f = await run(tmp(), ["--max-usd", "9", "--repeat", "1"], async () => { throw new Error("HTTP_529"); });
+  assert.deepEqual([f.errors.length, f.usdTotal, f.complete, f.rows.length], [4, 0.2, false, 0]);
+});
+
+test("an unusable answer is wrong, never a lucky WAIT", async () => {
+  const r = await run(tmp(), ["--max-usd", "9", "--repeat", "1"], async () => ({ text: "I would wait here.", usd: 0 }));
+  assert.deepEqual([r.summary.LIVE.callRightPct, r.summary.LIVE.notUsable, r.summary.NEXT.callRightPct], [0, 2, 0]);
+});
+
+test("a moment that cannot be built, or whose right call the live rules do not allow, stops the job before any question", async () => {
+  const no = async () => assert.fail("asked");
+  await assert.rejects(run(tmp(), ["--max-usd", "1"], no, { load: async () => [] }), /MOMENTS_NOT_USABLE/);
+  await assert.rejects(run(tmp(), ["--max-usd", "1"], no, { zones: [{ low: 6000, high: 6040, id: "far" }] }), /MOMENTS_NOT_USABLE/);
+  const short = { ...DATA, moments: [{ ...DATA.moments[0], right: { ...RIGHT, call: "SHORT" } }], cards: [] };
+  await assert.rejects(run(tmp(), ["--max-usd", "1"], no, { data: short }), /not one the live rules allow/);
 });
