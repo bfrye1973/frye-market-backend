@@ -1703,3 +1703,9 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-22 13:00 AZ — Engine 22 Manager handover (outgoing)
+- Merged today on owner words: #1041, #1042, #1048/#370, #1050, #1051/#373, #1052, #375, #1053 (Intraday ruler rule), #1054 (Micro own ruler), #997/#1000 (12/20 hindsight file).
+- Full Engine 22 code audit (3 reviewers, read-only): HOLD — ~85% dated patches, count gate blocks nothing (stop line off since 12/14), Engine 6 never receives the gate, a shadow module can crash the build, old Sept/Oct wave engine still feeds Engines 26/3/4/23/27. Project doc claude/ENGINE22_FULL_CODE_AUDIT_2026-12-22.md.
+- Open: Submicro owner lane update (owner 12:09 A complete 7344.25; 12:12 B end candidate 7386.75) not built yet; PR #1058 (bot drives Submicro, switch OFF) on hold until audit steps 1–2.
+- Next manager: project doc claude/ENGINE22_MANAGER_PASSOVER_2026-12-22.md (read first). Waits on owner: stop-line decision, hand-offs to Engine 6 / Engine 3 leads, shadow-module removal.
