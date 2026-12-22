@@ -322,3 +322,16 @@ test("a state saved with one bar length is never advanced with another", () => {
   const r = advanceManagement({ state: null, trade, feed: { bars: series([]), contractOk: true }, nowMs: NOW, policy: POLICY });
   assert.equal(advanceManagement({ state: r.state, trade, feed: { bars: series([]), contractOk: true }, nowMs: NOW, policy: POLICY, barMs: M5 }).status, "STATE_MISMATCH");
 });
+
+// ---------- Dec 22: minutes when ES is closed never make the feed stale ----------
+test("reopen after the daily break: last bar 61 min old but the market was closed -> not stale; 7 min of open market -> stale", () => {
+  const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
+  const reopenMs = ENTRY_MS + 120 * MIN;
+  const lastBarMs = reopenMs - 61 * MIN;
+  const bars = series([], { until: lastBarMs + MIN });
+  const closed = (a, b) => b < reopenMs; // every minute before the reopen is outside the session
+  const atReopen = advanceManagement({ state: null, trade, feed: { bars, contractOk: true }, nowMs: reopenMs + 90_000, policy: POLICY, isExpectedGap: closed });
+  assert.notEqual(atReopen.status, "SOURCE_STALE");
+  const later = advanceManagement({ state: atReopen.state, trade, feed: { bars, contractOk: true }, nowMs: reopenMs + 7 * MIN, policy: POLICY, isExpectedGap: closed });
+  assert.equal(later.status, "SOURCE_STALE");
+});

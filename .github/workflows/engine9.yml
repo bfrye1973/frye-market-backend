@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "services/core/logic/engine9/**"
+      - "services/core/logic/strategy1/strategy1Stop.js"
       - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
       - "services/core/jobs/engine9ManagementStep.js"
       - "services/core/jobs/engine9ManageTradesV2.js"
@@ -67,7 +68,8 @@ jobs:
           node --test \
             services/core/tests/engine9V2Plan.test.js \
             services/core/tests/engine9V2Advance.test.js \
-            services/core/tests/engine9V2Runner.test.js
+            services/core/tests/engine9V2Runner.test.js \
+            services/core/tests/engine9Strategy1Stop.test.js
       - name: Engine 9 golden + reproducer tests (synthetic bars only; known v1 failures are `todo`)
         run: |
           node --test \

@@ -73,9 +73,10 @@ export function oneBlock(p1) {
  * @param {string} [o.job]            job file (default: v1 28A job; tests also run the step dispatcher)
  * @param {function} [o.onLifecycle]  (body) => reply for the Engine 8 lifecycle route (default ok)
  * @param {object} [o.paperFiles]    { "engine9/x.json": object } seeded under ENGINE8_PAPER_DATA_DIR
+ * @param {string} [o.feedContract]  the contract the mock route serves for ES (default ESH99)
  * @returns {{code:number, parsed:object|null, out:string, err:string, posts:object[], paperFiles:object}}
  */
-export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {}, job = JOB, onLifecycle = null }) {
+export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {}, job = JOB, onLifecycle = null, feedContract = "ESH99", preloadExtra = "" }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e9-life-"));
   const paperDir = path.join(dir, "paper");
   for (const [rel, value] of Object.entries(paperFiles)) {
@@ -87,16 +88,25 @@ export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles =
   fs.writeFileSync(path.join(dir, "journal", "trade-journal.json"), JSON.stringify(trades));
   const preload = path.join(dir, "fixed-clock.mjs");
   fs.writeFileSync(preload, `const R=Date; const N=${nowMs};
-globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])); } static now(){ return N; } };`);
+globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])); } static now(){ return N; } };\n${preloadExtra}`);
 
   const posts = [];
+  const ohlcRequests = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       if (req.url.startsWith("/api/v1/futures/ohlc")) {
-        return res.end(JSON.stringify({ ok: true, resolvedSymbol: "ESH99", bars }));
+        // Same shape as the LIVE route (checked Dec 22): a plain array, no contract field.
+        // symbol=ES and symbol=<feedContract> -> the bars; another contract -> [] (200); junk -> 502.
+        const sym = String(new URL(req.url, "http://x").searchParams.get("symbol") || "").toUpperCase();
+        const key = (x) => { const m = String(x).toUpperCase().match(/^M?([A-Z]{1,3}?)([FGHJKMNQUVXZ])(\d{1,2})$/); return m ? `${m[1]}${m[2]}${m[3].slice(-1)}` : null; };
+        ohlcRequests.push(sym);
+        if (sym === "ES" || (key(sym) && key(sym) === key(feedContract))) return res.end(JSON.stringify(bars));
+        if (key(sym)) return res.end("[]");
+        res.statusCode = 502;
+        return res.end(JSON.stringify({ ok: false, error: "upstream_error", detail: `Could not resolve futures contract for ${sym}` }));
       }
       if (req.url.startsWith("/api/trading/paper/execute-lifecycle")) {
         const b = JSON.parse(body);
@@ -161,7 +171,7 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
       }
     };
     walk(paperDir);
-    return { code, parsed, out, err, posts, paperFiles: filesOut };
+    return { code, parsed, out, err, posts, ohlcRequests, paperFiles: filesOut };
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
