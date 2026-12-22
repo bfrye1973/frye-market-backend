@@ -7,7 +7,7 @@
 //   3. Engine 22 count OK (killed or not read = no new trade, either side);
 //   4. 10m EMA side: the last 10m close below the 10m EMA10 for a SHORT, above it for a LONG (owner Dec 21 14:22);
 //   5. location: the last 10m close inside the drawn zone with room left to the far edge;
-//   6. 1h EMA10 (owner Dec 21 13:53-13:57, replaces the 30m EMA10): after 6 straight 1h closes above it no SHORT, below it no
+//   6. 1h EMA10 (owner Dec 21 13:53 and 18:44, replaces the 30m EMA10): after 10 straight 1h closes above it no SHORT, below it no
 //      LONG; off on the first 1h close on the other side, until a new run of 6;
 //   7. end of wave 5 (owner Dec 21 07:44, 14:14-14:17): no trade in its direction, and none against it until the last 1h close is
 //      on the other side of the 1h EMA10 ("if not u will get chopped out").

@@ -220,14 +220,20 @@ test("10m EMA side + location: anywhere in the zone, with 10 pts of room to the 
 const hours = (h) => norm10m(candles(h.flatMap((c, i) => path([i ? h[i - 1] : c, c], 6).slice(1))), Date.UTC(2027, 0, 1));
 const saw = Array.from({ length: 20 }, (_, i) => (i % 2 ? 7010 : 6990));
 
-test("1h EMA10 rule: on after 6 straight closes, off on the first close across, then a new run of 6 is needed", () => {
+test("1h EMA10 rule: on after 10 straight closes, off on the first close across, then a new run of 10 is needed", () => {
+  const ups = (from, n) => Array.from({ length: n }, (_, i) => from + 10 * i), downs = (from, n) => Array.from({ length: n }, (_, i) => from - 10 * i);
+  const at = (closes) => { const t = trendLine(hours(closes)); return [t.runCloses, t.blocks]; };
   assert.equal(trendLine(hours(saw)).blocks, null, "back and forth: off");
-  assert.equal(trendLine(hours([...saw, 7030, 7040, 7050, 7060])).blocks, null, "4-5 closes: not yet");
-  const up = [...saw, 7030, 7040, 7050, 7060, 7070, 7080, 7090];
-  assert.equal(trendLine(hours(up)).blocks, "SHORT");
-  assert.equal(trendLine(hours([...up, 7000])).blocks, null, "first close below: off");
-  assert.equal(trendLine(hours([...up, 7000, 7100, 7110])).blocks, null, "back above: stays off until 6 again");
-  assert.equal(trendLine(hours([...saw, 6970, 6960, 6950, 6940, 6930, 6920, 6910])).blocks, "LONG", "mirror");
+  // the last close of `saw` (7010) is already above the EMA: it is the first of the run
+  assert.deepEqual(at([...saw, ...ups(7030, 5)]), [6, null], "6 closes (the old number): not yet");
+  assert.deepEqual(at([...saw, ...ups(7030, 8)]), [9, null], "9 closes: not yet");
+  assert.deepEqual(at([...saw, ...ups(7030, 9)]), [10, "SHORT"], "the 10th turns it on");
+  const up = [...saw, ...ups(7030, 9)];
+  assert.deepEqual(at([...up, 7000]), [1, null], "first close below: off");
+  assert.deepEqual(at([...up, 7000, ...ups(7120, 9)]), [9, null], "back above: stays off until 10 again");
+  assert.deepEqual(at([...up, 7000, ...ups(7120, 10)]), [10, "SHORT"], "a new run of 10");
+  assert.deepEqual(at([...saw, 6970, ...downs(6960, 8)]), [9, null], "mirror: 9");
+  assert.deepEqual(at([...saw, 6970, ...downs(6960, 9)]), [10, "LONG"], "mirror: 10");
   assert.equal(trendLine(hours([7000, 7001])).ok, false, "not enough history");
 });
 
@@ -286,7 +292,7 @@ test("small parts: candle normalising, stop, next zone, strong break, Active Mov
   assert.equal(strongBreak("LONG", { open: 7202, high: 7215, low: 7201, close: 7214 }, { low: 7186, high: 7226, midline: 7206, width: 40 }), true);
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING" }).state, "RUNNING_UP");
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING", feedStatus: "STALE" }).state, "UNKNOWN");
-  assert.deepEqual([V8_CONFIG.confirmEmaLen, V8_CONFIG.trendEmaLen, V8_CONFIG.trendRunCloses], [10, 10, 6]);
+  assert.deepEqual([V8_CONFIG.confirmEmaLen, V8_CONFIG.trendEmaLen, V8_CONFIG.trendRunCloses], [10, 10, 10]);
 });
 
 // ---------- review findings on f83d851 ----------
