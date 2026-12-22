@@ -55,6 +55,9 @@ test("journal file: broken = not read; not there = missing; only this strategy's
   const t = (id, x) => ({ tradeId: id, symbol: "ES", strategyId: "s", accountMode: "PAPER", status: "OPEN", entry: { time: T0 }, ...x });
   fs.writeFileSync(f, JSON.stringify([t("a"), t("b", { accountMode: "REAL", entry: { time: T0 + 1 } }), t("c", { strategyId: "o", entry: { time: T0 + 2 } })]));
   assert.equal(readLastPaperTrade(f, q).trade.tradeId, "a");
+  fs.writeFileSync(f, JSON.stringify([t("a", { status: "CLOSED", summary: { closeTime: Date.now() + 3600e3 } }), t("n", { symbol: "NQ", entry: { time: T0 + 5 } })]));
+  const c = readLastPaperTrade(f, q).trade;
+  assert.deepEqual([c.tradeId, c.open], ["a", false], "closed is closed, whatever the cycle's clock says; another symbol is ignored");
 });
 test("the other side can win it later", () => assert.equal(run([7408, 7413, 7414, 7404, 7403]).winner, "SHORT"));
 test("a touch before the close does not count; a jump over the midline does; closed at the midline does", () => {

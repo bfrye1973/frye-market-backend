@@ -27,6 +27,7 @@ import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
 import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
 import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
 import { detectEngine29Range } from "../v2/rangeDetector.js";
+import { resolveEngine29EsActiveMoveV3 } from "../v3/esActiveMoveV3.js";
 import { loadStockParticipationV2, ENGINE29_STOCKS_CACHE_FILE, read1h as readStocks1h, attachStocksEvidence, summarizeStocksSnapshot } from "../v2/stockParticipation.js";
 
 function unique(values = []) {
@@ -236,6 +237,7 @@ export async function buildEngine29CrossMarketStress({
   priorMoveParent = null,
   priorTrapApproach = null,
   priorActiveMove = null,
+  priorActiveMoveV3 = null,
   priorLevelsTraps = null,
   priorSqueeze = null,
   financialConditions = {},
@@ -254,6 +256,7 @@ export async function buildEngine29CrossMarketStress({
     buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
     loadFoundationInputsV2: loadEngine29FoundationInputs,
     buildActiveMoveV2: resolveEngine29EsActiveMove,
+    buildActiveMoveV3: resolveEngine29EsActiveMoveV3,
     buildLevelsTrapsV2: resolveEngine29LevelsTraps,
     readEngine18V2: loadEngine18ForEngine29,
     buildSqueezeV2: resolveEngine29Squeeze,
@@ -426,6 +429,21 @@ export async function buildEngine29CrossMarketStress({
         now,
         // #913: a failed range lane = no range (null), never a guess
         range: isLaneBuildError(vnextRange) ? null : vnextRange,
+      }), []);
+
+  // ES Active Move v3 (#937), SHADOW ONLY: built from scratch from the
+  // owner rule sheet docs/engine29/rules/ES_ACTIVE_MOVE_V3.md. Its own box,
+  // finished 10m bars decide, finished 30m bars confirm (the anchor's bars,
+  // no new data call). Uses nothing from the old card / Parent / range
+  // detector. Errors kept out of laneErrors.
+  const vnextActiveMoveV3 =
+    await runOptionalLane("vnextActiveMoveV3", () =>
+      lanes.buildActiveMoveV3({
+        bars10m: esAnchor?.liveMonitor?.bars || [],
+        bars30m: esAnchor?.structure?.fastTactical?.bars || [],
+        contract: esAnchor?.resolvedSymbol ?? null,
+        priorMemory: priorActiveMoveV3,
+        now,
       }), []);
 
   // Live 10m Read card (#844), SHADOW ONLY: the v2 read re-labelled
@@ -686,6 +704,7 @@ export async function buildEngine29CrossMarketStress({
         stocks: vnextStocks,
         cards: {
           activeMove: vnextActiveMove,
+          activeMoveV3: vnextActiveMoveV3,
           levelsTraps: vnextLevelsTraps,
           squeeze: vnextSqueeze,
           oneHour: vnextOneHour,

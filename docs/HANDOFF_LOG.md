@@ -1655,6 +1655,18 @@ Newest at the bottom. One short entry per work session.
 - Frontend PR switches Submicro + Micro (nodes with owner price labels, card levels, Node Reader panel line). Minute / Minor / Subminute still draw from their older sources (Minute Nov 9 node, Minor degreeStates, Subminute Nov 16): owner to decide.
 - Note: the backend has ~120 closed 10m bars (~20 h), so older nodes are NO_BAR there; the chart re-checks those on its loaded 10m candles.
 - Next: reviewer on the head SHAs, owner preview + "merge" (not while price is in a zone).
+## 2026-12-16 — Engine 29 developer (Claude): ES Active Move v3 from the owner rule sheet (#937, DESIGN, shadow; PRs #938 + Frye-Dashboard #349)
+- Owner approved the rule sheet 13:22 AZ (issue #937). Committed as `docs/engine29/rules/ES_ACTIVE_MOVE_V3.md` (exact text + constants + how the code reads it + 9 open questions). First card built under the new "no band-aid" rules.
+- New `logic/engine29/v3/esActiveMoveV3.js` (pure state machine, own box, finished 10m decide / 30m confirm, session restart) + `activeMoveV3Store.js` (own state file). Lane `vnextActiveMoveV3` → `vnext.cards.activeMoveV3`; memory saved by the job. Nothing from the old card / Parent / range detector / v1 tactical imported (a test checks). 0 new data calls. v1 golden byte-identical; old card and Engine 4 feed unchanged.
+- Dashboard (Frye-Dashboard): v3 card next to the current Active Move card on `/engine29-preview` only.
+- Replay Dec 10, 11, 14, 15, 16 (local, 4 read-only `futures/ohlc` calls, nothing committed): PNGs `/home/claude/deliverables/engine29_active_move_v3_replay_2026-12-1{0,1,4,5,6}.png`. Dec 16: box 6,988.50–7,008 from 10:30 AZ (not 6,990–7,018), a 40-min FAILED_BREAKOUT 10:50–11:30, BREAKOUT_UP 11:40, TRENDING_UP 12:00, new box 7,036.50–7,058.50 at 12:30. 37–55 transitions per session (busy: FADING often right after a breakout).
+- Waits on owner: the 9 open questions on the sheet (most important: Q1 which candles can form a new box during a move, Q2 FADING right after a breakout, Q4 a close outside during FAILED_BREAKOUT); review + merge both PRs (not at a zone). Old card deleted only when the owner switches.
+
+## 2026-12-22 — Engine 29 Manager: Active Move v3 merged (owner OK 09:59 AZ, "merge now, don't worry if price is in a zone")
+- Owner approved arrow 1 margin (breakout close >= max(2 pts, 10% of box width)) and new arrow 9 (FADING / FAILED_BREAKOUT break the other way past the other edge). Rule sheet `docs/engine29/rules/ES_ACTIVE_MOVE_V3.md` updated first.
+- Live v2 card's box stretched with price (always NEGOTIATING); v3 locks the box. Replay Dec 15–22: v3 caught the Dec 21 7:30/8:10 stop grabs as FAILED_BREAKOUT and the Dec 22 8:00 break.
+- #938 (backend): v3 shadow lane + `data.activeMoveV3` on /api/v1/engine29/chart-events. FD #349: v3 card. FD #327: chart preview (?e29chart=1) with the v3 strip at the bottom, old card as a thin strip above.
+- Next: owner watches v3 next to v2, then switches the main card. Live 10m redesign (rule sheet first). Engine 4 shadow link (`forEngine4/index.js`) + duplicate day-file events still owed (#1022).
 
 ## 2026-12-22 — Engine 3 v8.7: after a trade closes, the midline first (NOT MERGED)
 - Owner 09:36 AZ: "When we close out of a short or a long, before we get into another call, price has to hit the midline and see how price reacts around the midline before we can make another move." 09:39: build it without hurting the current code.
