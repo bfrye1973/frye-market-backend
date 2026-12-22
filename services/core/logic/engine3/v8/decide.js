@@ -7,10 +7,10 @@
 //   3. Engine 22 count OK (killed or not read = no new trade, either side);
 //   4. 10m EMA side: the last 10m close below the 10m EMA10 for a SHORT, above it for a LONG (owner Dec 21 14:22);
 //   5. location: the last 10m close inside the drawn zone with room left to the far edge;
-//   6. 1h EMA10 (owner Dec 21 13:53-13:57, replaces the 30m EMA10): after 6 straight 1h closes above it no SHORT, below it no
-//      LONG; off on the first 1h close on the other side, until a new run of 6;
-//   7. end of wave 5 (owner Dec 21 07:44, 14:14-14:17): no trade in its direction, and none against it until the last 1h close is
-//      on the other side of the 1h EMA10 ("if not u will get chopped out").
+//   6. 1h EMA10 (owner Dec 21 13:53 and 18:44, replaces the 30m EMA10): after 10 straight 1h closes above it no SHORT, below it no
+//      LONG; off on the first 1h close on the other side, until a new run of 10. Only a fast move: on average 20 pts away from the EMA10;
+//   7. end of wave 5 (owner Dec 21 07:44, 14:14-14:17): no trade in its direction, and none against it until one 1h close
+//      on the other side of the 1h EMA10 after the target was reached ("if not u will get chopped out").
 //   AI-only exception (owner Dec 18 11:32): holding just outside the zone with a running move (`cage.aiExceptionCalls`).
 // THE CODE CALLER (docs/engines/ENGINE3.md §00 4c, owner Dec 21 14:11-14:27). A GO is a CONFIRMATION, anywhere in the zone. The
 // midline is NOT required:
@@ -81,22 +81,29 @@ export function nextZone(side, z, zones) {
   return all.filter((x) => x.high < z.low).sort((a, b) => b.high - a.high)[0] ?? null;
 }
 
-/** 1h trend from completed 10m candles: 1h closes (the hour's last 10m candle), EMA10 of them, and the run-of-6 rule. */
+/** 1h trend from completed 10m candles: 1h closes (the hour's last 10m candle), EMA10 of them, and the fast-move rule: cfg.trendRunCloses
+ *  closes in a row on one side, on average cfg.trendMinAvgGapPts away from the EMA. lastAboveMs / lastBelowMs = the latest 1h
+ *  close on each side (the wave 5 turn reads them). */
 export function trendLine(bars10, cfg = V8_CONFIG) {
   const b1h = bars10.filter((b) => b.closeTimeMs % HOUR === 0);
   if (b1h.length < cfg.trendMinBars1h) return { ok: false, reason: "NOT_ENOUGH_1H_HISTORY", bars1h: b1h.length };
   const k = 2 / (cfg.trendEmaLen + 1);
-  let ema = null, side = null, run = 0, active = null;
+  let ema = null, side = null, run = 0, active = null, avgGap = null, lastAboveMs = null, lastBelowMs = null;
+  const gaps = [];
   for (const b of b1h) {
     ema = ema === null ? b.close : ema + k * (b.close - ema);
     const s = b.close > ema ? "ABOVE" : b.close < ema ? "BELOW" : "ON";
     run = s === side ? run + 1 : 1;
     side = s;
+    if (s === "ABOVE") lastAboveMs = b.closeTimeMs; else if (s === "BELOW") lastBelowMs = b.closeTimeMs;
+    gaps.push(Math.abs(b.close - ema));
+    const g = gaps.slice(-Math.min(run, cfg.trendRunCloses));
+    avgGap = g.reduce((a, x) => a + x, 0) / g.length;
     if (active && s !== "ON" && s !== active) active = null;
-    if (s !== "ON" && run >= cfg.trendRunCloses) active = s;
+    if (s !== "ON" && run >= cfg.trendRunCloses && avgGap >= cfg.trendMinAvgGapPts) active = s;
   }
   const last = b1h.at(-1);
-  return { ok: true, ema: r2(ema), len: cfg.trendEmaLen, last1hClose: last.close, last1hCloseTime: iso(last.closeTimeMs), side, runCloses: run,
+  return { ok: true, ema: r2(ema), len: cfg.trendEmaLen, last1hClose: last.close, last1hCloseTime: iso(last.closeTimeMs), side, runCloses: run, avgGapPts: r2(avgGap), lastAboveMs, lastBelowMs,
     blocks: active === "ABOVE" ? "SHORT" : active === "BELOW" ? "LONG" : null };
 }
 
@@ -148,13 +155,16 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     locks.push({ name: "LOCATION", side, pass: !!z && insideZone(price, z) && hasRoom(side, price, z, cfg),
       detail: z ? `10m close ${price}: inside ${z.low}–${z.high} with at least ${r2(roomPts(z, cfg))} pts to the far edge` : "no zone" });
     locks.push({ name: "NOT_AGAINST_1H_EMA", side, pass: !!trend?.ok && trend.blocks !== side,
-      detail: trend?.ok ? `last 1h close ${trend.last1hClose} is ${trend.side} the 1h EMA${trend.len} ${trend.ema} (${trend.runCloses} in a row); the rule blocks ${trend.blocks ?? "nothing"}` : "1h line not ready" });
-    // Wave 5 at its target (owner Dec 21): nothing in its direction; against it only once the 1h has closed across the 1h EMA10.
+      detail: trend?.ok ? `last 1h close ${trend.last1hClose} is ${trend.side} the 1h EMA${trend.len} ${trend.ema} (${trend.runCloses} in a row, ${trend.avgGapPts} pts away on average; a fast move is ${cfg.trendRunCloses} in a row and ${cfg.trendMinAvgGapPts} pts); the rule blocks ${trend.blocks ?? "nothing"}` : "1h line not ready" });
+    // Wave 5 at its target (owner Dec 21): nothing in its direction; against it only once a 1h candle has closed across the
+    // 1h EMA10 since the target was reached. One such close is enough: the block does not come back (owner 18:42). No touch time:
+    // the latest 1h close decides.
     locks.push({ name: "NOT_AT_END_OF_WAVE5", side, pass: !(w5.atTarget && w5.side === side),
       detail: w5.atTarget ? `Engine 22 Submicro W5 ${w5.direction} ${w5.why} — no new ${w5.side}; wait for the correction` : (w5.detail ?? "not at the end of a wave 5") });
-    const turned = !!trend?.ok && trend.side === (w5.side === "LONG" ? "BELOW" : "ABOVE");
+    const acrossMs = w5.side === "LONG" ? trend?.lastBelowMs : trend?.lastAboveMs;
+    const turned = !!trend?.ok && (fin(w5.atTargetMs) ? fin(acrossMs) && acrossMs > w5.atTargetMs : trend.side === (w5.side === "LONG" ? "BELOW" : "ABOVE"));
     locks.push({ name: "WAVE5_NEEDS_1H_TURN", side, pass: !(w5.atTarget && w5.side === OPP[side]) || turned,
-      detail: w5.atTarget ? `W5 ${w5.direction} is almost done: a ${OPP[w5.side]} waits for a 1h close ${w5.side === "LONG" ? "below" : "above"} the 1h EMA10` : "no wave 5 at its end" });
+      detail: w5.atTarget ? `W5 ${w5.direction} is almost done: a ${OPP[w5.side]} ${turned ? "is open, a 1h candle closed" : "waits for a 1h close"} ${w5.side === "LONG" ? "below" : "above"} the 1h EMA10` : "no wave 5 at its end" });
   }
   const base = locks.filter((l) => !l.side).every((l) => l.pass);
   const sideOk = (s) => base && locks.filter((l) => l.side === s).every((l) => l.pass);
@@ -178,8 +188,11 @@ export function wave5AtTarget(engine22) {
   const side = direction === "UP" ? "LONG" : direction === "DOWN" ? "SHORT" : null;
   if (!side) return { atTarget: false, detail: "W5 without a direction" };
   const hit = (Array.isArray(sm.levels) ? sm.levels : []).filter((l) => l?.touched === true && Number(l.ratio) >= 1).sort((a, b) => Number(b.ratio) - Number(a.ratio))[0] ?? null;
-  if (sm.complete === true) return { atTarget: true, side, direction, why: "is complete" };
-  if (hit) return { atTarget: true, side, direction, why: `reached its ${Number(hit.ratio)} target ${hit.price}` };
+  // when its first 1.0-or-higher target was touched (Engine 22's own touch time)
+  const times = (Array.isArray(sm.levels) ? sm.levels : []).filter((l) => l?.touched === true && Number(l.ratio) >= 1).map((l) => Date.parse(l.touchedAt ?? "")).filter(fin);
+  const atTargetMs = times.length ? Math.min(...times) : null;
+  if (sm.complete === true) return { atTarget: true, side, direction, atTargetMs, why: "is complete" };
+  if (hit) return { atTarget: true, side, direction, atTargetMs, why: `reached its ${Number(hit.ratio)} target ${hit.price}` };
   return { atTarget: false, side, direction, detail: `W5 ${direction} has not reached its 1.0 target` };
 }
 

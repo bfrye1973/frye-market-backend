@@ -1,4 +1,4 @@
-// Engine 3 v8.5 — the cage + the 10 EMA confirmation GO (docs/engines/ENGINE3.md §00 4c, owner Dec 21 2026 14:11-14:27).
+// Engine 3 v8.6 — the cage + the 10 EMA confirmation GO (docs/engines/ENGINE3.md §00 4c, owner Dec 21 2026 14:11-14:27).
 // Synthetic candles only. `live()` steps like the server: at every 5m close, keeping the GO ledger between calls.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -79,7 +79,7 @@ test("confirmation LONG is the mirror", () => {
 
 // ---------- the owner's trade ----------
 
-// ~25 h swinging above the zone (1h history, no 1h run of 6), then each test comes down into the zone from above.
+// ~25 h swinging above the zone (1h history, no 1h run of 10), then each test comes down into the zone from above.
 const FROM_ABOVE = [];
 for (let k = 0; k < 13; k++) FROM_ABOVE.push(...path(k % 2 ? [7452, 7444] : [7444, 7452], 11));
 const NA = FROM_ABOVE.length;
@@ -220,14 +220,20 @@ test("10m EMA side + location: anywhere in the zone, with 10 pts of room to the 
 const hours = (h) => norm10m(candles(h.flatMap((c, i) => path([i ? h[i - 1] : c, c], 6).slice(1))), Date.UTC(2027, 0, 1));
 const saw = Array.from({ length: 20 }, (_, i) => (i % 2 ? 7010 : 6990));
 
-test("1h EMA10 rule: on after 6 straight closes, off on the first close across, then a new run of 6 is needed", () => {
+test("1h EMA10 rule: on after 10 straight closes, off on the first close across, then a new run of 10 is needed", () => {
+  const ups = (from, n) => Array.from({ length: n }, (_, i) => from + 10 * i), downs = (from, n) => Array.from({ length: n }, (_, i) => from - 10 * i);
+  const at = (closes) => { const t = trendLine(hours(closes)); return [t.runCloses, t.blocks]; };
   assert.equal(trendLine(hours(saw)).blocks, null, "back and forth: off");
-  assert.equal(trendLine(hours([...saw, 7030, 7040, 7050, 7060])).blocks, null, "4-5 closes: not yet");
-  const up = [...saw, 7030, 7040, 7050, 7060, 7070, 7080, 7090];
-  assert.equal(trendLine(hours(up)).blocks, "SHORT");
-  assert.equal(trendLine(hours([...up, 7000])).blocks, null, "first close below: off");
-  assert.equal(trendLine(hours([...up, 7000, 7100, 7110])).blocks, null, "back above: stays off until 6 again");
-  assert.equal(trendLine(hours([...saw, 6970, 6960, 6950, 6940, 6930, 6920, 6910])).blocks, "LONG", "mirror");
+  // the last close of `saw` (7010) is already above the EMA: it is the first of the run
+  assert.deepEqual(at([...saw, ...ups(7030, 5)]), [6, null], "6 closes (the old number): not yet");
+  assert.deepEqual(at([...saw, ...ups(7030, 8)]), [9, null], "9 closes: not yet");
+  assert.deepEqual(at([...saw, ...ups(7030, 9)]), [10, "SHORT"], "the 10th turns it on");
+  const up = [...saw, ...ups(7030, 9)];
+  assert.deepEqual(at([...up, 7000]), [1, null], "first close below: off");
+  assert.deepEqual(at([...up, 7000, ...ups(7120, 9)]), [9, null], "back above: stays off until 10 again");
+  assert.deepEqual(at([...up, 7000, ...ups(7120, 10)]), [10, "SHORT"], "a new run of 10");
+  assert.deepEqual(at([...saw, 6970, ...downs(6960, 8)]), [9, null], "mirror: 9");
+  assert.deepEqual(at([...saw, 6970, ...downs(6960, 9)]), [10, "LONG"], "mirror: 10");
   assert.equal(trendLine(hours([7000, 7001])).ok, false, "not enough history");
 });
 
@@ -237,16 +243,51 @@ test("1h EMA10 rule in the cage; the 30m EMA10 lock is gone", () => {
   assert.ok(!c.locks.some((l) => /30M/.test(l.name)));
 });
 
-test("wave 5 almost done: nothing in its direction; against it only while the last 1h close is across the 1h EMA10 (owner 14:17)", () => {
-  const w5 = (dir = "UP") => ({ countKilled: false, submicro: { wave: "W5", direction: dir, complete: false, levels: [{ ratio: 1, price: 7403.5, touched: true }, { ratio: 1.618, price: 7438.5, touched: false }] } });
-  const at = (ema, side, dir) => cg({ price: 7405, ema, engine22: w5(dir), trend: { ...FLAT, side } }).allowed;
-  assert.equal(at(7400, "ABOVE").LONG, false, "extending wave 5 does not reopen longs");
-  assert.equal(at(7410, "ABOVE").SHORT, false, "stay out completely");
-  assert.equal(at(7410, "BELOW").SHORT, true);
-  assert.equal(at(7400, "BELOW", "DOWN").LONG, false, "mirror");
-  assert.equal(at(7400, "ABOVE", "DOWN").LONG, true, "mirror");
+test("1h EMA10 rule: only a fast move counts — 10 closes that hug the EMA10 do not turn it on (owner 18:48)", () => {
+  const drift = Array.from({ length: 14 }, (_, i) => 7016 + 2 * i), t = trendLine(hours([...saw, ...drift]));
+  assert.ok(t.runCloses >= 10 && t.avgGapPts < 20, JSON.stringify(t));
+  assert.equal(t.blocks, null, "consolidation");
+  const fast = [...drift, 7100, 7120, 7140, 7160, 7180, 7200, 7220, 7240, 7260, 7280];
+  assert.equal(trendLine(hours([...saw, ...fast])).blocks, "SHORT", "the same run speeds up: on");
+  assert.equal(trendLine(hours([...saw, ...fast, 7282, 7284, 7284, 7284])).blocks, "SHORT", "stays on while it slows down");
+  const slowing = trendLine(hours([...saw, ...fast, ...Array.from({ length: 20 }, (_, i) => 7282 + i)]));
+  assert.ok(slowing.avgGapPts < 20 && slowing.side === "ABOVE", JSON.stringify(slowing));
+  assert.equal(slowing.blocks, "SHORT", "on until a close across, also when the gap has shrunk under 20");
+  // the average is over the last 10 closes: not the whole run, not only the last close
+  const slowThenFast = trendLine(hours([...saw, ...Array.from({ length: 30 }, (_, i) => 7016 + 2 * i), ...Array.from({ length: 10 }, (_, i) => 7095 + 9 * i)]));
+  assert.ok(slowThenFast.avgGapPts >= 20, JSON.stringify(slowThenFast));
+  assert.equal(slowThenFast.blocks, "SHORT", "a long slow drift before the fast move does not hide it");
+  const oneSpike = trendLine(hours([...saw, ...drift, 7090]));
+  assert.ok(oneSpike.last1hClose - oneSpike.ema > 20 && oneSpike.avgGapPts < 20, JSON.stringify(oneSpike));
+  assert.equal(oneSpike.blocks, null, "one candle pulling away is not a fast move");
+  const over = [...saw, ...fast, 7180];
+  assert.equal(trendLine(hours(over)).blocks, null, "one close below: finished");
+  // the consolidation after it: many closes back above, hugging the line. It does not kick back in.
+  const back = trendLine(hours([...over, ...Array.from({ length: 30 }, (_, i) => 7212 + i)]));
+  assert.ok(back.runCloses >= 10 && back.side === "ABOVE", JSON.stringify(back));
+  assert.equal(back.blocks, null);
+});
+
+test("wave 5 almost done: nothing in its direction; against it after ONE 1h close across the 1h EMA10, and the block does not come back (owner 14:17, 18:42)", () => {
+  const T = Date.UTC(2026, 11, 21, 9, 50), H = 3600e3;
+  const w5 = (dir = "UP", touchedAt = new Date(T).toISOString()) => ({ countKilled: false, submicro: { wave: "W5", direction: dir, complete: false,
+    levels: [{ ratio: 0.618, price: 7381.75, touched: true, touchedAt: new Date(T - 60 * H).toISOString() }, { ratio: 1, price: 7403.5, touched: true, touchedAt },
+      { ratio: 1.272, price: 7419, touched: true, touchedAt: touchedAt && new Date(T + 8 * H).toISOString() }, { ratio: 1.618, price: 7438.5, touched: false }] } });
+  const at = (ema, trend, e22) => cg({ price: 7405, ema, engine22: e22, trend: { ...FLAT, ...trend } }).allowed;
+  assert.equal(at(7400, { side: "ABOVE", lastBelowMs: T + 5 * H }, w5()).LONG, false, "extending wave 5 does not reopen longs, turned or not");
+  assert.equal(at(7410, { side: "ABOVE", lastBelowMs: null }, w5()).SHORT, false, "no close below yet: stay out completely");
+  assert.equal(at(7410, { side: "ABOVE", lastBelowMs: T - H }, w5()).SHORT, false, "a close below before the target does not count");
+  assert.equal(at(7410, { side: "ABOVE", lastBelowMs: T + H }, w5()).SHORT, true, "closed below once, back above now: stays open");
+  assert.equal(at(7410, { side: "ABOVE", lastBelowMs: T + H, blocks: "SHORT" }, w5()).SHORT, false, "a fast move up still blocks it");
+  assert.equal(at(7400, { side: "BELOW", lastAboveMs: null }, w5("DOWN")).LONG, false, "mirror");
+  assert.equal(at(7400, { side: "BELOW", lastAboveMs: T + H }, w5("DOWN")).LONG, true, "mirror");
+  assert.equal(at(7410, { side: "ABOVE", lastBelowMs: T + H }, w5("UP", null)).SHORT, false, "no touch time: the latest close decides");
+  assert.equal(at(7410, { side: "BELOW", lastBelowMs: T + H }, w5("UP", null)).SHORT, true);
+  assert.equal(wave5AtTarget(w5()).atTargetMs, T, "the first 1.0-or-higher touch");
   assert.equal(wave5AtTarget({ submicro: { wave: "W5", direction: "UP", levels: [{ ratio: 0.618, touched: true }] } }).atTarget, false);
   assert.equal(wave5AtTarget({ submicro: { wave: "W3", direction: "UP" } }).atTarget, false);
+  const t = trendLine(hours([...saw, 6970]));
+  assert.ok(t.lastBelowMs > t.lastAboveMs && t.lastBelowMs === Date.parse(t.last1hCloseTime));
 });
 
 test("Case 001 (Dec 16): price below the zone in an up move -> nothing allowed", () => {
@@ -286,7 +327,7 @@ test("small parts: candle normalising, stop, next zone, strong break, Active Mov
   assert.equal(strongBreak("LONG", { open: 7202, high: 7215, low: 7201, close: 7214 }, { low: 7186, high: 7226, midline: 7206, width: 40 }), true);
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING" }).state, "RUNNING_UP");
   assert.equal(readActiveMove({ value: "UP", phase: "RUNNING", feedStatus: "STALE" }).state, "UNKNOWN");
-  assert.deepEqual([V8_CONFIG.confirmEmaLen, V8_CONFIG.trendEmaLen, V8_CONFIG.trendRunCloses], [10, 10, 6]);
+  assert.deepEqual([V8_CONFIG.confirmEmaLen, V8_CONFIG.trendEmaLen, V8_CONFIG.trendRunCloses, V8_CONFIG.trendMinAvgGapPts], [10, 10, 10, 20]);
 });
 
 // ---------- review findings on f83d851 ----------
@@ -452,4 +493,10 @@ test("an opposite GO that forms in another zone ends the open one for good; a sa
   assert.deepEqual(seen(r).map((e) => [e.key.split("|")[0], e.side, e.status, e.reason]),
     [["other", "LONG", "ENDED", "OPPOSITE_GO_FORMED"], ["z", "SHORT", "LIVE", "FORMED_WITH_CAGE_OK"]]);
   assert.deepEqual(seen(decideV8({ ...p, ledger: open("SHORT") })).map((e) => [e.side, e.status]), [["SHORT", "LIVE"]]);
+});
+
+test("backtest lines carry the wave 5 touch time to the same rule as live", async () => {
+  const { engine22FromHindsight } = await import("../logic/engine3/v8/replay.js");
+  const line = { read: true, wave: "W5", direction: "UP", countKilled: false, levels: [{ ratio: 1, price: 7403.5, touched: true, touchedAtUtc: "2026-12-21T09:50:00.000Z" }] };
+  assert.equal(wave5AtTarget(engine22FromHindsight(line)).atTargetMs, Date.UTC(2026, 11, 21, 9, 50));
 });

@@ -28,7 +28,8 @@ export function engine22FromHindsight(line) {
     source: "HINDSIGHT",
     degree: line.degree ?? null,
     submicro: { wave: line.wave ?? null, direction: line.direction ?? null, status: line.status ?? null, complete: line.complete ?? false,
-      nextLevel: line.nextLevel ?? null, levels: Array.isArray(line.levels) ? line.levels : [], invalidation: line.invalidation ?? null,
+      nextLevel: line.nextLevel ?? null, // the touch time under the live card's name (the wave 5 close-out reads it)
+      levels: (Array.isArray(line.levels) ? line.levels : []).map((l) => ({ ...l, touchedAt: l?.touchedAt ?? l?.touchedAtUtc ?? null })), invalidation: line.invalidation ?? null,
       expectedNext: line.expectedNext ?? null, publishedAt: line.barCloseUtc ?? null, text: null },
   };
 }
