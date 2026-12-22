@@ -30,6 +30,9 @@ export const V8_CONFIG = Object.freeze({
   strongBreakMinBodyPctOfRange: 0.6,
   // 1h trend line (owner Dec 21 13:53 "Take out that 30 minute 10 EMA", 18:44 "Make it 10 ... closes in a row", was 6): after 10
   // straight 1h closes on one side of the 1h EMA10, no trade against it; off on the first 1h close on the other side. OWNER_LOCKED.
+  // Only a FAST move counts (owner 18:48 "price gapping out on 10 ema ... barely gapping out ... not considered price is moving
+  // fast"): the last 10 closes must be on average this many points away from the EMA10. The number is the Manager's start value.
+  trendMinAvgGapPts: 20,
   trendEmaLen: 10,
   trendRunCloses: 10,
   // Completed 1h closes needed before the trend line counts (else WAIT). CODE_SAFETY.

@@ -1605,8 +1605,9 @@ Newest at the bottom. One short entry per work session.
 - Bot: still shadow; block + better inputs parked on local branch, not in this PR.
 - Next: owner looks at the Dec 21 chart; independent review; merge only on his word.
 
-## 2026-12-21 18:55 AZ — Engine 3 Manager: v8.6 — 1h EMA10 rule needs 10 straight closes (was 6)
-- #1034 (v8.5) merged and live 18:19 on the owner's word. Owner 18:42: the rule is for a fast move that runs a long time and should not come back during the consolidation after it. 18:44: "Make it 10 ... closes in a row. Though I think this rule [is] going to hurt us".
-- ENGINE3.md §00 item 6 first, then the one number in config. Nothing else changed.
-- Replay Dec 14-21 (Engine 3 only, one strong up week): 6 closes = 14 GOs, 10 reach +20 first, 4 stop first; 10 closes = 16 GOs, 11 / 5; no rule = 20 GOs, 12 / 8 (3 of the 4 extra GOs were shorts into the Dec 17-18 rally, all stopped).
-- Open (owner): 10 can still turn on inside a long consolidation; the wave-5 lock also asks for a 1h close across the EMA10 and reads only the latest 1h close.
+## 2026-12-21 19:00 AZ — Engine 3 Manager: v8.6 — the 1h EMA10 rule is for fast moves only and closes out once met
+- #1034 (v8.5) merged and live 18:19 on the owner's word. It turned the 1h rule back on at 17:00 inside a consolidation; that was not what the owner meant.
+- Owner 18:42: the rule is for a big fast move; after a 1h close below the EMA10 it "should not come up again". 18:44: 10 closes in a row (was 6). 18:48: "price gapping out on 10 ema ... barely gapping out ... not considered price is moving fast".
+- ENGINE3.md §00 items 2b and 6 first, then code: on = 10 straight 1h closes AND the last 10 on average 20+ pts from the 1h EMA10 (20 is the Manager's number: Dec 16 run 24, Dec 18 run 27, Dec 11 run 13, tonight 7). Wave-5 block against the wave: one 1h close across the EMA10 after the target was touched finishes it (the old "latest close" test is replaced; kept only when the card has no touch time).
+- Replay Dec 14-21 (Engine 3 only, one strong up week, not a profit test): v8.5 14 GOs, 10 reach +20 first, 4 stop first. v8.6 19 GOs, 12 / 5, 2 still open (tonight 17:15 and 18:15 SHORT).
+- 10 closes alone was also reviewed (1aa1bac AGREE), superseded by this commit in the same PR (#1038).
