@@ -2456,10 +2456,13 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
   const simple = dec.simple && t >= dec.simple.fromMs ? dec.simple : null;
   const six = simple ? (dec.sixFibs ?? simple) : dec.sixFibs && t >= dec.sixFibs.fromMs ? dec.sixFibs : null;
   const plain = { "w5.w1x0382": "W1 × 0.382", "w5.w1x0618": "W1 × 0.618", "w5.w1x1000": "W1 × 1.000", "w5.w1x1272": "W1 × 1.272",
-    "w5.w0w3x0618": "W1 start → W3 end × 0.618", "w5.w1x1618": "W1 × 1.618 — last box" };
+    "w5.w0w3x0618": "W1 start → W3 end × 0.618", "w5.w1x1382": "W1 × 1.382", "w5.w1x1618": "W1 × 1.618 — last box" };
+  // Owner 12/21 20:44 AZ ("Yes, that's what it should've been the entire time"): all six boxes on ONE ruler, W1 from W4 — box 5 is
+  // W1 x 1.382 (was (W1 origin -> W3 end) x 0.618 on the #1020 card). Plain card only; earlier views unchanged.
+  const box5 = simple ? { key: "w5.w1x1382", ratio: 1.382, base: L1, basis: "W1" } : { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" };
   const defs = six ? [{ key: "w5.w1x0382", ratio: 0.382, base: L1, basis: "W1" }, { key: "w5.w1x0618", ratio: 0.618, base: L1, basis: "W1" },
     { key: "w5.w1x1000", ratio: 1, base: L1, basis: "W1" }, { key: "w5.w1x1272", ratio: 1.272, base: L1, basis: "W1" },
-    { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" }, { key: "w5.w1x1618", ratio: 1.618, base: L1, basis: "W1", ceiling: true }]
+    box5, { key: "w5.w1x1618", ratio: 1.618, base: L1, basis: "W1", ceiling: true }]
     : [{ key: "w5.w1x0618", ratio: 0.618, base: L1, basis: "W1" }, { key: "w5.w1x1000", ratio: 1, base: L1, basis: "W1" },
     { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" }];
   const levels = defs.map(x => { const price = tick(W4 + x.base * x.ratio);

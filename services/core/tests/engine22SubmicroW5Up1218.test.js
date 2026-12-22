@@ -161,17 +161,24 @@ const TITLE = "SUBMICRO W5 UP — developing from W4 7346.75; end confirmed only
 const rollTag = c => `${c.contractRoll.toContract || "ESH7"} prices (${c.contractRoll.label})`; // the tag the dashboard appends to the title
 const ESH7 = s => s.replace(/\b([67]\d{3}\.\d{2})\b/g, m => (Math.round((Number(m) + K) * 4) / 4).toFixed(2)); // the dashboard's text translation
 
-test("plain card: decision carries the owner's words; before the switch the #1020 card, after it the same six boxes with plain labels", () => {
-  assert.deepEqual([simple.ownerQuoteAz, simple.degrees, simple.status, simple.ownerQuotes.map(q => q.az)], ["2026-12-21 20:24", ["submicro"], "OWNER_APPROVED", ["2026-12-21 20:23", "2026-12-21 20:24"]]);
+test("plain card: decision carries the owner's words; before the switch the #1020 card, after it six boxes on ONE ruler (W1 from W4) with plain labels", () => {
+  assert.deepEqual([simple.ownerQuoteAz, simple.degrees, simple.status, simple.ownerQuotes.map(q => q.az)], ["2026-12-21 20:24", ["submicro"], "OWNER_APPROVED", ["2026-12-21 20:23", "2026-12-21 20:24", "2026-12-21 20:44"]]);
+  assert.match(simple.ownerQuotes[2].quote, /Yes, that's what it should've been the entire time/);
+  assert.match(simple.decision, /W1 x 1\.382 7425\.25/);
   assert.match(simple.ownerQuote, /Rewrite the submicro card like the rest/);
   assert.match(simple.decision, /P1\.2 caps W5 only when W3 is shorter than W1; here W3 92\.00 > W1 56\.75/);
   assert.equal(six.cardSimplifiedBy, simple.id);
   assert.ok(TS > T6);
   const b = build(TS - 60000).submicro, r = build(TS + 60000), s = r.submicro;
   assert.ok(b.ceilingLine && /LAST box \/ ceiling/.test(b.levels[5].label)); // earlier view unchanged
-  assert.deepEqual(s.levels.map(l => [l.key, l.ratio, l.price, l.status, l.touchedAtUtc ?? null]), b.levels.map(l => [l.key, l.ratio, l.price, l.status, l.touchedAtUtc ?? null]));
-  assert.deepEqual(s.levels.map(l => l.price + K), [7368.5, 7381.75, 7403.5, 7419, 7423.5, 7438.5]);
-  assert.deepEqual(s.levels.map(l => l.label), ["W1 × 0.382", "W1 × 0.618", "W1 × 1.000", "W1 × 1.272", "W1 start → W3 end × 0.618", "W1 × 1.618 — last box"]);
+  const same = [0, 1, 2, 3, 5]; // box 5 changes ruler (owner 20:44); the other five are unchanged
+  assert.deepEqual(same.map(i => [s.levels[i].key, s.levels[i].ratio, s.levels[i].price, s.levels[i].status]), same.map(i => [b.levels[i].key, b.levels[i].ratio, b.levels[i].price, b.levels[i].status]));
+  assert.deepEqual([b.levels[4].key, b.levels[4].price + K], ["w5.w0w3x0618", 7423.5]);
+  assert.deepEqual([s.levels[4].key, s.levels[4].ratio, s.levels[4].basis, s.levels[4].price + K, s.levels[4].price], ["w5.w1x1382", 1.382, "W1", 7425.25, Math.round((s.w4Low.price + s.w1.length * 1.382) * 4) / 4]);
+  assert.deepEqual(s.levels.map(l => l.price + K), [7368.5, 7381.75, 7403.5, 7419, 7425.25, 7438.5]);
+  assert.deepEqual(s.levels.map(l => [l.ratio, l.basis]), [[0.382, "W1"], [0.618, "W1"], [1, "W1"], [1.272, "W1"], [1.382, "W1"], [1.618, "W1"]]); // one ruler
+  assert.ok(s.levels.every((l, i, a) => i === 0 || (a[i - 1].ratio < l.ratio && a[i - 1].price < l.price)));
+  assert.deepEqual(s.levels.map(l => l.label), ["W1 × 0.382", "W1 × 0.618", "W1 × 1.000", "W1 × 1.272", "W1 × 1.382", "W1 × 1.618 — last box"]);
   assert.deepEqual(Object.keys(s.levels[0]).sort(), Object.keys(b.levels[0]).sort()); // same level field shape
   assert.ok(s.levels.length === 6 && s.levels.every(l => l.ratio <= 1.618 && l.displayOnly !== true && l.ceiling === undefined));
   assert.deepEqual([s.degree, s.activeWave, s.direction, s.stage, s.status], [b.degree, b.activeWave, b.direction, b.stage, b.status]);
@@ -201,11 +208,18 @@ test("plain card readers: Engine 3 v7 reads 6 levels, W5 UP, the 7268.00 line; E
   for (const r6 of [false, true]) {
     const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: t, r6});
     assert.equal(r.read, true, r.reasonIfNot);
-    assert.deepEqual([r.wave, r.direction, r.levels.map(l => l.price), r.invalidation.price, r.invalidation.when], ["W5", "UP", [7368.5, 7381.75, 7403.5, 7419, 7423.5, 7438.5], 7268, "CLOSE_BELOW"]);
+    assert.deepEqual([r.wave, r.direction, r.levels.map(l => l.price), r.invalidation.price, r.invalidation.when], ["W5", "UP", [7368.5, 7381.75, 7403.5, 7419, 7425.25, 7438.5], 7268, "CLOSE_BELOW"]);
+    assert.deepEqual(r.levels.map(l => l.ratio), [0.382, 0.618, 1, 1.272, 1.382, 1.618]);
     assert.equal(r.expectation.state, "ACTIVE");
   }
   const e = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cw}, now: t, barsContract: "ESH7"});
   assert.deepEqual([e.available, e.wave, e.levelCount], [true, "W5", 6]);
+});
+
+test("plain card touches: the 12/21 07:30 AZ high 7434.50 touches through 7425.25 (W1 x 1.382), not 7438.50", () => {
+  const x = touchS([bar(TS - 13 * 3600000, S(7434.5), S(7400), S(7404))]).submicro;
+  assert.deepEqual(x.levels.map(l => [l.price + K, l.status]), [[7368.5, "TOUCHED"], [7381.75, "TOUCHED"], [7403.5, "TOUCHED"], [7419, "TOUCHED"], [7425.25, "TOUCHED"], [7438.5, "WATCH"]]);
+  assert.equal(x.levels[4].touchEvidence.rule, "BAR_HIGH_AT_OR_ABOVE_LEVEL");
 });
 
 test("plain card touches: a 10m close above 7438.75 is NOT count wrong and NOT a kill; title stays plain; W2 close still = count dead", () => {
