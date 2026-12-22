@@ -61,6 +61,7 @@ export function levelsFromEngine18(rec) {
     // Short label on the picture (sources stay in the facts): "SELL 7136.5 · defended · swept 1×".
     const parts = [`${l.side} ${price}`];
     if (l.state) parts.push(STATE[l.state] || String(l.state).toLowerCase());
+    if (fin(Number(l.defendedTouches)) && Number(l.defendedTouches) > 0) parts.push(`defended ${l.defendedTouches}×`); // owner Dec 16
     if (fin(Number(l.sweepsCounted)) && Number(l.sweepsCounted) > 0) parts.push(`swept ${l.sweepsCounted}×`);
     if (l.underTest) parts.push("under test");
     out.push({ price, kind: l.side, label: parts.join(" · ") });
