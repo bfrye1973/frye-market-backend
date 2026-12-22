@@ -50,7 +50,7 @@ export function shouldCall(record, pictureAsOfMs) {
   return { yes: true, why: null };
 }
 
-export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThis.fetch, readRecord = () => readV8FromSnapshot().record, log = console.log, readDocs = null, readEsMaster = () => readEsMasterRows({ env }) } = {}) {
+export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThis.fetch, readRecord = () => readV8FromSnapshot().record, log = console.log, readDocs = null, readEsMaster = () => readEsMasterRows({ env }), esMasterRetryMs = 5000 } = {}) {
   const model = String(env.ENGINE3_V8_AI_MODEL || "claude-sonnet-5-5");
   const maxPerDay = Number(env.ENGINE3_V8_AI_MAX_PER_DAY || 150); // at zones only; one per 10m close
   const maxUsdPerDay = Number(env.ENGINE3_V8_AI_MAX_USD_PER_DAY || 10); // owner OK ~$1–3/day; this only stops a runaway
@@ -82,7 +82,11 @@ export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThi
       const d = docs();
       const choices = choicesOf(record);
       let esMaster = null;
-      try { esMaster = esMasterFacts(await readEsMaster(), Number(record.asOfMs)); } catch { esMaster = null; }
+      // the history route answers with what it has and refreshes in the background: when that was too old, ask once more
+      for (let k = 0; k < 2 && !esMaster; k++) {
+        if (k) await new Promise((ok) => setTimeout(ok, esMasterRetryMs));
+        try { esMaster = esMasterFacts(await readEsMaster(), Number(record.asOfMs)); } catch { esMaster = null; }
+      }
       const text = buildUserText({ record, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons), esMaster });
       const views = m?.pics?.views ?? {};
       const images = ["closeup5m", "dashboard10m", "macro1h"].filter((v) => views[v]).map((v) => renderPng(views[v].model));

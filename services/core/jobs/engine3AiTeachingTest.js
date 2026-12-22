@@ -118,7 +118,7 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
   const zs = zones ?? readZones();
   const esRows = await loadEsMaster(env, azMs(moments.map((m) => m.timeAz).sort().at(0)) + 86400e3); // six days back from the day after the first moment
   const built = moments.map((m) => ({ m, ...recordAt({ moment: m, cards, bars5, zones: zs }) }));
-  const bad = [];
+  const bad = [], noEs = built.filter((b) => !esMasterFacts(esRows, b.now)).map((b) => b.m.id);
   for (const { m, record } of built) {
     const choices = record ? choicesOf(record) : [];
     log(`${m.timeAz} ${m.id}: price ${record?.facts?.price ?? "n/a"} · code ${record?.call ?? "n/a"} · choices ${choices.join("/")} · right ${m.right.call}`);
@@ -126,7 +126,9 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
     else if (!choices.includes(m.right.call)) bad.push(`${m.id}: the right call ${m.right.call} is not one the live rules allow there`);
   }
   if (bad.length) throw new Error(`MOMENTS_NOT_USABLE: ${bad.join(" | ")}`);
-  if (dry) return { dry: true, moments: built.length, calls: built.length * repeat * 2, built };
+  log(noEs.length ? `ES MASTER NOT READ for ${noEs.length} of ${built.length} moments: ${noEs.join(", ")} (wait a minute and try again)` : `ES Master read for all ${built.length} moments`);
+  if (dry) return { dry: true, moments: built.length, calls: built.length * repeat * 2, noEsMaster: noEs, built };
+  if (noEs.length) throw new Error(`ES_MASTER_NOT_READ: ${noEs.join(", ")}. Nothing was asked, nothing was spent.`);
   if (!(maxUsd > 0)) throw new Error("--max-usd <owner cap> is needed");
   if (!ask && !env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY missing");
   const model = String(env.ENGINE3_V8_AI_MODEL || "claude-sonnet-5-5"), effort = String(env.ENGINE3_V8_AI_EFFORT || "high").toLowerCase();

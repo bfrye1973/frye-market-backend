@@ -58,7 +58,7 @@ test("caller: off by default; with a fake API it saves the AI call next to the c
   let calls = 0;
   const fetchImpl = async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: '{"call":"LONG_HOLDING_ABOVE_ZONE","reason":"Submicro W3 up, buyers hold above the zone top","confidence":"MEDIUM"}' }], usage: { input_tokens: 8000, output_tokens: 1500 }, model: "claude-sonnet-5-5" }) }; };
   const env = { ENGINE3_V8_AI_ENABLED: "yes", ENGINE3_V8_ENABLED: "yes", ANTHROPIC_API_KEY: "test", ENGINE3_V8_DIR: dir, ENGINE3_V8_AI_MAX_PER_DAY: "1" };
-  const c = makeEngine3V8AiCaller({ env, fetchImpl, readRecord: () => RECORD, readDocs: () => ({ examples: "", lessons: "" }), log: () => {}, readEsMaster: async () => [] });
+  const c = makeEngine3V8AiCaller({ env, fetchImpl, readRecord: () => RECORD, readDocs: () => ({ examples: "", lessons: "" }), log: () => {}, readEsMaster: async () => [], esMasterRetryMs: 1 });
   const r = await c.onPicture({ pics: { asOfMs: NOW, views: {} } });
   assert.equal(r.aiCall, "LONG");
   assert.equal(r.aiException, "LONG_HOLDING_ABOVE_ZONE");
@@ -91,6 +91,18 @@ test("ES Master facts: sessions, where it came from, and no reading from the fut
   assert.equal(esMasterFacts(line("2026-12-21T18:00:00Z", "2026-12-22T02:40:00Z", 62, 62), at).shareIn50to61Last6h, 0);
 });
 
+test("ES Master look backs: the right reading, and n/a across the weekend instead of Friday's", () => {
+  const up = Array.from({ length: 60 }, (_, i) => ({ time: T("2026-12-22T02:40:00Z") - i * 600, master: 100 - i }));
+  const f = esMasterFacts(up, Date.parse("2026-12-22T02:41:00Z"));
+  assert.deepEqual([f.now, f.hourAgo, f.sixHoursAgo], [100, 94, 64]);
+  const sunday = esMasterFacts(ROWS.filter((r) => r.time <= T("2026-12-20T23:10:00Z")), Date.parse("2026-12-20T23:12:00Z"));
+  assert.deepEqual([sunday.hourAgo, sunday.sixHoursAgo], [null, null]);
+  assert.match(esMasterLines(sunday)[0], /1 hour ago n\/a, 6 hours ago n\/a/);
+  // the share: exactly the last 36 readings, 50 counts and 49.9 does not
+  const share = (m) => esMasterFacts(up.map((r, i) => ({ ...r, master: i < 36 ? m : 55 })), Date.parse("2026-12-22T02:41:00Z")).shareIn50to61Last6h;
+  assert.deepEqual([share(50), share(49.9), share(70)], [100, 0, 0]);
+});
+
 test("ES Master: old, empty or broken readings are said to be not read, never guessed", () => {
   const last = ROWS.at(-1).time * 1000;
   assert.ok(esMasterFacts(ROWS, last + 30 * 60000));
@@ -103,7 +115,7 @@ test("ES Master: old, empty or broken readings are said to be not read, never gu
 test("caller: the bot gets ES Master and the owner's lesson, it is saved with the call, and a failed read never stops the call", async () => {
   const mk = (readEsMaster) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3v8ai-")); let body = null;
     const fetchImpl = async (u, o) => { body = String(o.body); return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: '{"call":"WAIT","reason":"x"}' }], usage: { input_tokens: 1, output_tokens: 1 }, model: "m" }) }; };
-    const c = makeEngine3V8AiCaller({ env: { ENGINE3_V8_AI_ENABLED: "yes", ENGINE3_V8_ENABLED: "yes", ANTHROPIC_API_KEY: "test", ENGINE3_V8_DIR: dir }, fetchImpl, readRecord: () => RECORD, log: () => {}, readEsMaster });
+    const c = makeEngine3V8AiCaller({ env: { ENGINE3_V8_AI_ENABLED: "yes", ENGINE3_V8_ENABLED: "yes", ANTHROPIC_API_KEY: "test", ENGINE3_V8_DIR: dir }, fetchImpl, readRecord: () => RECORD, log: () => {}, readEsMaster, esMasterRetryMs: 1 });
     return { go: () => c.onPicture({ pics: { asOfMs: NOW, views: {} } }), body: () => body }; };
   const a = mk(async () => ROWS), r = await a.go();
   assert.equal(r.esMaster.sessions.at(-1).session, "Fri Dec 18", "read at the record's time, not later");
@@ -113,6 +125,16 @@ test("caller: the bot gets ES Master and the owner's lesson, it is saved with th
   const b = mk(async () => { throw new Error("down"); }), q = await b.go();
   assert.equal(q.aiCall, "WAIT"); assert.equal(q.esMaster, null);
   assert.match(b.body(), /ES Master: not read right now/);
+});
+
+test("caller: a first answer that is too old is asked once more, never more than twice", async () => {
+  for (const [good, want] of [[2, 2], [99, 2], [1, 1]]) {
+    let n = 0; const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3v8ai-"));
+    const c = makeEngine3V8AiCaller({ env: { ENGINE3_V8_AI_ENABLED: "yes", ENGINE3_V8_ENABLED: "yes", ANTHROPIC_API_KEY: "test", ENGINE3_V8_DIR: dir }, readRecord: () => RECORD, log: () => {}, esMasterRetryMs: 1,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: '{"call":"WAIT","reason":"x"}' }], usage: { input_tokens: 1, output_tokens: 1 }, model: "m" }) }), readEsMaster: async () => (++n >= good ? ROWS : []) });
+    const r = await c.onPicture({ pics: { asOfMs: NOW, views: {} } });
+    assert.equal(n, want); assert.equal(!!r.esMaster, good <= 2); assert.equal(r.aiCall, "WAIT");
+  }
 });
 
 test("the readings come from our own history route; an error or a building answer is an empty list", async () => {

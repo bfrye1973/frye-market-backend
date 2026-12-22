@@ -20,7 +20,8 @@ export function esMasterFacts(rows, nowMs) {
   const by = new Map();
   for (const r of a) { const k = sessionOf(r.time); by.set(k, [...(by.get(k) ?? []), r.master]); }
   const sessions = [...by].slice(-4).map(([session, m]) => ({ session, high: Math.max(...m), low: Math.min(...m), last: m.at(-1) }));
-  const back = (h) => a.filter((r) => r.time <= last.time - h * H).at(-1)?.master ?? null;
+  // a look back counts only when there is a reading at that time (within 20 min): across the halt or the weekend it is n/a
+  const back = (h) => { const t = last.time - h * H, r = a.filter((x) => x.time <= t).at(-1); return r && t - r.time <= 20 * 60 ? r.master : null; };
   const six = a.filter((r) => r.time > last.time - 6 * H);
   return { now: last.master, atMs: last.time * 1000, hourAgo: back(1), sixHoursAgo: back(6), sessions, shareIn50to61Last6h: Math.round(100 * six.filter((r) => r.master >= 50 && r.master < 62).length / six.length) };
 }
@@ -28,6 +29,6 @@ export function esMasterFacts(rows, nowMs) {
 export function esMasterLines(f) {
   if (!f) return ["ES Master: not read right now."];
   const p = (x) => (fin(x) ? r1(x) : "n/a");
-  return [`ES Master ${p(f.now)}; 1 hour ago ${p(f.hourAgo)}, 6 hours ago ${p(f.sixHoursAgo)}. Last 6 hours: ${f.shareIn50to61Last6h}% of the readings between 50 and 61.`,
+  return [`ES Master ${p(f.now)}; 1 hour ago ${p(f.hourAgo)}, 6 hours ago ${p(f.sixHoursAgo)} (n/a = the market was closed then). Last 6 hours: ${f.shareIn50to61Last6h}% of the readings between 50 and 61.`,
     `By session (oldest first): ${f.sessions.map((s, i) => `${s.session} high ${p(s.high)}, low ${p(s.low)}, ${i === f.sessions.length - 1 ? "now" : "ended"} ${p(s.last)}`).join("; ")}.`];
 }

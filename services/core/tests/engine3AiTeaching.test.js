@@ -165,6 +165,15 @@ test("money: a cap is required, it is the total over reruns, failed questions co
   assert.deepEqual([f.errors.length, f.usdTotal, f.complete, f.rows.length], [4, 0.2, false, 0]);
 });
 
+test("no paid question without ES Master; the dry run says which moments miss it; the readings asked for cover the first moment", async () => {
+  const no = async () => assert.fail("asked");
+  await assert.rejects(run(tmp(), ["--max-usd", "1"], no, { loadEsMaster: async () => [] }), /ES_MASTER_NOT_READ: a, b\. Nothing was asked/);
+  let from = null;
+  const d = await run(tmp(), ["--dry-run"], no, { loadEsMaster: async (env, nowMs) => { from = nowMs - 6 * 86400e3; return ES.filter((r) => r.time > NOW / 1000 - 1200); } });
+  assert.deepEqual(d.noEsMaster, ["a"]);
+  assert.equal(from, azMs("2026-12-17 07:35") - 5 * 86400e3, "five days before the first moment: its four sessions, also over a weekend");
+});
+
 test("an unusable answer is wrong, never a lucky WAIT", async () => {
   const r = await run(tmp(), ["--max-usd", "9", "--repeat", "1"], async () => ({ text: "I would wait here.", usd: 0 }));
   assert.deepEqual([r.summary.LIVE.callRightPct, r.summary.LIVE.notUsable, r.summary.NEXT.callRightPct], [0, 2, 0]);
