@@ -8,6 +8,7 @@ on:
       - "services/core/logic/engine3/v7/zoneBuffer.js"
       - "services/core/tests/engine3V8.test.js"
       - "services/core/tests/engine3V8Live.test.js"
+      - "services/core/tests/engine3V8AfterClose.test.js"
       - "services/core/routes/engine3V8.js"
       - "services/core/routes/engine3V8Ai.js"
       - "services/core/tests/engine3V8Ai.test.js"
@@ -41,4 +42,4 @@ jobs:
           node --check jobs/buildStrategySnapshot.js
           node --check server.js
       - name: Tests (locked owner cases 001-003 + rules)
-        run: node --test tests/engine3V8.test.js tests/engine3V8Live.test.js tests/engine3V8Ai.test.js
+        run: node --test tests/engine3V8.test.js tests/engine3V8Live.test.js tests/engine3V8AfterClose.test.js tests/engine3V8Ai.test.js

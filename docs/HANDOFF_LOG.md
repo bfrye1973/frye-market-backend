@@ -1655,3 +1655,9 @@ Newest at the bottom. One short entry per work session.
 - Frontend PR switches Submicro + Micro (nodes with owner price labels, card levels, Node Reader panel line). Minute / Minor / Subminute still draw from their older sources (Minute Nov 9 node, Minor degreeStates, Subminute Nov 16): owner to decide.
 - Note: the backend has ~120 closed 10m bars (~20 h), so older nodes are NO_BAR there; the chart re-checks those on its loaded 10m candles.
 - Next: reviewer on the head SHAs, owner preview + "merge" (not while price is in a zone).
+
+## 2026-12-22 — Engine 3 v8.7: after a trade closes, the midline first (NOT MERGED)
+- Owner 09:36 AZ: "When we close out of a short or a long, before we get into another call, price has to hit the midline and see how price reacts around the midline before we can make another move." 09:39: build it without hurting the current code.
+- One new lock `MIDLINE_AFTER_CLOSED_TRADE` (`logic/engine3/v8/afterClose.js`), ENGINE3.md §00 item 8. Reads the Strategy 1 PAPER trades (read only). Remembered in the GO ledger.
+- Replay Dec 14–22 with the real closed trades: the Dec 22 09:25 short is blocked; with no trades given the calls are the same as before.
+- Open: what "wins the midline" is (Manager's start rule: 10m close past it + the next 5m close). Engine 20's chain does not pass trades to Engine 3 yet, so its backtest does not apply the rule.

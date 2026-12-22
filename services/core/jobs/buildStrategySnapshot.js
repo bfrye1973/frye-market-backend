@@ -129,6 +129,7 @@ import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.j
 import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../logic/engine26/readManualImbalanceZones.js";
 // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner Dec 18 2026: "the cage and the AI"). ENGINE3_V8_ENABLED = run + publish (shadow).
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
+import { lastTradeFrom as lastTradeForEngine3V8 } from "../logic/engine3/v8/afterClose.js";
 import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
   appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
@@ -9211,6 +9212,9 @@ patchedConfluence.context.reaction.paperScalpReaction =
         const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
         if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
       } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
+      // The last Strategy 1 PAPER trade (read only): after it closes, the midline reaction comes before the next call.
+      let lastTrade = { read: false, trade: null };
+      try { lastTrade = lastTradeForEngine3V8((await listTrades({ symbol, strategyId: s.strategyId, accountMode: "PAPER" }))?.trades, nowMs); } catch { lastTrade = { read: false, trade: null }; }
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,
@@ -9224,6 +9228,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         engine29Feed,
         zoneInventory,
         ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
+        lastTrade,
         fill: null, // Engine 8 fill hand-off: not wired (an unfilled GO ends after 60 min; Engine 6 v2 allows one entry per GO)
         contract: esContract,
         contractSource: esContractSource,

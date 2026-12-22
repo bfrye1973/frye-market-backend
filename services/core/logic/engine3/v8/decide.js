@@ -11,6 +11,7 @@
 //      LONG; off on the first 1h close on the other side, until a new run of 10. Only a fast move: on average 20 pts away from the EMA10;
 //   7. end of wave 5 (owner Dec 21 07:44, 14:14-14:17): no trade in its direction, and none against it until one 1h close
 //      on the other side of the 1h EMA10 after the target was reached ("if not u will get chopped out").
+//   8. after a closed trade (owner Dec 22 09:36): no call until price hits the midline and a side wins it (afterClose.js).
 //   AI-only exception (owner Dec 18 11:32): holding just outside the zone with a running move (`cage.aiExceptionCalls`).
 // THE CODE CALLER (docs/engines/ENGINE3.md §00 4c, owner Dec 21 14:11-14:27). A GO is a CONFIRMATION, anywhere in the zone. The
 // midline is NOT required:
@@ -22,7 +23,7 @@
 //   - A GO COUNTS ONLY AT THE MOMENT IT FORMS (owner Dec 18 11:26): before the next 10m close, with the cage passing; it is written
 //     to the GO ledger. Blocked then, not seen live, or ended = dead for good.
 //   - GO ends: the other side takes and holds the midline after it started · an opposite GO forms · the next zone · Engine 22
-//     kill · 60 min with no fill. One wick or one 10m close against does not end it (but it stops new entries, lock 4).
+//     kill · 60 min with no fill · the trade closed after it started. One wick or one 10m close against does not end it (but it stops new entries, lock 4).
 //   - Who owns the zone (take + hold of the midline) is still read for the whole zone story (§00 4b): shown, used for the GO end
 //     above and for the AI's facts. It no longer starts a GO.
 // LAYER 2 — the AI slot: `facts` (Engine 22 Submicro first) + `allowedCalls`. Not active.
@@ -32,6 +33,7 @@
 import { strategy1StopPrice } from "../../strategy1/strategy1Stop.js";
 import { V8_CONFIG, V8_VERSION, V8_RECORD_SCHEMA } from "./config.js";
 import { zoneBufferPoints } from "../v7/zoneBuffer.js";
+import { afterClose, afterCloseAllows, AFTER_CLOSE_LOCK } from "./afterClose.js";
 
 const MIN = 60000, FIVE = 5 * MIN, TEN = 10 * MIN, HOUR = 60 * MIN;
 const ON = new Set(["yes", "true", "on", "1"]);
@@ -137,7 +139,7 @@ const hasRoom = (side, p, z, cfg) => (side === "LONG" ? z.high - p >= roomPts(z,
  * LAYER 1 — the cage at one moment. `price` = the latest completed 10m close.
  * @returns {{ ok, allowed: {LONG, SHORT}, aiExceptionCalls: string[], locks: Array<{name, pass, detail, side?}>, activeMove, trend }}
  */
-export function cage({ z, price, atZone, healthy, health = [], activeMove, trend, ema = null, engine22 = null, now = Date.now() }, cfg = V8_CONFIG) {
+export function cage({ z, price, atZone, healthy, health = [], activeMove, trend, ema = null, engine22 = null, afterTrade = null, now = Date.now() }, cfg = V8_CONFIG) {
   const am = readActiveMove(activeMove, now, cfg);
   const e22 = engine22Status(engine22, cfg);
   const locks = [
@@ -165,6 +167,7 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     const turned = !!trend?.ok && (fin(w5.atTargetMs) ? fin(acrossMs) && acrossMs > w5.atTargetMs : trend.side === (w5.side === "LONG" ? "BELOW" : "ABOVE"));
     locks.push({ name: "WAVE5_NEEDS_1H_TURN", side, pass: !(w5.atTarget && w5.side === OPP[side]) || turned,
       detail: w5.atTarget ? `W5 ${w5.direction} is almost done: a ${OPP[w5.side]} ${turned ? "is open, a 1h candle closed" : "waits for a 1h close"} ${w5.side === "LONG" ? "below" : "above"} the 1h EMA10` : "no wave 5 at its end" });
+    locks.push({ name: AFTER_CLOSE_LOCK, side, pass: afterCloseAllows(afterTrade, side), detail: afterTrade?.detail ?? "no trade list given: the rule is not applied" });
   }
   const base = locks.filter((l) => !l.side).every((l) => l.pass);
   const sideOk = (s) => base && locks.filter((l) => l.side === s).every((l) => l.pass);
@@ -174,8 +177,8 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
     const buf = zoneBufferPoints(z.width) ?? 0;
     const ok = (s, name) => locks.find((l) => l.side === s && l.name === name)?.pass === true;
     // "with the move" = the Active Move RUNNING in that direction (owner 11:32), plus the last 1h close on the same side of the 1h EMA10
-    if (price > z.high && price <= z.high + buf && am.state === "RUNNING_UP" && ok("LONG", "NOT_AT_END_OF_WAVE5") && trend?.side === "ABOVE") aiExceptionCalls.push("LONG_HOLDING_ABOVE_ZONE");
-    if (price < z.low && price >= z.low - buf && am.state === "RUNNING_DOWN" && ok("SHORT", "NOT_AT_END_OF_WAVE5") && trend?.side === "BELOW") aiExceptionCalls.push("SHORT_HOLDING_BELOW_ZONE");
+    if (price > z.high && price <= z.high + buf && am.state === "RUNNING_UP" && ok("LONG", "NOT_AT_END_OF_WAVE5") && ok("LONG", AFTER_CLOSE_LOCK) && trend?.side === "ABOVE") aiExceptionCalls.push("LONG_HOLDING_ABOVE_ZONE");
+    if (price < z.low && price >= z.low - buf && am.state === "RUNNING_DOWN" && ok("SHORT", "NOT_AT_END_OF_WAVE5") && ok("SHORT", AFTER_CLOSE_LOCK) && trend?.side === "BELOW") aiExceptionCalls.push("SHORT_HOLDING_BELOW_ZONE");
   }
   return { ok: base, allowed: { LONG: sideOk("LONG"), SHORT: sideOk("SHORT") }, aiExceptionCalls, activeMove: am, trend, engine22: e22, locks };
 }
@@ -261,17 +264,19 @@ const view10 = (b) => ({ start: iso(b.startMs), open: b.open, high: b.high, low:
  *   activeMove  Engine 29 feed latest.activeMove { value, phase, reason, candleCloseUtc }
  *   engine22    { countKilled: boolean|null, submicro?: card } — killed ends a GO; the card is the AI's first read (shown)
  *   fill        { goStartMs, filled, filledAtMs } — counts only for the GO that started at goStartMs, filled inside its 60 min
+ *   lastTrade   lastTradeFrom(journal trades) (afterClose.js): after it closes, no call until the midline reaction. null = rule off
  *   identity    { contract, candidateId, zoneId, visitId } from Engine 26 / the feed — passed through for Engine 6 (never inferred)
  *   ledger      GO ledger kept by the caller: [{ key, side, startMs, status: LIVE|BLOCKED|ENDED, reason, atMs }]
  *   market      shown only (ES Master, Live 10m, 1h...). Engine 6 owns those locks.
  * Returns the record; the caller appends `ledgerUpdates` to its ledger.
  */
 export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], now = Date.now(), atZone = null, activeMove = null,
-  engine22 = null, fill = null, ledger = [], market = null, identity = null } = {}, cfg = V8_CONFIG) {
+  engine22 = null, fill = null, lastTrade = null, ledger = [], market = null, identity = null } = {}, cfg = V8_CONFIG) {
   const z = zoneOf(zone);
   const bars = norm10m(bars10m, now);
   const emas = ema10m(bars, cfg);
-  const fiveAt = new Map(norm5m(bars5m, now).map((b) => [b.startMs, b]));
+  const five = norm5m(bars5m, now), fiveAt = new Map(five.map((b) => [b.startMs, b]));
+  const book = new Map((Array.isArray(ledger) ? ledger : []).filter((e) => e && e.key).map((e) => [e.key, e]));
   const last = bars.at(-1) ?? null;
   const health = [];
   if (!z) health.push("NO_ZONE");
@@ -299,16 +304,17 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   const buf = z ? zoneBufferPoints(z.width) ?? 0 : 0;
   const atZoneNow = typeof atZone === "boolean" ? atZone : !!(z && last && last.high >= z.low - buf && last.low <= z.high + buf);
   const trend = last ? trendLine(bars, cfg) : { ok: false, reason: "NO_10M_CANDLES" };
-  const cg = cage({ z, price, atZone: atZoneNow, healthy, health, activeMove, trend, ema: emas.at(-1) ?? null, engine22, now }, cfg);
+  const after = afterClose({ lastTrade, z, ten: bars, five, storyStartMs: S >= 0 ? bars[S].startMs : null, book, now, holdBandPts: cfg.holdBandPts });
+  const cg = cage({ z, price, atZone: atZoneNow, healthy, health, activeMove, trend, ema: emas.at(-1) ?? null, engine22, afterTrade: after, now }, cfg);
 
   const base = { schema: V8_RECORD_SCHEMA, version: V8_VERSION, shadow: true, asOfMs: now, asOf: iso(now), healthy, health, zone: z, cage: cg,
     identity: { contract: identity?.contract ?? null, contractSource: identity?.contractSource ?? null, candidateId: identity?.candidateId ?? null, zoneId: identity?.zoneId ?? z?.id ?? null, visitId: identity?.visitId ?? null },
     lastCompleted10mCloseUtc: last ? iso(last.closeTimeMs) : null,
     ai: { slot: "EMPTY", note: "An AI caller may later read `facts` (Engine 22 Submicro first) and choose only from `allowedCalls` / `cage.aiExceptionCalls`; the cage is re-checked on its answer. Not active." } };
   const factsBase = { price, engine22: engine22 ?? null, activeMove: cg.activeMove, trend, ema10m: r2(emas.at(-1)),
+    afterTrade: { state: after.state, winner: after.winner, detail: after.detail, tradeId: after.tradeId, closedAt: iso(after.closedAtMs), hitAt: iso(after.hitAtMs), wonAt: iso(after.wonAtMs) },
     market: market ? { ...market, note: "shown only — not Engine 3 locks (owner #960: ES Master 50–61 deferred; no range-day / Live 10m lock by default)" } : null };
-  const book = new Map((Array.isArray(ledger) ? ledger : []).filter((e) => e && e.key).map((e) => [e.key, e]));
-  const ledgerUpdates = [];
+  const ledgerUpdates = [...after.updates];
   // The one place an end is written (once per GO), and the one way to end every open GO in every zone (side: only that side).
   const saveEnd = ({ key, side, startMs }, reason, atMs) => {
     if (book.get(key)?.status === "ENDED") return;
@@ -320,6 +326,8 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   // in every zone, is ended in the ledger at once (dead for good), also while price is away from its zone or the data is not
   // healthy. The cage blocks every new GO, both sides, while the count is killed.
   if (engine22?.countKilled === true) endAllOpen("ENGINE22_COUNT_KILLED", now);
+  // A GO from before the trade closed is finished with it: the next call has to form after the midline reaction (owner Dec 22).
+  if (fin(after.closedAtMs)) for (const e of [...book.values()]) if (e.status === "LIVE" && e.startMs < after.closedAtMs) saveEnd(e, "TRADE_CLOSED", after.closedAtMs);
   if (!healthy || L < 0) {
     return { ...base, call: "WAIT", reasons: [...health, ...(healthy ? ["NOT_AT_THE_ZONE"] : [])], go: { active: false }, entryOk: false,
       allowedCalls: ["WAIT"], ledgerUpdates, facts: { ...factsBase, last10m: bars.slice(-12).map(view10) } };
@@ -438,6 +446,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   if (go && !filledThis(fill, go, cfg) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", now);
 
   const reasons = [];
+  if (!go && ["WAITING", "WATCHING", "NOT_READ"].includes(after.state)) reasons.push(`AFTER_CLOSED_TRADE: ${after.detail}`);
   if (pending) reasons.push(`WAITING_FOR_HOLD: ${pending.side} took the midline, needs ${cfg.heldCloses} more 10m close holding`);
   if (negotiating) reasons.push("NEGOTIATING: price is going back and forth at the midline — NEUTRAL, big move likely soon");
   if (!go) {
