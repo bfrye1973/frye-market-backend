@@ -1,7 +1,7 @@
 // Frozen Ironbeam price guard (owner Dec 22 2026). Synthetic prices only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frozenCheck } from "../logic/trading/ironbeam/ownerOrders.js";
+import { frozenCheck, frozenCheckFor } from "../logic/trading/ironbeam/ownerOrders.js";
 
 const now = Date.UTC(2099, 0, 5, 15, 0, 30);
 const bars = (closes) => closes.map((c, i) => ({ time: Math.floor(now / 1000) - 60 * (closes.length - 1 - i) - 30, open: c, high: c + 1, low: c - 1, close: c }));
@@ -26,4 +26,11 @@ test("Ironbeam gives no price but feed is fresh -> show feed", () => {
   const r = frozenCheck(null, bars([2073, 2068, 2069]), now);
   assert.equal(r.frozen, true);
   assert.equal(r.feedLast, 2069);
+});
+
+test("review: only checks a position in the feed's contract month (roll week safe)", () => {
+  const feed = { contract: "ESH9", bars: bars([2073, 2068, 2069]) };
+  assert.equal(frozenCheckFor("XCME:MES.H99", 2088, feed, now).frozen, true);
+  assert.equal(frozenCheckFor("XCME:MES.Z98", 2130, feed, now).frozen, false);
+  assert.equal(frozenCheckFor("XCME:MES.H99", 2088, { contract: null, bars: feed.bars }, now).frozen, false);
 });

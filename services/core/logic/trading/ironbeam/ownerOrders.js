@@ -276,13 +276,25 @@ async function readEsFeed(env = process.env, fetchFeed = null) {
   try {
     const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 10000}`).replace(/\/+$/, "");
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3000);
-    const r = await fetch(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3`, { signal: ctl.signal, headers: { "Cache-Control": "no-store" } }).finally(() => clearTimeout(t));
-    const bars = r.ok ? await r.json() : null;
-    const list = Array.isArray(bars) ? bars : Array.isArray(bars?.bars) ? bars.bars : [];
-    if (list.length) v = list;
+    // fastSignalProbe: a 15-minute window, not 3 days of bars (review). debug=1 also returns the contract.
+    const r = await fetch(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&fastSignalProbe=1&debug=1`, { signal: ctl.signal, headers: { "Cache-Control": "no-store" } }).finally(() => clearTimeout(t));
+    const body = r.ok ? await r.json() : null;
+    const list = Array.isArray(body?.bars) ? body.bars.slice(-3) : [];
+    if (list.length) v = { bars: list, contract: body?.resolvedSymbol ?? null };
   } catch { v = null; }
   feedCache = { at: Date.now(), v };
   return v;
+}
+// Month letter + last year digit: ESH7 / MESH27 / XCME:MES.H27 -> "H7".
+function monthKey(sym) {
+  const m = String(sym || "").toUpperCase().match(/([FGHJKMNQUVXZ])(\d{1,2})$/);
+  return m ? `${m[1]}${m[2].slice(-1)}` : null;
+}
+// Review: only compare when the position's contract month is the feed's (roll week: Z vs H differ ~60 pts).
+export function frozenCheckFor(symbol, ironLast, feed, nowMs = Date.now()) {
+  const fk = monthKey(feed?.contract), sk = monthKey(symbol);
+  if (!fk || !sk || fk !== sk) return { frozen: false, reason: "CONTRACT_NOT_FEED_MONTH" };
+  return frozenCheck(ironLast, feed.bars, nowMs);
 }
 export function frozenCheck(ironLast, bars, nowMs = Date.now()) {
   const list = (Array.isArray(bars) ? bars : []).map((b) => ({ t: Number(b?.time ?? b?.t), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
@@ -336,14 +348,14 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl, f
     let feed = null;
     try { feed = await readEsFeed(env, fetchImpl && !fetchFeed ? async () => null : fetchFeed); } catch { feed = null; }
     if (quote?.ok) {
-      const fc = frozenCheck(quote.last, feed);
+      const fc = frozenCheckFor(quote.symbol, quote.last, feed);
       if (fc.frozen) Object.assign(quote, { frozen: true, ironbeamLast: quote.last, last: fc.feedLast, priceSource: "OUR_ES_FEED", frozenReason: fc.reason });
       else quote.priceSource = "IRONBEAM";
     }
     const pnl = open.map((x) => {
       const side = posSide(x), qty = Math.abs(Number(x.quantity)), avg = num(x.price);
       const ibLast = lastBySym[String(x.exchSym).toUpperCase()] ?? null;
-      const fc = frozenCheck(ibLast, feed);
+      const fc = frozenCheckFor(x.exchSym, ibLast, feed);
       const last = fc.frozen ? fc.feedLast : ibLast;
       const pts = last !== null && avg !== null && side ? (side === "LONG" ? last - avg : avg - last) : null;
       return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100,
