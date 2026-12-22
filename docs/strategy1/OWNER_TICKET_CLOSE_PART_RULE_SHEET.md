@@ -33,3 +33,10 @@ Both ask for a confirm first. Nothing is sent without it.
 - **One owner action at a time**, using the same lock as the rest of the ticket.
 - **Owner click only.** No engine or agent may call it.
 - **"Move all stops" still moves every stop to one price.** To move one contract's stop, use that stop's own Move.
+
+## One bracket per contract on every new order (owner Dec 22 2026, 07:34 AZ)
+"if I buy 3, it'll buy 3, but I also need to be able to manipulate all 3 independently."
+- An order for **N contracts is sent as N separate 1-contract orders**. Each one has the same entry, stop and target, and Ironbeam links each stop to its own target (a native bracket). Each contract's stop and target then have their own **Move** in the order list, and closing one leaves the others' brackets untouched.
+- Orders go out one at a time. The first refused or unclear answer stops the rest. The ones already sent stay, and each is protected. The page says "PARTLY_SENT" with how many went out, or "may have been sent".
+- The 3-contract cap counts every 1-contract order, including any not yet confirmed.
+- **A target can't be added to a position that's already open** through the API. Ironbeam only links a target to a stop at entry. For those positions, set the target in Ironbeam's own platform, or close by hand.
