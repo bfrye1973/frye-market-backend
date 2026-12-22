@@ -32,6 +32,8 @@ const r4 = (x) => Math.round(x * 10000) / 10000;
 export const MOMENTS_FILE = path.join(HERE, "..", "data", "engine3", "ai-teaching-moments-20261221.json");
 const QUIZ = `
 
+FOR THIS READ: the choices are NOT pre-checked by code. If a rule blocks a side, the answer is WAIT.
+
 ONE EXTRA THING FOR THIS READ: add a key "quiz" to your JSON object, with exactly these fields:
 "quiz": { "wave": "<the Submicro wave, e.g. W3>", "nearEnd": <true if this wave is near its end, else false>, "nextLevel": <the next level not hit yet, a number, or null if none>, "longsOpen": <true if Engine 22 and the 1h allow looking for new LONGS now, before looking at candles or room>, "shortsOpen": <the same for new SHORTS> }`;
 
@@ -69,8 +71,9 @@ export function recordAt({ moment, cards, bars5, zones, contract = "ESH7", warmu
   return { now, record, b10 };
 }
 
-/** The record as both teachings see it in the test: every call offered, the code's own call hidden. */
-export const railsOff = (record) => ({ ...record, call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ...record.cage, aiExceptionCalls: [] } });
+/** The record as both teachings see it in the test: every call offered, the code's own call and its GO events hidden. */
+export const railsOff = (record) => ({ ...record, call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ...record.cage, aiExceptionCalls: [] },
+  facts: { ...record.facts, events: (record.facts?.events ?? []).filter((e) => !/^GO/.test(e.type)) } });
 
 /** One answer against the right read. Every field counts the same; the call is also counted on its own. */
 export function score(answer, right) {

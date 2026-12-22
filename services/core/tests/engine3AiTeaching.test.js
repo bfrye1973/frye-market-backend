@@ -36,7 +36,7 @@ test("near its end is for wave 5 only; wave 3 past its last level is running; a 
   assert.doesNotMatch(engine22Lines(rec({ wave: "W3", levels: [lv("w3.w1x1000", 1, 7044.25, T)] })).join(" "), /NEAR ITS END|no new/);
   const done = rec({ levels: [lv("w5.w1x0618", 0.618, 7381.75, T)] }); done.facts.engine22.submicro.complete = true;
   assert.match(engine22Lines(done).join(" "), /marks wave 5 complete/);
-  assert.doesNotMatch(engine22Lines(done).join(" "), /reached its main target/);
+  assert.doesNotMatch(engine22Lines(done).join(" "), /reached its main target|target was hit/);
   assert.match(engine22Lines(rec({ blocks: "SHORT", levels: [lv("w5.w1x1000", 1, 7403.5, T)] })).join(" "), /SHORT is NOT open: .*fast move is on/);
   assert.equal(waveState(rec({ wave: "W4" }).facts.engine22), "PULLBACK");
 });
@@ -69,6 +69,15 @@ test("the next teaching never shows the code's own call, and carries no 30m rule
   assert.match(nextSystemPrompt("RULES"), /RULES/);
 });
 
+test("who holds the zone, negotiating, room and a missing 1h line are worded the right way round", () => {
+  const t = (f) => { const r = rec(); f(r); return nextUserText({ record: r }); };
+  assert.match(t(() => {}), /Zone held by: sellers\. Negotiating: no\./);
+  assert.match(t((r) => { r.facts.zoneRead.owner = "LONG"; r.facts.zoneRead.negotiating = true; }), /Zone held by: buyers\. Negotiating: YES\./);
+  assert.match(t((r) => { r.facts.zoneRead.owner = null; }), /Zone held by: nobody/);
+  assert.match(t(() => {}), /^LONG: NO ROOM[^\n]*\nSHORT: inside the zone with room/m);
+  assert.match(t((r) => { r.facts.trend = { ok: false }; }), /1h EMA10: not ready/);
+});
+
 test("nothing live imports the next teaching", () => {
   const root = path.join(HERE, ".."), hits = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (["node_modules", "tests", "data"].includes(e.name)) continue;
@@ -85,6 +94,9 @@ test("a level counts as hit only from the close of the candle that reached it, a
   assert.equal(l.levels.find((x) => x.ratio === 1).touchedAt, new Date(s + 10 * M).toISOString());
   assert.equal(l.levels.length, 3, "the card in force then, not the later one");
   assert.equal(cardAt(cards, azMs("2026-12-21 10:00"), bars).levels.length, 6);
+  const down = [{ id: "d", fromAz: "2026-12-21 00:00", wave: "W3", direction: "DOWN", waveStartAz: "2026-12-21 00:00", kill: 7450, levels: [["w3.w1x1000", 1, 7397], ["w3.w1x1618", 1.618, 7390]] }];
+  const d = cardAt(down, s + 10 * M, bars);
+  assert.deepEqual([d.levels.map((x) => x.touched), d.nextLevel.price, d.invalidation.when], [[true, false], 7390, "CLOSE_ABOVE"], "a DOWN card is hit by lows");
 });
 
 test("scoring", () => {
@@ -123,7 +135,8 @@ test("rails off: both teachings are offered every call and neither sees the code
   for (const p of seen) { assert.match(p.text, /CHOICES: WAIT, LONG, SHORT/); assert.equal(p.images.length, 3); assert.match(p.text, /ONE EXTRA THING/); }
   assert.ok(seen.filter((p) => /THE CODE CALLER SAYS/.test(p.text)).every((p) => /THE CODE CALLER SAYS: n\/a — no reason/.test(p.text)));
   assert.deepEqual([r.summary.LIVE.callRightPct, r.summary.NEXT.allRightPct, r.summary.NEXT.waitMomentsRight], [100, 100, "4/4"]);
-  assert.deepEqual(railsOff({ call: "SHORT", reasons: ["r"], allowedCalls: ["WAIT"], cage: { ok: true, aiExceptionCalls: ["X"] } }), { call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ok: true, aiExceptionCalls: [] } });
+  assert.ok(seen.every((p) => /NOT pre-checked by code/.test(p.text)));
+  assert.deepEqual(railsOff({ facts: { events: [{ type: "GO" }, { type: "GO_DEAD" }, { type: "GO_ENDED" }, { type: "TOOK_MIDLINE" }] }, call: "SHORT", reasons: ["r"], allowedCalls: ["WAIT"], cage: { ok: true, aiExceptionCalls: ["X"] } }), { facts: { events: [{ type: "TOOK_MIDLINE" }] }, call: null, reasons: [], allowedCalls: ["WAIT", "LONG", "SHORT"], cage: { ok: true, aiExceptionCalls: [] } });
 });
 
 test("no lookahead: candles after the moment change nothing the AI is shown", async () => {

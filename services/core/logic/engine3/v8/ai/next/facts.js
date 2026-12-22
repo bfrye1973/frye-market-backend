@@ -50,7 +50,8 @@ export function engine22Lines(record) {
   if (w5.atTarget) {
     const other = w5.side === "LONG" ? "SHORT" : "LONG", open = lock(record, "WAVE5_NEEDS_1H_TURN", other)?.pass === true;
     const fast = record?.facts?.trend?.ok === true && record.facts.trend.blocks === other;
-    out.push(`So: no new ${w5.side}. ${other} is ${open && fast ? "NOT open: a 1h candle has closed across the 1h EMA10 since the target was hit, but a fast move is on against it." : open ? `OPEN: a 1h candle has closed across the 1h EMA10 since the target was hit. It still needs the candles to confirm.` : "NOT open yet: it needs one 1h close across the 1h EMA10 first."}`);
+    const since = fin(w5.atTargetMs) ? "since the target was hit" : "last";
+    out.push(`So: no new ${w5.side}. ${other} is ${open && fast ? `NOT open: a 1h candle has closed across the 1h EMA10 ${since}, but a fast move is on against it.` : open ? `OPEN: a 1h candle has closed across the 1h EMA10 ${since}. It still needs the candles to confirm.` : "NOT open yet: it needs one 1h close across the 1h EMA10 first."}`);
   }
   return out;
 }
