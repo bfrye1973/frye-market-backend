@@ -1674,6 +1674,12 @@ Newest at the bottom. One short entry per work session.
 - Decision `micro-intraday-ruler-20261222` (effectiveFromUtc placeholder; Manager sets merge + ~2 min). Tests `engine22MicroIntradayRuler1222.test.js` + guard `engine22IntradayRulerNoCopyGuard.test.js` (no Micro / Submicro box equals a Minute box).
 - Next: reviewer on the head SHA, owner "merge N".
 
+## 2026-12-22 ~14:45 AZ — Engine 22 Recorder: Micro B UP + Submicro A-B-C inside it (owner 14:32–14:54)
+- Owner: "Remember, for the submicro, you need an ABC up, like I just did, for every move in the micro." / "Most of the time, you always see them ending on 0.618 to give you a heads up." / "Submicro A is done." / "And micro A is done. So the best way to do this is update B up on micro, and that will tell you where C submicro should end." New WAVE_RULES P3 rule "Every Micro move gets its own Submicro A-B-C" + c heads-up box 0.618.
+- MICRO: A DOWN COMPLETE 7434.50 -> 7344.25; B UP six boxes (shared ladder, retrace of A, 90.25): 7365.50 / 7378.75 / 7389.50 / 7400.00 / 7415.25 / 7434.50 (display only). SUBMICRO: A DOWN COMPLETE; A UP 7344.25 -> 7386.75, B DOWN -> 7368.00, C UP running; c = a 42.50 from 7368.00: 7384.25 / 7389.25 / 7394.25 (heads-up) / 7401.50 / 7410.50 / 7422.00. Wrong-if 10m close < 7344.25 (Micro) / < 7368.00 (Submicro). Confluence: Micro B 0.618 7400.00 ~ Submicro C 0.786 7401.50. All points checked on the 10m bars.
+- Decision `micro-b-submicro-abc-20261222` (effectiveFromUtc placeholder; set merge + ~5 min), new touch block (highs / close below start), test `engine22MicroBSubmicroAbc1222.test.js`. Bot lane code unchanged (its Submicro "expected next" reads W1 DOWN after C; the owner lane reads C DOWN).
+- Next: reviewer on the head SHA, owner "merge N".
+
 ## 2026-12-16 — Engine 29 developer (Claude): ES Active Move v3 from the owner rule sheet (#937, DESIGN, shadow; PRs #938 + Frye-Dashboard #349)
 - Owner approved the rule sheet 13:22 AZ (issue #937). Committed as `docs/engine29/rules/ES_ACTIVE_MOVE_V3.md` (exact text + constants + how the code reads it + 9 open questions). First card built under the new "no band-aid" rules.
 - New `logic/engine29/v3/esActiveMoveV3.js` (pure state machine, own box, finished 10m decide / 30m confirm, session restart) + `activeMoveV3Store.js` (own state file). Lane `vnextActiveMoveV3` → `vnext.cards.activeMoveV3`; memory saved by the job. Nothing from the old card / Parent / range detector / v1 tactical imported (a test checks). 0 new data calls. v1 golden byte-identical; old card and Engine 4 feed unchanged.
