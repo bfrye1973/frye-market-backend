@@ -250,6 +250,16 @@ test("1h EMA10 rule: only a fast move counts — 10 closes that hug the EMA10 do
   const fast = [...drift, 7100, 7120, 7140, 7160, 7180, 7200, 7220, 7240, 7260, 7280];
   assert.equal(trendLine(hours([...saw, ...fast])).blocks, "SHORT", "the same run speeds up: on");
   assert.equal(trendLine(hours([...saw, ...fast, 7282, 7284, 7284, 7284])).blocks, "SHORT", "stays on while it slows down");
+  const slowing = trendLine(hours([...saw, ...fast, ...Array.from({ length: 20 }, (_, i) => 7282 + i)]));
+  assert.ok(slowing.avgGapPts < 20 && slowing.side === "ABOVE", JSON.stringify(slowing));
+  assert.equal(slowing.blocks, "SHORT", "on until a close across, also when the gap has shrunk under 20");
+  // the average is over the last 10 closes: not the whole run, not only the last close
+  const slowThenFast = trendLine(hours([...saw, ...Array.from({ length: 30 }, (_, i) => 7016 + 2 * i), ...Array.from({ length: 10 }, (_, i) => 7095 + 9 * i)]));
+  assert.ok(slowThenFast.avgGapPts >= 20, JSON.stringify(slowThenFast));
+  assert.equal(slowThenFast.blocks, "SHORT", "a long slow drift before the fast move does not hide it");
+  const oneSpike = trendLine(hours([...saw, ...drift, 7090]));
+  assert.ok(oneSpike.last1hClose - oneSpike.ema > 20 && oneSpike.avgGapPts < 20, JSON.stringify(oneSpike));
+  assert.equal(oneSpike.blocks, null, "one candle pulling away is not a fast move");
   const over = [...saw, ...fast, 7180];
   assert.equal(trendLine(hours(over)).blocks, null, "one close below: finished");
   // the consolidation after it: many closes back above, hugging the line. It does not kick back in.
@@ -483,4 +493,10 @@ test("an opposite GO that forms in another zone ends the open one for good; a sa
   assert.deepEqual(seen(r).map((e) => [e.key.split("|")[0], e.side, e.status, e.reason]),
     [["other", "LONG", "ENDED", "OPPOSITE_GO_FORMED"], ["z", "SHORT", "LIVE", "FORMED_WITH_CAGE_OK"]]);
   assert.deepEqual(seen(decideV8({ ...p, ledger: open("SHORT") })).map((e) => [e.side, e.status]), [["SHORT", "LIVE"]]);
+});
+
+test("backtest lines carry the wave 5 touch time to the same rule as live", async () => {
+  const { engine22FromHindsight } = await import("../logic/engine3/v8/replay.js");
+  const line = { read: true, wave: "W5", direction: "UP", countKilled: false, levels: [{ ratio: 1, price: 7403.5, touched: true, touchedAtUtc: "2026-12-21T09:50:00.000Z" }] };
+  assert.equal(wave5AtTarget(engine22FromHindsight(line)).atTargetMs, Date.UTC(2026, 11, 21, 9, 50));
 });
