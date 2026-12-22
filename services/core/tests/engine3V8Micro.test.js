@@ -40,8 +40,42 @@ test("a broken Micro count is said to be broken and gives no levels", () => {
   const m = read(card("micro"), NOW, [bar]);
   assert.equal(m.broken, true);
   const t = microLines(rec(m)).join(" ");
-  assert.match(t, /broken \(line 1000\.00\)\. Do not use it/);
+  assert.match(t, /the count is dead, Brian has to recount\. Do not use it/);
   assert.doesNotMatch(t, /950|900/);
+});
+
+test("a dead Micro count is never shown as alive: Engine 22's marks and the hard limit on 10m closes, with their times", () => {
+  const dead = (over, bars = []) => read(card("micro", over), NOW, bars).broken;
+  assert.equal(dead({}), false);
+  assert.equal(dead({ countDead: { closeUtc: "2026-12-22T14:50:00Z" } }), true);
+  assert.equal(dead({ countDead: { closeUtc: "2026-12-22T15:50:00Z" } }), false, "marked later: not known yet");
+  assert.equal(dead({ status: "COUNT_DEAD" }), true);
+  assert.equal(dead({ status: "COUNT_VOID: x" }), true);
+  for (const k of ["invalidation", "mustHold", "hardLimit", "hardFloor"]) assert.equal(dead({ [k]: { price: 1000, status: "BROKEN" } }), true, k);
+  const s = Date.parse("2026-12-22T14:10:00Z"), bar = (close, t = s) => ({ startMs: t, closeTimeMs: t + 600000, open: 750, high: 760, low: 690, close });
+  const hardLimit = { price: 700, type: "CLOSE_BELOW", status: "WATCHING" };
+  assert.equal(dead({ hardLimit }, [bar(695)]), true);
+  assert.equal(dead({ hardLimit }, [bar(705)]), false, "a wick is not a close");
+  assert.equal(dead({ hardLimit }, [bar(695, s - 3600e3)]), false, "before the count was set");
+  // rolled card: the hard limit is compared in the bars' own contract
+  const roll = { status: "TRANSLATED", coefficientStatus: "OWNER_APPROVED", fromContract: "ESZ6", toContract: "ESH7", barContract: "ESH7", anchorContract: "ESZ6", coefficient: 50 };
+  const lv = [{ key: "r236", ratio: 0.236, price: 900, displayPrice: 950, status: "WATCH" }], ri = { price: 950, displayPrice: 1000, type: "CLOSE_ABOVE" };
+  const rolled = (close) => read(card("micro", { contractRoll: roll, levels: lv, readerInvalidation: ri, hardLimit: { price: 650, displayPrice: 700, type: "CLOSE_BELOW", status: "WATCHING" } }), NOW, [bar(close)]);
+  assert.deepEqual([rolled(720).read, rolled(720).broken, rolled(695).broken], [true, false, true]);
+});
+
+test("a complete Micro wave: no old levels, and the Submicro wave may already go the way of the next one", () => {
+  const m = read(card("micro", { completionConfirmed: true }));
+  assert.equal(m.complete, true);
+  const t = microLines(rec(m, { wave: "A", direction: "UP" })).join(" ");
+  assert.match(t, /A DOWN is complete\. Next: B UP, no Micro levels for it yet\. Submicro A UP goes the way of that next Micro wave/);
+  assert.doesNotMatch(t, /950|smaller move/);
+  assert.match(microLines(rec(m, { wave: "C", direction: "DOWN" })).join(" "), /does not go the way of that next Micro wave yet/);
+});
+
+test("the next level is the one still ahead of price, also when a passed level is not marked yet", () => {
+  assert.match(microLines(rec(read(card("micro")), undefined, 940)).join(" "), /Next Micro level: 900\.00, 40\.00 pts below price/);
+  assert.doesNotMatch(microLines(rec(read(card("micro")), undefined, 890)).join(" "), /Next Micro level/);
 });
 
 test("same way or against: said the right way round, both directions", () => {
