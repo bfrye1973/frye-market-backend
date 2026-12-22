@@ -85,3 +85,17 @@ test("contract comes from the PRICE FEED, never Engine 29; an Engine 29 reading 
   assert.equal(am.reason, "ENGINE29_CONTRACT_ESZ6_NOT_PRICE_FEED_ESH7");
   assert.equal(activeMoveForV8({ latest: { contract: "ESH7", activeMove: { value: "UP", phase: "RUNNING" } } }, "ESH7").value, "UP");
 });
+
+test("cycle: the 5m candle after the 10m close reaches the decision -> GO at the 5m close, not before (owner Dec 21 14:27)", () => {
+  // ~40 h swinging above the zone, then down through it: 10m closes 7215, 7205; next 5m 7203
+  const swing = []; for (let k = 0; k < 20; k++) swing.push(...path5(k % 2 ? [7252, 7244] : [7244, 7252], 23));
+  const closes = [...swing, ...(swing.length % 2 ? [7244] : []), 7240, 7234, 7224, 7215, 7210, 7205, 7203];
+  const b = bars5(closes), endMs = T0 + closes.length * 5 * MIN;
+  const run = (n, now) => runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: b.slice(0, n), currentPrice: 7204,
+    evaluationTimeMs: now, engine29Feed: CARD_OK, zoneInventory: INV, engine22WaveStrategy: null });
+  const before = run(b.length - 1, endMs - 4 * MIN).record, after = run(b.length, endMs + MIN).record;
+  assert.equal(before.facts.zoneRead.lastChecks.waiting5m, true, before.reasons.join(" | "));
+  assert.equal(after.facts.zoneRead.lastChecks.side, "SHORT");
+  assert.ok(after.facts.zoneRead.lastChecks.checks.every((c) => c.pass));
+  assert.ok(after.ledgerUpdates.some((e) => e.side === "SHORT" && /ENGINE22_COUNT_OK/.test(e.reason)), "no Engine 22 read here: the confirmation is seen and the cage blocks it");
+});

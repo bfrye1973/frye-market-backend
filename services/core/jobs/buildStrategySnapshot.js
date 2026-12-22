@@ -10723,7 +10723,7 @@ String(symbol || "").toUpperCase() === "ES"
 
 // NEW Engine 3 (audit F07): 600 completed 5m bars (~50 h) so a GO is rebuilt from its own visit even in long sessions,
 // across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED or ENGINE3_V8_ENABLED (v8 builds its 10m candles and
-// the 30m trend line from them); a failure falls back to the shared 120 bars (v8 then says WAIT if the visit is cut off).
+// the 1h trend line from them); a failure falls back to the shared 120 bars (v8 then says WAIT if the visit is cut off).
 if ((engine3NextEnabled(process.env) || engine3V8Enabled(process.env)) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
   try {
     engine3DiagnosticBars.fiveMinuteNext = await fetchEngine3DiagnosticBars({ symbol, timeframe: "5m", limit: 600, coreBase: CORE_BASE, fetchJson });

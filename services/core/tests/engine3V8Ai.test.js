@@ -14,7 +14,7 @@ const RECORD = {
   zone: { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38, id: "z" }, allowedCalls: ["WAIT"], identity: { zoneId: "z" },
   cage: { aiExceptionCalls: ["LONG_HOLDING_ABOVE_ZONE"], locks: [{ name: "AT_THE_ZONE", pass: true }, { name: "LOCATION", side: "SHORT", pass: false }] },
   facts: { price: 7374, engine22: { submicro: { wave: "W3", direction: "UP", status: "DEVELOPING", levels: [{ ratio: 1.618, price: 7400 }] } },
-    activeMove: { value: "UP", phase: "RUNNING", state: "RUNNING_UP" }, trend: { len: 10, ema: 7349, last30mClose: 7374, side: "ABOVE" },
+    activeMove: { value: "UP", phase: "RUNNING", state: "RUNNING_UP" }, trend: { len: 10, ema: 7349, last1hClose: 7374, side: "ABOVE" },
     zoneRead: { owner: null, negotiating: false, half: "TOP", priceVsMidline: 19.75, arrivedFrom: "BELOW_MIDLINE" },
     last10m: [{ start: "2026-12-18T19:50:00.000Z", open: 7370, high: 7376, low: 7369, close: 7374 }], events: [] },
 };

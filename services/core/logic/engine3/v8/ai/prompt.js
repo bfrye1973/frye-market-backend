@@ -4,7 +4,7 @@
 // The AI reads like Brian reads a chart: 1) Engine 22 Submicro, 2) the zone, 3) the 10m candles at the midline (+ the pictures).
 // It may only answer with a choice the cage allows (`choices`); anything else is turned into WAIT by parseCall.js.
 
-export const AI_CALLER_VERSION = "engine3.v8.ai.1";
+export const AI_CALLER_VERSION = "engine3.v8.ai.2";
 export const AI_CALL_SCHEMA = "engine3.v8.aiCall.v1";
 
 export const SYSTEM_PROMPT = `You are the Engine 3 AI caller for Brian's ES futures system (Redline Trading). Brian trades zone to zone: he buys the lows and sells the highs at his hand-drawn negotiated zones, and trades with the trend, never on range days.
@@ -14,14 +14,14 @@ You make ONE call for the zone price is at right now: one of the CHOICES you are
 Read in this order, every time:
 1. ENGINE 22 SUBMICRO first: which wave, up or down, how close price is to its fib target, the kill line. A wave down at a zone near its fib target is likely ending (watch for buyers); a wave still running far from its fib target — don't fight it. Brian: "engine 22 is going to be very accurate".
 2. THE ZONE: top, bottom, midline (the negotiated price). Whoever holds the midline owns the zone. Did a side TAKE the midline (price was on the other side first, then a 10m close across) and did a 10m close HOLD it? Price going back and forth across the midline = NEGOTIATING: neutral, a big move is likely soon. Never call it "chop".
-3. THE 10m CANDLES and the pictures: completed 10m candles decide; 5m never decides direction. A wick through a level that closes back is a sweep, not a break. A strong full-body break out of a negotiation can be its own confirmation.
+3. THE 10m CANDLES and the pictures: completed 10m candles pick the side; the next 5m candle only confirms it. A wick through a level that closes back is a sweep, not a break. A confirmed turn (Brian, Dec 21), anywhere in the zone, the midline is NOT required: a full-body 10m close on the trade's side of the 10m EMA10 and past the previous candle's low (SHORT) / high (LONG), then the next 5m candle closing further the same way.
 
 Brian's rules you follow:
-- With the move (Active Move running, price on the right side of the 30m EMA10): buy pullbacks in an up move, sell rallies in a down move.
+- With the move (Active Move running, price on the right side of the 1h EMA10): buy pullbacks in an up move, sell rallies in a down move.
 - In an up move, buyers often hold the TOP of a zone and never reach the midline (Case 003): if you are offered LONG_HOLDING_ABOVE_ZONE and buyers are holding with higher lows and a 10m close above the recent small high, that is a long.
 - A range (price boxed, going nowhere, EMAs flat and tangled) = WAIT.
-- No chasing: if price already ran away from the midline, WAIT.
-- If a side has not shown control at the midline, WAIT.
+- No chasing: if price is already close to the far edge of the zone, WAIT.
+- If the candles have not confirmed a turn, WAIT.
 
 Answer with ONE JSON object only, no other text:
 {
@@ -68,7 +68,7 @@ export function buildUserText({ record, examples = "", lessons = "" }) {
   lines.push(`zone ${fmt(z.low)}–${fmt(z.high)}, midline ${fmt(z.midline)}, width ${fmt(z.width)}; price is ${fmt(zr.priceVsMidline)} pts from the midline (${zr.half ?? "n/a"} half)`);
   lines.push(`arrived from ${zr.arrivedFrom ?? "n/a"}; midline owner: ${zr.owner ?? "nobody"}${zr.pending ? `; ${zr.pending.side} took it, waiting for a hold` : ""}; negotiating: ${zr.negotiating ? "YES" : "no"}`);
   lines.push(`ES Active Move: ${f.activeMove?.value ?? "n/a"} ${f.activeMove?.phase ?? ""} (${f.activeMove?.state ?? "n/a"})`);
-  lines.push(`30m EMA${f.trend?.len ?? 10}: ${fmt(f.trend?.ema)} — last 30m close ${fmt(f.trend?.last30mClose)} is ${f.trend?.side ?? "n/a"}`);
+  lines.push(`1h EMA${f.trend?.len ?? 10}: ${fmt(f.trend?.ema)} — last 1h close ${fmt(f.trend?.last1hClose)} is ${f.trend?.side ?? "n/a"}; 10m EMA10: ${fmt(f.ema10m)}`);
   lines.push(`cage locks failing: ${(record?.cage?.locks ?? []).filter((l) => !l.pass).map((l) => `${l.side ? l.side + " " : ""}${l.name}`).join(", ") || "none"}`);
   lines.push(`events this visit: ${(f.events ?? []).slice(-8).map((e) => `${e.at?.slice(11, 16) ?? ""}Z ${e.type}${e.side ? " " + e.side : ""}${e.close ? " @" + e.close : ""}`).join("; ") || "none"}`);
   lines.push("");

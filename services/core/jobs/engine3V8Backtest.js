@@ -111,6 +111,9 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
   const examples = trimDoc(rd("EXAMPLES.md")), lessons = trimDoc(rd("LESSONS.md"));
 
   // pass 1: the code, every 10m close in the window
+  // A GO now forms at the 5m close after a 10m close (owner Dec 21, §00 4c). This job steps at 10m closes without 5m candles, so it
+  // would report zero GOs. It stops instead of publishing that. Engine 20's harness is the one to move to 5m steps.
+  if (!argv.includes("--allow-10m-steps")) throw new Error("ENGINE3_V8_BACKTEST_NEEDS_5M_STEPS: no GO can form at 10m closes since v8.5");
   const cycles = [];
   for (const contract of ["ESZ6", "ESH7"]) {
     const s = S[contract]; let state = null;

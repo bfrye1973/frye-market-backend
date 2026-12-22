@@ -6,7 +6,7 @@
 
 import { STRATEGY1_STOP_POINTS_PAST_EDGE } from "../../strategy1/strategy1Stop.js";
 
-export const V8_VERSION = "engine3.v8.3";
+export const V8_VERSION = "engine3.v8.5";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
 export const V8_CONFIG = Object.freeze({
@@ -14,27 +14,31 @@ export const V8_CONFIG = Object.freeze({
   holdBandPts: 0.5,
   // Confirmation (owner Dec 17): after a side takes the midline, this many more 10m closes must hold. OWNER_START (replay compares 0/1/2).
   heldCloses: 1,
-  // Location (owner Dec 18 10:22 "start 25", 11:42 "yes"; cage lock since 11:30): a GO / a call only while the 10m close is no more
-  // than this share of the zone width past the midline in the trade's direction. OWNER_START (entry test compares 10/20/30%).
-  maxPastMidlinePctOfWidth: 0.25,
+  // Confirmation (owner Dec 21 14:11-14:27): the 10m EMA the close has to be on the right side of. OWNER_LOCKED.
+  confirmEmaLen: 10,
+  // "Full body" of the 10m turn candle: same share as the strong break (Dec 18). OWNER_START.
+  confirmMinBodyPctOfRange: 0.6,
+  // Room to the far edge of the zone for a new entry (points; at most half of a thin zone). Engine 3 Manager's start number, told to
+  // the owner Dec 21 14:20. Replaces the 25%-past-the-midline limit (a GO no longer has to be near the midline). OWNER_START.
+  minRoomPts: 10,
   // Negotiation (owner Dec 18 11:27–11:29): at the midline, the last N completed 10m closes switched sides >= M times -> NEGOTIATING. OWNER_START.
   negotiationWindowCloses: 4,
   negotiationMinSwitches: 2,
   // Strong break out of a negotiation (owner 11:29): a 10m candle closing at least this share of the zone width past the midline
-  // with a full body is its own confirmation (GO on that close; Engine 4 volume still has to confirm). OWNER_START.
+  // with a full body ends the negotiation at once (that side owns the zone; a GO still needs the confirmation). OWNER_START.
   strongBreakPctOfWidth: 0.15,
   strongBreakMinBodyPctOfRange: 0.6,
-  // Cage trend line (owner Dec 18 11:33 / 11:39 "change the rule to 30 min 10 ema"; mirror 11:37 "vice versa"):
-  // last completed 30m close above the 30m EMA10 = no SHORT; below = no LONG. OWNER_LOCKED (the replay compares EMA10 vs EMA20).
+  // 1h trend line (owner Dec 21 13:53 "Take out that 30 minute 10 EMA", 13:57 "make 6 straight candles it turns on"): after 6
+  // straight 1h closes on one side of the 1h EMA10, no trade against it; off on the first 1h close on the other side. OWNER_LOCKED.
   trendEmaLen: 10,
-  // Completed 30m candles needed before the trend line counts (else WAIT). CODE_SAFETY.
-  trendMinBars30m: 20,
+  trendRunCloses: 6,
+  // Completed 1h closes needed before the trend line counts (else WAIT). CODE_SAFETY.
+  trendMinBars1h: 20,
   // GO ends after this many minutes with no fill (rulebook P14 (d), owner Dec 18 10:11). OWNER_LOCKED.
   goMaxNoFillMin: 60,
-  // Re-entry (owner Dec 21 10:44-11:04): a GO that ended with no fill can come back within this many minutes of when it
-  // first formed, without a new midline take, on a 10m close past the midline AND past the previous candle's low (SHORT)
-  // / high (LONG). Same checks as any new GO (location, cage, Engine 4 volume in Engine 6).
-  reentryWindowMin: 120,
+  // Zone story (owner Dec 21 12:30-12:33): price that leaves the zone and comes back within this many minutes keeps the
+  // same story: whoever owned the zone still owns it (never an old GO). Longer away = a new story. OWNER_LOCKED.
+  awayFromZoneMaxMin: 120,
   // Missing data (owner Dec 18 10:10): the last completed 10m candle may be at most this old, else WAIT. CODE_SAFETY.
   maxBarAgeMin: 12,
   // Cage: never against a running ES Active Move (Engine 29 feed). Phases that are NOT running (do not block). OWNER_LOCKED (Dec 17).
@@ -43,7 +47,7 @@ export const V8_CONFIG = Object.freeze({
   activeMoveMissingPhaseIsRunning: true,
   // A reading older than this (its last 30m candle close) counts as unknown. CODE_SAFETY.
   activeMoveMaxAgeMin: 45,
-  // Stale / unknown Active Move = no vote (owner Dec 17; Dec 18 11:42 "it will not go stale"). The 30m EMA10 lock covers the gap.
+  // Stale / unknown Active Move = no vote (owner Dec 17; Dec 18 11:42 "it will not go stale"). 
   activeMoveStaleBlocks: false,
   // Engine 22 (owner Dec 7 2026): a killed count OR missing Engine 22 data stops all new trading. OWNER_LOCKED.
   engine22MissingBlocks: true,

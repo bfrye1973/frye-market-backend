@@ -1,7 +1,7 @@
 // Engine 3 v8 — one cycle inside the strategy snapshot. Pure apart from the ledger it is handed (the caller reads / writes it).
 // Inputs are what the snapshot already has in-process; nothing is inferred from Engine 4:
 //   the zone + identity from Engine 26 (candidate / handoff / location v3) — Engine 3 never picks its own zone;
-//   completed 5m bars (deep, ~50 h) -> completed 10m candles (10m only decides; the 30m trend line is built from them);
+//   completed 5m bars (deep, ~50 h) -> completed 10m candles (the 10m picks the side, the next 5m confirms; the 1h trend line is built from them);
 //   the Engine 22 Submicro card (the AI's first read; a killed count or no read = cage block, owner Dec 7);
 //   Engine 29's feed for Engine 4 (latest.activeMove + its freshness; another contract than the price feed's = unknown);
 //   the contract name from the PRICE FEED (the contract the candles come from) — never from Engine 29;
@@ -87,6 +87,7 @@ export function runEngine3V8Cycle({
     zone,
     zones: zonesFromInventory(zoneInventory),
     bars10m: b10,
+    bars5m: b5, // the 5m candle after a 10m close confirms it (owner Dec 21 14:11)
     now,
     // Engine 26's location rule (zone or its approach-side buffer, live price); null -> decideV8 uses the last 10m candle.
     atZone: typeof location?.priceInZoneOrBand === "boolean" ? location.priceInZoneOrBand : null,
