@@ -766,6 +766,75 @@
       ],
       "recordedTouchesNote": "Same idea as reviewer #981 note 1: touches and the low so far reached before the decision time are recorded here (stored ESZ6 lows) so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / lowers the low; it never removes or re-times these.",
       "source": "Owner 12/22 09:53 AZ via the Engine 22 Manager (two-lane cards rule sheet, 'Fix first'); P1 owner line 12/19 13:14 AZ; Submicro W5 complete owner 12/22 07:05 AZ; built by the Engine 22 Recorder. Numbers checked against the ES 10m feed (wick extremes, ESH7)."
+    },
+    {
+      "id": "micro-intraday-ruler-20261222",
+      "decisionDate": "2026-12-22",
+      "degrees": [
+        "micro"
+      ],
+      "effectiveFromUtc": "2026-12-22T18:15:00Z",
+      "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 10:58 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the 12/22 07:10 Micro A DOWN card (Minute (i) ruler) stays.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "whoever writes the fibs, have them redo the fibs for micro now, for intraday level.",
+      "ownerQuoteAz": "2026-12-22 10:54",
+      "ownerQuotes": [
+        {
+          "quote": "Whoever did the micro fibs did not do the intraday fibs. They did the long-term fibs.",
+          "az": "2026-12-22 10:50",
+          "rule": "WAVE_RULES P3 'Intraday ruler' (PR #1053)"
+        },
+        {
+          "quote": "whoever writes the fibs, have them redo the fibs for micro now, for intraday level.",
+          "az": "2026-12-22 10:54"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "updates": "the Micro A DOWN levels of submicro-w5-complete-a-down-20261222 (six boxes on the Minute (i) 6922.25 -> 7434.50 ruler, the same prices as the Minute (ii) card)",
+      "ruler": {
+        "degree": "micro",
+        "fromRole": "submicro.r1218.w1.start",
+        "toRole": "submicro.r1222.w5.high",
+        "fromEsh7": 7236.0,
+        "fromAz": "2026-12-18 06:40",
+        "toEsh7": 7434.5,
+        "toAz": "2026-12-21 07:30",
+        "lengthPts": 198.5,
+        "contract": "ESH7",
+        "label": "measured from 7236.00 → 7434.50, 198.50 pts, Micro wave = Submicro 1–5"
+      },
+      "decision": "MICRO card only (E7; WAVE_RULES P3 Intraday ruler). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Micro A DOWN from 7434.50 keeps wave A, direction DOWN, wrong-if (10m close above 7434.50; alert, not a stop), NEXT B UP (no numbers), the parent count-dead line (10m close below the Minute (i) start 6922.25; alert) and the stop line (OFF). Only the boxes change: the ruler is the Micro's OWN last swing = one Micro wave = Submicro 1-5 up, 7236.00 (12/18 06:40 AZ wick, anchor submicro.r1218.w1.start) -> 7434.50 (12/21 07:30 AZ wick, anchor submicro.r1222.w5.high), 198.50 pts. Six boxes from the shared retraceSixBoxLevelsV1 (0.25 rounding): 0.236 7387.75 / 0.382 7358.75 / 0.5 7335.25 / 0.618 7311.75 / 0.786 7278.50 / 1.000 7236.00 (= the start of the Micro wave; display only, not a hard limit, not a target). Replaces the Minute (i) 6922.25 -> 7434.50 ruler (0.236 7313.50 ... 1.000 6922.25), which is the Minute (ii) card's ruler (P3: a card never repeats the degree above's boxes). Touches from closed 10m bars after the 12/21 07:30 AZ end bar (wick lows): 0.236 (12/21 08:00 AZ bar, low 7387.00) and 0.382 (12/22 08:00 AZ bar, low 7357.00) TOUCHED; 0.5 / 0.618 / 0.786 / 1.000 not touched. Low so far 7344.25 (12/22 10:30 AZ bar). Minute, Submicro, Minor, Intermediate, Primary, Subminute unchanged.",
+      "recordedTouches": [
+        {
+          "degree": "micro",
+          "key": "r236",
+          "barStartAz": "2026-12-21 08:00",
+          "low": 7323.25,
+          "lowEsh7": 7387.0,
+          "source": "ES 10m feed (read-only, ESH7), checked 2026-12-22 10:56 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "micro",
+          "key": "r382",
+          "barStartAz": "2026-12-22 08:00",
+          "low": 7293.25,
+          "lowEsh7": 7357.0,
+          "source": "ES 10m feed (read-only, ESH7), checked 2026-12-22 10:56 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedLowSoFar": [
+        {
+          "degree": "micro",
+          "barStartAz": "2026-12-22 10:30",
+          "low": 7280.5,
+          "lowEsh7": 7344.25,
+          "source": "ES 10m feed (read-only, ESH7), checked 2026-12-22 10:56 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedTouchesNote": "Same idea as reviewer #981 note 1: touches and the low so far reached before the decision time are recorded here (stored ESZ6 lows) so the card keeps them when the 10m window no longer holds those bars. Window-based touching only adds touches / lowers the low; it never removes or re-times these.",
+      "source": "Owner 12/22 10:50-10:54 AZ via the Engine 22 Manager; rule WAVE_RULES P3 Intraday ruler + Lesson #21 (PR #1053); built by the Engine 22 Recorder. Ruler points = existing owner anchors (no new points). Numbers checked against the ES 10m feed (wick extremes, ESH7)."
     }
   ],
   "anchors": [

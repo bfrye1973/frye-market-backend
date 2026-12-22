@@ -240,6 +240,19 @@ export function minuteIEndSubmicroSix1222FromUtcV1(anchors) {
     callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [],
     recordedLowSoFar: Array.isArray(d.recordedLowSoFar) ? d.recordedLowSoFar : []} : null;
 }
+// Owner 2026-12-22 10:54 AZ ("whoever writes the fibs, have them redo the fibs for micro now, for intraday level"; 10:50 "They did the
+// long-term fibs"; WAVE_RULES P3 Intraday ruler, PR #1053): Micro A DOWN boxes on the Micro's own last swing (Submicro 1-5). No new points.
+export const MICRO_INTRADAY_RULER_1222_DECISION_ID = "micro-intraday-ruler-20261222";
+export function microIntradayRuler1222FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_INTRADAY_RULER_1222_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  const k = Number(anchors?.contractRoll?.coefficient ?? anchors?.document?.contractRoll?.coefficient);
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callStatus: d.callStatus ?? null, ruler: d.ruler ?? null,
+    rollCoefficient: Number.isFinite(k) ? k : null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [],
+    recordedLowSoFar: Array.isArray(d.recordedLowSoFar) ? d.recordedLowSoFar : []} : null;
+}
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
