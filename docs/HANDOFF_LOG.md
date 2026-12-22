@@ -1656,6 +1656,11 @@ Newest at the bottom. One short entry per work session.
 - Note: the backend has ~120 closed 10m bars (~20 h), so older nodes are NO_BAR there; the chart re-checks those on its loaded 10m candles.
 - Next: reviewer on the head SHAs, owner preview + "merge" (not while price is in a zone).
 
+## 2026-12-22 ~10:30 AZ — Engine 22 Wave Reader: two-lane cards, Micro + Submicro (owner ~10:00 "update these strategy cards every 10 minutes with 2 different lanes"; 09:53 "making this live right now"; 09:54 "just do submicro and micro")
+- Backend (DESIGN): rule sheet `docs/engine22/TWO_LANE_CARDS_RULE_SHEET.md` + WAVE_RULES P17; `logic/engine22/lanes/buildTwoLaneCardsV1.js` adds `lanes` to the Micro / Submicro cards (owner lane = card unchanged; BOT — UNVERIFIED lane from closed 10m bars in the owner levels' contract: leading wave, RUNNING / NEAR_END / CANDIDATE_END, expected next + zone, six boxes, wrong-if, P1 checks, AI read beside; freshness; agreesWithOwner; `lanes.reader`). wave-read-inputs `twoLaneCards` (reader blocks, ages at read time). One alert per new disagreement on the existing path (`ENGINE22_TRANSITION_ALERTS_ENABLED`, normal priority). Never the gate, never the anchors file.
+- Manager defaults (owner did not answer): disagreement = FLAG ONLY; Engine 3 = EVIDENCE only, no veto.
+- Frontend PR: BOT lane block under the owner content of each laned card.
+- Next: reviewer on the head SHAs, owner "merge" (not while price is in a zone). Minor / Minute: add to `TWO_LANE_DEGREES` when the owner says.
 ## 2026-12-22 10:05 AZ — Engine 22 Recorder: Minute (i) complete + (ii) six boxes; Submicro A six boxes (owner 09:53 "We are making this live right now")
 - Two-lane rule sheet "Fix first": the Minute card still tied (i) end to the 7383.75 candidate; the Submicro a DOWN card had five boxes up to 1.618.
 - MINUTE: P1 owner line ("minute 1 will end when submicro 1-5 end", 12/19 13:14) + Submicro W5 COMPLETE 7434.50 (12/22 07:05) -> (i) UP COMPLETE 6922.25 -> 7434.50 (512.25); (ii) DOWN six boxes from `retraceSixBoxLevelsV1`: 7313.50 / 7238.75 / 7178.50 / 7118.00 / 7031.75 / 6922.25 (hard limit, display only). Stage `MINUTE_II_DOWN_AFTER_I_1219` + flag `minuteIi1219` (the card the P1 line switches to; touch layer and readers already handle it). Wrong if 10m close above 7434.50 (alert). No box touched; low so far 7355.50 (12/22 09:20 AZ).

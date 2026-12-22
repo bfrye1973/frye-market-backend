@@ -6,7 +6,7 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 
 **The live count is not in this file.** The live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs (`ownerAnchors`, `fibLevels`), never from this file. Past counts (old sections 8, 8b, 8c, 8d) are kept word for word in `docs/engine22/COUNT_HISTORY.md`. Alert settings (env vars, test alert, Pushover switches, wave-end alert mechanics) are in `docs/engines/ENGINE22.md` → "Alerts".
 
-**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P16) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14–P16 sit before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
+**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P17) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14–P17 sit before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
 
 ## 1. Authority
 
@@ -393,6 +393,18 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 
 **Why:** on 12/08 15:03 the Navigator moved the Submicro count to a new Subminute card and set Submicro "superseded". The owner never said to move it. The Submicro card went blank, the count stopped rolling, and the 12/09 wave (3) end at the zone midline was never published or alerted. Owner: "i never said to move to subminute. subminute should be 0 right now. make sure that does not happen again. it should of been submicro."
 **Source:** owner 12/09 10:06 AZ.
+
+---
+
+## P17. Two lanes on the Micro and Submicro cards (owner 12/22 ~10:00 AZ: "update these strategy cards every 10 minutes with 2 different lanes"; 09:53 "We are making this live right now"; 09:54 "Let's just do submicro and micro right now")
+
+- **OWNER lane** = the card as the owner set it (authoritative, always wins). **BOT lane** = code only, labelled BOT — UNVERIFIED, recomputed on every closed 10m bar from the owner's last point (closed 10m wicks, no lookahead): leading wave + direction, RUNNING / NEAR_END (P6a) / CANDIDATE_END (0.236 pullback, P5; P6b when a box is also within 3.00), expected next wave, six boxes on one ruler (P3, Micro / Submicro never past 1.618), wrong-if line. Degrees: one list (`TWO_LANE_DEGREES`), Micro + Submicro now.
+- **Freshness:** last bar checked (AZ), age, agrees with owner (yes / no / none). No check for 20 min in the Globex session = UNKNOWN for every reader (as P10).
+- **Disagreement = flag only** ("BOT DISAGREES: ..."; one phone line per new disagreement on the existing Engine 22 alert path): it never makes the card UNKNOWN and never touches the count gate. Readers (Engine 3 too) take only `lanes.reader` (expected next, status, wrong-if, age) as EVIDENCE, no veto (Engine 3 veto = open, needs its own owner rule).
+- The bot lane never writes the owner anchors, never changes an owner label or card field, never creates or removes trade permission (E4: it gets weight only after the scorecard earns it and the owner approves).
+
+**Why:** the owner lane lagged hours behind the market; a second, code-only lane checked every 10m bar shows where the count stands without touching the owner's count.
+**Source:** owner 12/22 09:53–10:00 AZ; rule sheet `docs/engine22/TWO_LANE_CARDS_RULE_SHEET.md`.
 
 ---
 

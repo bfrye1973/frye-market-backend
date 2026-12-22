@@ -2,6 +2,7 @@
 // Pure functions over the latest cached strategy snapshot and the owner-anchor file.
 // RESEARCH ONLY: no provider calls, no writes, no execution, no permission. Never throws.
 import { createHash } from "node:crypto";
+import { TWO_LANE_DEGREES, twoLaneReaderViewV1 } from "../lanes/buildTwoLaneCardsV1.js";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
 import { countGateViewV1, countGateUnavailableV1 } from "../gate/countGateV1.js";
@@ -865,6 +866,20 @@ function contractSection(snapshot, strategyId, asOfMs, roll = {}) {
   };
 }
 
+// Two-lane cards (owner 12/22): the fixed reader block per laned card (owner + bot: expectedNext, status, wrongIf, ageMin;
+// agreesWithOwner) and the disagreement line. Evidence only. Ages / staleness are recomputed at read time (twoLaneReaderViewV1).
+function twoLaneSection(cw) {
+  const nov = cw?.ownerNov29LowerDegree;
+  const degrees = {};
+  for (const d of TWO_LANE_DEGREES) {
+    const lane = nov?.[d]?.lanes;
+    if (lane && typeof lane === "object" && lane.reader) degrees[d] = { reader: lane.reader, disagreement: lane.disagreement?.text ?? null };
+  }
+  return Object.keys(degrees).length ? { schema: "engine22.twoLaneCards.readers.v1", evidenceOnly: true, noVeto: true, policy: { disagreement: "FLAG_ONLY" },
+    readPath: "twoLaneCards.degrees.<degree>.reader (full lanes: currentWavelength.ownerNov29LowerDegree.<degree>.lanes)", degrees } : null;
+}
+const twoLaneView = (sec, nowMs) => (sec && sec.degrees ? { ...sec, degrees: Object.fromEntries(Object.entries(sec.degrees).map(([d, v]) => [d, { ...v, reader: twoLaneReaderViewV1(v.reader, nowMs) }])) } : sec);
+
 // ---------- state (cacheable per snapshot) ----------
 export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, engine18LevelFeed = null, symbol = "ES" } = {}) {
   try {
@@ -896,6 +911,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       countGate: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countGate ?? null,
       standDown,
       countHealth: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countHealth ?? null,
+      twoLaneCards: twoLaneSection(cw),
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -1011,6 +1027,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         standDown: state.standDown ?? { active: false, reason: "STAND_DOWN_NOT_IN_SNAPSHOT" },
         // E1 count health (owner 12/15): ALIVE / AT_RISK / DEAD per card, separate from the gate.
         countHealth: state.countHealth ?? null,
+        // Owner 12/22 two-lane cards (Micro / Submicro): reader blocks, evidence only (only when the snapshot has them).
+        ...(state.twoLaneCards ? { twoLaneCards: twoLaneView(state.twoLaneCards, nowMs) } : {}),
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",
