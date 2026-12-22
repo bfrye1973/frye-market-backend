@@ -2826,14 +2826,14 @@ export function applyMicroIntradayRuler1222V1(cards, card, dec, t) {
 //    NEXT: C DOWN (no numbers). Parent count-dead line (hardLimit, the Minute (i) start) and the stop line carried unchanged.
 // 2. SUBMICRO: A DOWN COMPLETE (same points, owner's words). Inside Micro B the Submicro A-B-C up: A UP (micro.r1222.a.end ->
 //    submicro.r1222.a.end), B DOWN (-> submicro.r1222.b.end), C UP running. Ruler = the Submicro A-up leg projected from the B end (c = a):
-//    0.382 / 0.5 / 0.618 (owner heads-up box) / 0.786 / 1.000 / 1.272 (P3 intraday cap 1.618). Wrong if a 10m close below the B end.
+//    0.618 (owner heads-up box) / 0.786 / 1.000 / 1.272 / 1.382 / 1.618 (P3 intraday c-up set; owner yes 15:15 AZ). Wrong if a 10m close below the B end.
 //    NEXT: Micro C DOWN after C ends (no numbers).
 // Fail closed (no change) when: a point is missing or out of order (time and price, P1: B never past the A start), the decision's ESH7
 // rulers do not match the anchors (anchor + roll coefficient), a box equals a Minute / Micro box of another card (P3 no copying), or a
 // ruler leg is not smaller than its parent leg. Recorded touches / high so far (decision, stored-frame highs) as in #1050. Point in time.
 export const MICRO_B_UP_1222_STAGE = "MICRO_B_UP_AFTER_A_COMPLETE_1222";
 export const SUBMICRO_C_UP_IN_MICRO_B_1222_STAGE = "SUBMICRO_C_UP_IN_MICRO_B_1222";
-export const SUBMICRO_C_IN_MICRO_B_1222_RATIOS = [0.382, 0.5, 0.618, 0.786, 1, 1.272];
+export const SUBMICRO_C_IN_MICRO_B_1222_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
 export const MICRO_B_SUBMICRO_ABC_1222_ID = "micro-b-submicro-abc-20261222";
 export function applyMicroBSubmicroAbc1222V1(cards, card, dec, t) {
   if (!cards || !dec || !(t >= dec.fromMs)) return cards;

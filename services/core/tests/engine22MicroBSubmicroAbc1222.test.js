@@ -26,13 +26,13 @@ const bar = (ms, h, l, c) => ({time: ms / 1000, open: c, high: h, low: l, close:
 const touch = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: structuredClone(build(T + 60000))},
   bars10m: bars, evaluationTimeMs: T + 4 * 3600000, currentPrice: null}).ownerNov29LowerDegree;
 const MICRO_B_SIX = [[0.236, 7365.5], [0.382, 7378.75], [0.5, 7389.5], [0.618, 7400], [0.786, 7415.25], [1, 7434.5]];
-const SUB_C_SIX = [[0.382, 7384.25], [0.5, 7389.25], [0.618, 7394.25], [0.786, 7401.5], [1, 7410.5], [1.272, 7422]];
+const SUB_C_SIX = [[0.618, 7394.25], [0.786, 7401.5], [1, 7410.5], [1.272, 7422], [1.382, 7426.75], [1.618, 7436.75]];
 
 test("anchors load clean; decision carries the owner's words (14:32 ... 14:54), both rulers in ESH7, a switch after #1054", () => {
   assert.equal(A.errors.length, 0, A.errors.join(","));
   assert.deepEqual([dec.ownerQuoteAz, dec.status, dec.degrees, dec.publishFromUtc], ["2026-12-22 14:52", "OWNER_APPROVED", ["micro", "submicro"], "2026-12-22T21:52:00Z"]);
   assert.match(dec.ownerQuote, /update B up on micro/);
-  assert.deepEqual(dec.ownerQuotes.map(q => q.az.slice(0, 16)), ["2026-12-22 14:32", "2026-12-22 14:40", "2026-12-22 14:45", "2026-12-22 14:50", "2026-12-22 14:52", "2026-12-22 14:54"]);
+  assert.deepEqual(dec.ownerQuotes.map(q => q.az.slice(0, 16)), ["2026-12-22 14:32", "2026-12-22 14:40", "2026-12-22 14:45", "2026-12-22 14:50", "2026-12-22 14:52", "2026-12-22 14:54", "2026-12-22 15:15"]);
   const m = dec.rulers.micro, s = dec.rulers.submicro;
   assert.deepEqual([m.fromEsh7, m.toEsh7, m.lengthPts, m.fromAz, m.toAz], [7434.5, 7344.25, 90.25, "2026-12-21 07:30", "2026-12-22 10:30"]);
   assert.deepEqual([s.fromEsh7, s.toEsh7, s.projectFromEsh7, s.lengthPts, s.toAz, s.projectFromAz], [7344.25, 7386.75, 7368, 42.5, "2026-12-22 11:40", "2026-12-22 13:10"]);
@@ -88,7 +88,7 @@ test("SUBMICRO C UP inside Micro B: A DOWN complete; A-B-C up; six boxes c = a x
   assert.ok(s.levels.every(l => l.ratio <= 1.618) && s.levels.length === 6);
   assert.equal(s.levels.find(l => l.ratio === 0.618).headsUp, true);
   assert.match(s.levels.find(l => l.ratio === 0.618).displayLabel, /heads-up/);
-  assert.deepEqual(s.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH"]);
+  assert.deepEqual(s.levels.map(l => l.status), ["WATCH", "WATCH", "WATCH", "WATCH", "WATCH", "WATCH"]); // high 7389.75 < 0.618 7394.25
   assert.deepEqual([s.highSoFar.price + K, s.highSoFar.timeAz], [7389.75, "13:50"]);
   assert.deepEqual([s.ruler.degree, s.ruler.length, s.ruler.projectedFrom.price + K], ["submicro", 42.5, 7368]);
   assert.ok(s.levelsLabel.includes(s.rulerLabel));
@@ -134,7 +134,7 @@ test("readers: ESH7 on the shown cards; two-lane owner lanes = B UP / C UP with 
   for (const r6 of [false, true]) {
     const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: t, r6});
     assert.equal(r.read, true, r.reasonIfNot);
-    assert.deepEqual([r.wave, r.levels.length, r.levels[0].price], ["C", 6, 7384.25]);
+    assert.deepEqual([r.wave, r.levels.length, r.levels[0].price], ["C", 6, 7394.25]);
   }
   const e = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cw}, now: t, barsContract: "ESH7"});
   assert.deepEqual([e.available, e.wave, e.levelCount, e.levels.map(l => l.price)], [true, "C", 6, SUB_C_SIX.map(x => x[1])]);
@@ -147,7 +147,7 @@ test("readers: ESH7 on the shown cards; two-lane owner lanes = B UP / C UP with 
 
 test("touches after the switch: highs touch boxes / raise high so far; close below 7368.00 = Submicro C wrong; below 7344.25 = Micro B wrong", () => {
   const a = touch([bar(T, S(7396), S(7390), S(7393))]);
-  assert.deepEqual(a.submicro.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH"]);
+  assert.deepEqual(a.submicro.levels.map(l => l.status), ["TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH", "WATCH"]);
   assert.equal(a.submicro.highSoFar.price + K, 7396);
   assert.deepEqual(a.micro.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH"]);
   assert.equal(a.micro.highSoFar.price + K, 7396);
@@ -156,5 +156,5 @@ test("touches after the switch: highs touch boxes / raise high so far; close bel
   const c = touch([bar(T, S(7350), S(7335), S(7340))]);
   assert.deepEqual([c.micro.countVoid?.reason, c.submicro.countVoid?.reason], ["MICRO_B_WRONG_CLOSE_BELOW", "SUBMICRO_C_WRONG_CLOSE_BELOW"]);
   const n = touch([bar(T, S(7402), S(7380), S(7401))]); // a wick alone below nothing; no close below: no void
-  assert.deepEqual([n.micro.countVoid ?? null, n.submicro.countVoid ?? null, n.micro.levels[3].status, n.submicro.levels[3].status], [null, null, "TOUCHED", "TOUCHED"]);
+  assert.deepEqual([n.micro.countVoid ?? null, n.submicro.countVoid ?? null, n.micro.levels[3].status, n.submicro.levels[1].status], [null, null, "TOUCHED", "TOUCHED"]);
 });
