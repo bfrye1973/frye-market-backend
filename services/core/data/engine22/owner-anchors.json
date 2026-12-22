@@ -512,7 +512,7 @@
       "degrees": [
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-22T03:45:00Z",
+      "effectiveFromUtc": "2026-12-22T04:02:00Z",
       "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-21 20:30 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the #1020 card (submicro-w5-six-fibs-20261221) stays.",
       "status": "OWNER_APPROVED",
       "ownerQuote": "Rewrite the submicro card like the rest so its easy to read and not confusing bots",
