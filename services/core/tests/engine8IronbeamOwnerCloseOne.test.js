@@ -16,7 +16,7 @@ const bracket = (n, stop, tgt) => ({ orderId: `E${n}`, exchSym: SYM, orderType: 
   childOrders: [{ orderId: `E${n}-SL`, parentOrderId: `E${n}`, exchSym: SYM, orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: stop },
     { orderId: `E${n}-TP`, parentOrderId: `E${n}`, exchSym: SYM, orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: tgt }] });
 
-function broker({ qty = -3, failMarket = 0, stuckCancel = false, stopFillsOnCancel = false } = {}) {
+function broker({ qty = -3, failMarket = 0, stuckCancel = false, stopFillsOnCancel = false, otherFillsOnCancel = null } = {}) {
   const st = { qty, calls: [], orders: [bracket(1, 2120, 2073), bracket(2, 2115, 2060), bracket(3, 2110, 2050)] };
   const all = () => st.orders.flatMap((o) => [o, ...(o.childOrders || [])]);
   let n = 0;
@@ -40,7 +40,8 @@ function broker({ qty = -3, failMarket = 0, stuckCancel = false, stopFillsOnCanc
     }
     if (url.includes("/cancel/")) {
       const id = decodeURIComponent(url.split("/cancel/")[1]);
-      if (stopFillsOnCancel && st.qty) st.qty += 1;
+      if (stopFillsOnCancel && st.qty && !st.filledOnce) { st.filledOnce = true; st.qty += 1; const own = all().find((o) => o.orderId === id); if (own && own.orderType === "STOP") { own.status = "FILLED"; return json(200, {}); } }
+      if (otherFillsOnCancel && st.qty) { const o = all().find((x) => x.orderId === otherFillsOnCancel); if (o && o.status === "NEW") { o.status = "FILLED"; st.qty += 1; } }
       if (!stuckCancel) for (const o of all()) if (o.orderId === id) o.status = "CANCELLED";
       return json(200, {});
     }
@@ -86,7 +87,9 @@ test("position changed during the cancel (that contract filled): nothing sent", 
   const b = broker({ stopFillsOnCancel: true });
   const r = await go(b, "E1");
   assert.equal(b.markets().length, 0);
-  assert.equal(r.alreadyClosed, true);
+  assert.equal(r.alreadyClosed, true, JSON.stringify(r));
+  assert.equal(r.ok, true);
+  assert.equal(b.live().filter((o) => o.orderType === "STOP").length, 2); // no extra stop
 });
 
 test("refusals change nothing", async () => {
@@ -96,4 +99,17 @@ test("refusals change nothing", async () => {
   assert.equal((await go(broker({ qty: 0 }), "E1")).error, "NO_OPEN_POSITION");
   assert.equal((await go(b, "E1", { ...ENV, OWNER_ORDER_TICKET_ENABLED: "0" })).error, "OWNER_ORDER_TICKET_DISABLED");
   assert.equal(b.st.calls.filter((c) => c.url.includes("/cancel/") || c.url.includes("/place")).length, 0);
+});
+
+test("review: ANOTHER contract's stop fills during the cancel -> not 'already closed'; this contract's stop put back", async () => {
+  const b = broker({ otherFillsOnCancel: "E3-SL" });
+  const r = await go(b, "E1");
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.equal(r.error, "POSITION_CHANGED_NOTHING_SENT_STOP_PUT_BACK_CHECK");
+  assert.equal(b.markets().length, 0);
+  assert.equal(b.st.qty, -2);
+  // 2 contracts open, 2 stops: E2's own + the one put back for E1 at 2120.
+  const stops = b.live().filter((o) => o.orderType === "STOP");
+  assert.equal(stops.length, 2);
+  assert.ok(stops.some((o) => o.stopPrice === 2120));
 });

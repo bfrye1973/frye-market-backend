@@ -1090,9 +1090,23 @@ async function closeOneNow(req, { env = process.env, send = sendPushover, fetchI
       return { ok: false, error: "POSITION_UNCLEAR_NOTHING_SENT_CHECK_IRONBEAM" };
     }
     if (now.qty !== pos.quantity) {
-      // That contract's own stop or target filled meanwhile: it is already closed.
-      await notify(send, `Ironbeam ${acc}: that contract already closed`, `Position went ${pos.quantity} -> ${now.qty} before the close was sent. Nothing was sent.`);
-      return { ok: now.qty === pos.quantity - 1, error: now.qty === pos.quantity - 1 ? null : "POSITION_CHANGED_NOTHING_SENT", alreadyClosed: true, left: now.qty };
+      // Review Dec 22: only call it "already closed" when THIS contract's own stop or target shows FILLED.
+      const o3 = await readOrders(c);
+      const ownFilled = o3.ok && o3.orders.some((x) => ids.has(String(x.orderId)) && /FILL/i.test(String(x.status || "")) && !/PART/i.test(String(x.status || "")));
+      if (ownFilled && now.qty === pos.quantity - 1) {
+        await notify(send, `Ironbeam ${acc}: that contract already closed`, `Its own stop/target filled before the close was sent (${pos.quantity} -> ${now.qty}). Nothing was sent.`);
+        return { ok: true, alreadyClosed: true, left: now.qty };
+      }
+      // Something else changed (another contract's stop/target filled). This contract is still open
+      // and its stop was cancelled: put it back, but never more stops than uncovered contracts.
+      let putBack = null;
+      if (now.qty > 0 && o3.ok && stopPrice !== null) {
+        const working = o3.orders.filter((x) => x.orderId && isMes(x) && isWorking(x));
+        const covered = protectingStops(working, stopSide, pos.exchSym).reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+        if (now.qty - covered >= 1) putBack = await c.placeProtectiveStop({ exchSym: pos.exchSym, side: stopSide, quantity: 1, stopPrice }).catch(() => ({ ok: false }));
+      }
+      await notify(send, `Ironbeam ${acc}: close 1 NOT sent — CHECK STOPS NOW`, `Position changed ${pos.quantity} -> ${now.qty} while cancelling (another order filled). ${putBack?.ok ? `That contract's stop was put back at ${stopPrice} (target removed).` : "That contract may have NO STOP: use Protect position."}`);
+      return { ok: false, error: putBack?.ok ? "POSITION_CHANGED_NOTHING_SENT_STOP_PUT_BACK_CHECK" : "POSITION_CHANGED_NOTHING_SENT_CHECK_MAY_HAVE_NO_STOP", left: now.qty };
     }
     const fill = await c.placeFlattenOrder({ exchSym: pos.exchSym, side: stopSide, quantity: 1 }).catch(() => ({ ok: false, unclear: true, error: "FLATTEN_EXCEPTION" }));
     let left = null;
