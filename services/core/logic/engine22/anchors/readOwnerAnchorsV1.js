@@ -43,7 +43,11 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.s1215.a.high", "submicro.s1215.a.low", "submicro.s1215.b.high", "micro.m1215.high", "micro.m1215.low.so.far",
   "submicro.o1215.a.start", "submicro.o1215.a.end", "submicro.o1215.b.end", "submicro.o1215.c.end",
   "micro.o1216.a.start", "micro.o1216.a.end", "micro.o1216.b.end", "micro.o1216.c.end",
-  "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low"];
+  "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low",
+  "minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low", "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end",
+  "submicro.r1218.w1.start", "submicro.r1218.w1.end", "submicro.r1218.w2.low", "submicro.r1218.w3.high", "submicro.r1218.w4.low", "submicro.r1218.w5.high",
+  "minute.r1218.i.start", "minute.r1218.w1.start", "minute.r1218.w1.end", "minute.r1218.w2.low", "minute.r1218.w3.high", "minute.r1218.w4.low", "minute.r1218.i.end",
+  "submicro.r1222.w5.high"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -137,6 +141,92 @@ export function submicro123Owner1216FromUtcV1(anchors) {
   if (!d || d.status === "WITHDRAWN") return null;
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
+// Owner 2026-12-17 17:45-18:03 AZ ("same thing"; "start bottom wave at that number. so know minute 1 is complete. do minute 2 fibs done
+// with submicro abc down"; "yes wave 1 start at 6948.75"; "micro stays blank i guess for now") on the Wave Reader proposal 17:50 AZ:
+// Minute (i) complete 6922.25 -> 7276.75 ESH7 with its inner (1)-(5), Minute (ii) DOWN, Submicro A DOWN from the (i) end, Micro blank.
+export const MINUTE_II_SUBMICRO_A_1217_ROLES = ["minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low",
+  "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end"];
+export const MINUTE_II_SUBMICRO_A_1217_DECISION_ID = "minute-ii-submicro-a-20261217";
+export function minuteIiSubmicroA1217FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_II_SUBMICRO_A_1217_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null} : null;
+}
+// Owner 2026-12-18 ~10:57 / ~11:00 AZ (issue #475: "please update submicro right now show wave 5 could possible be done show wave 5 fibs up";
+// "... put these in submicro now") on the Wave Reader proposal: Submicro W1-W5 UP from 7236.00 ESH7, W5 end CANDIDATE 7383.75, W5 boxes.
+export const SUBMICRO_W5_UP_1218_ROLES = ["submicro.r1218.w1.start", "submicro.r1218.w1.end", "submicro.r1218.w2.low", "submicro.r1218.w3.high",
+  "submicro.r1218.w4.low", "submicro.r1218.w5.high"];
+export const SUBMICRO_W5_UP_1218_DECISION_ID = "submicro-w5-up-20261218";
+export function submicroW5Up1218FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_W5_UP_1218_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null, sixFibs: submicroW5SixFibs1221V1(anchors), simple: submicroCardSimple1221V1(anchors)} : null;
+}
+// Owner 2026-12-21 09:33 AZ ("put all 6 fibs in submicro ... yes and merge it now"): the Submicro W5 UP card shows six W5 boxes and a
+// second structural line (count wrong on a 10m close above W4 + W3 length) from this decision's effectiveFromUtc; earlier views keep the
+// three 12/18 boxes. Same points and same touch rules (the 12/18 decision time) as submicro-w5-up-20261218.
+export const SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID = "submicro-w5-six-fibs-20261221";
+export function submicroW5SixFibs1221V1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : []} : null;
+}
+// Owner 2026-12-21 20:24 AZ ("Rewrite the submicro card like the rest so its easy to read and not confusing bots"): from this decision's
+// effectiveFromUtc the Submicro W5 UP card reads like the MINOR card (plain title, PARENT, NEXT, one levels box, one structural line) and
+// the W5 ceiling line is gone (P1.2 caps W5 only when W3 < W1). Same points, six boxes and touch rules; earlier views keep the #1020 card.
+export const SUBMICRO_CARD_SIMPLE_1221_DECISION_ID = "submicro-card-simple-20261221";
+export function submicroCardSimple1221V1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_CARD_SIMPLE_1221_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : []} : null;
+}
+// Owner 2026-12-18 12:03-12:04 AZ (issue #475: "tell reader to minute wave 1 fibs in when should be around 7381") on the Wave Reader
+// proposal 12:10 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes. Minute only.
+export const MINUTE_II_1218_ROLES = ["minute.r1218.i.start", "minute.r1218.w1.start", "minute.r1218.w1.end", "minute.r1218.w2.low",
+  "minute.r1218.w3.high", "minute.r1218.w4.low", "minute.r1218.i.end"];
+export const MINUTE_II_1218_DECISION_ID = "minute-ii-20261218";
+export function minuteIi1218FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_II_1218_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null} : null;
+}
+// Owner 2026-12-19 13:13-13:14 AZ: Minute (i) UP developing; "minute 1 will end when submicro 1-5 end" (WAVE_RULES P1, owner-locked);
+// (i) wave (5) boxes on the Minute card. No new price anchors: points = minute.r1218.* (start, (1)-(4)), the end = submicro.r1218.w5.high.
+export const MINUTE_I_TIED_1219_DECISION_ID = "minute-i-tied-submicro-20261219";
+export function minuteITied1219FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_I_TIED_1219_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : []} : null;
+}
+// Owner 2026-12-22 ~07:05 / ~07:10 AZ (issue #475: "Complete wave 5. Now do fibs for micro a down and fibs for submicro a down" / "Put these in
+// right now so I can make sure they're correct in strategy card"): Submicro W5 COMPLETE at 7434.50 ESH7 (12/21 07:30 AZ wick); Submicro a DOWN and
+// Micro A DOWN boxes from that end. One new point (the W5 end); every other point is an existing role (minute.r1218.i.start, submicro.r1218.w4.low).
+export const SUBMICRO_A_DOWN_1222_ROLES = ["submicro.r1222.w5.high"];
+export const SUBMICRO_A_DOWN_1222_DECISION_ID = "submicro-w5-complete-a-down-20261222";
+export function submicroADown1222FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_A_DOWN_1222_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null, recordedTouches: Array.isArray(d.recordedTouches) ? d.recordedTouches : [], recordedLowSoFar: d.recordedLowSoFar ?? null} : null;
 }
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
@@ -626,7 +716,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role)) {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || MINUTE_II_SUBMICRO_A_1217_ROLES.includes(role) || SUBMICRO_W5_UP_1218_ROLES.includes(role) || MINUTE_II_1218_ROLES.includes(role) || SUBMICRO_A_DOWN_1222_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);

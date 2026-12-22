@@ -3,7 +3,8 @@
 // GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Jun 23 2026
 // GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
 //
-// For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it.
+// For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it. The Engine 3 AI bot (shadow,
+// changes no trade) reads it as a fact (owner Dec 21 19:39).
 // Readings are rebuilt with the live formula (logic/futuresMeter/esMasterHistory.js) from one continuous
 // ES series, back-adjusted at each quarterly roll (logic/futuresMeter/esContinuousBars.js), kept in
 // memory and on the persistent disk, and extended at most every 5 minutes.

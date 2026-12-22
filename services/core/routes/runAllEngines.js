@@ -16,9 +16,11 @@ const CORE_DIR = path.resolve(__dirname, "..");
 // Step 0: Manage any already-open canonical Strategy 1 PAPER trade.
 // This runs before new signal construction so protective exits remain independent
 // of whether the current engine build later succeeds.
+// Step 0: Strategy 1 PAPER management. The step picks Engine 9 v1 or v2 by
+// ENGINE9_MANAGEMENT_MODE (default LEGACY_ONLY = v1 exactly as before). docs/engines/ENGINE9.md
 const ENGINE8_AUTO_PAPER_LIFECYCLE_JOB = path.resolve(
   CORE_DIR,
-  "jobs/autoManageCanonicalPaperLifecycle.js"
+  "jobs/engine9ManagementStep.js"
 );
 
 // Step 1
@@ -478,7 +480,7 @@ async function handle(req, res) {
     const totalElapsedMs = elapsedMs(routeStartedMs);
 
     const combinedStdout = [
-      "== STEP 0: node jobs/autoManageCanonicalPaperLifecycle.js ==",
+      "== STEP 0: node jobs/engine9ManagementStep.js (Engine 9 v1/v2 by ENGINE9_MANAGEMENT_MODE) ==",
       step0.stdout,
       "",
       "== STEP 1: node jobs/runEngine1AndShelves.js ==",

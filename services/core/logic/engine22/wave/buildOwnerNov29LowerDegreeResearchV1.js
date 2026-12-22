@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1, submicroADown1222FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2330,6 +2330,355 @@ export function applySubmicro123Owner1216V1(cards, card, dec, t) {
     submicro123Count1216: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
   return { ...cards, submicro };
 }
+// Owner 12/17 17:45-18:03 AZ (decision minute-ii-submicro-a-20261217) on the Wave Reader proposal 17:50 AZ (CANDIDATE):
+// "same thing" (6922.25 and 6948.75 one base); "start bottom wave at that number. so know minute 1 is complete. do minute 2 fibs done
+// with submicro abc down"; "yes wave 1 start at 6948.75"; "micro stays blank i guess for now".
+// MINUTE (i) complete 6922.25 -> 7276.75 ESH7 (stored ESZ6 = ESH7 - 63.75), inner (1) 6948.75 -> 7058.50, (2) 7019.50, (3) 7129.50,
+// (4) 7100.50, (5) 7276.75. MINUTE (ii) DOWN: six boxes = retrace of (i) (shared retraceSixBoxLevelsV1), 1.000 = (i) start = hard limit
+// (display only); kill = a 10m close below the (i) start; (i) not done = a 10m close above the (i) end.
+// SUBMICRO A-B-C DOWN, A running from the (i) end: six boxes = retrace of (5) (4) low -> (i) end; wrong if a 10m close above the (i) end;
+// NEXT B UP, no numbers (C boxes only after B prints). MICRO blank: no owner count, no levels. Minor / Intermediate / Primary unchanged.
+// P1 rules on the points are checked here; any break = no change (fail closed). Point in time: earlier views unchanged.
+export const MINUTE_II_1217_STAGE = "MINUTE_II_DOWN_AFTER_I_1217";
+export const SUBMICRO_A_1217_STAGE = "SUBMICRO_A_DOWN_IN_MINUTE_II_1217";
+export const MICRO_BLANK_1217_STAGE = "NO_OWNER_COUNT";
+export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
+  return applyMinuteIiSubmicroAV1(cards, card, dec, t, { prefix: "minute.r1217", minuteStage: MINUTE_II_1217_STAGE, flag: "minuteIiSubmicroA1217", minuteOnly: false });
+}
+// Owner 12/18 12:03-12:04 AZ (decision minute-ii-20261218; issue #475, Wave Reader proposal 12:10 AZ relayed by the Engine 22 Manager):
+// "when Submicro W5 ends, Minute (i) ends"; "tell reader to minute wave 1 fibs in when should be around 7381". MINUTE only: (i) 6922.25 ->
+// 7383.75 ESH7 (end CANDIDATE = the Submicro W5 end candidate), inner (1) 6948.75 -> 7058.50, (2) 7019.50, (3) 7276.75, (4) 7218.50,
+// (5) 7383.75; (ii) DOWN six boxes = retrace of (i); same lines as 12/17 ((i) not done = 10m close above the end; kill = 10m close below
+// the (i) start). Submicro (W5 UP card), Micro (blank), Minor / Intermediate / Primary unchanged. Roles minute.r1218.*.
+export const MINUTE_II_1218_STAGE = "MINUTE_II_DOWN_AFTER_I_1218";
+export function applyMinuteIi1218V1(cards, card, dec, t) {
+  return applyMinuteIiSubmicroAV1(cards, card, dec, t, { prefix: "minute.r1218", minuteStage: MINUTE_II_1218_STAGE, flag: "minuteIi1218", minuteOnly: true });
+}
+function applyMinuteIiSubmicroAV1(cards, card, dec, t, cfg) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[`${cfg.prefix}.${r}`], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const i0 = g("i.start"), w0 = g("w1.start"), w1 = g("w1.end"), w2 = g("w2.low"), w3 = g("w3.high"), w4 = g("w4.low"), i1 = g("i.end");
+  if (![i0, w0, w1, w2, w3, w4, i1].every(ok)) return cards;
+  const L1 = tick(w1.price - w0.price), L3 = tick(w3.price - w2.price), L5 = tick(i1.price - w4.price);
+  if (!(i0.price <= w0.price && w0.price < w2.price && w2.price < w1.price && w1.price < w3.price && w1.price < w4.price && w4.price < w3.price && w3.price < i1.price)) return cards;
+  if (L3 < L1 && L3 < L5) return cards; // (3) never the shortest
+  if (L3 < L1 && !(L5 < L3)) return cards; // shrinking-waves cap
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const S = i0.price, E = i1.price, F = w4.price, lenI = tick(E - S), lenA = tick(E - F);
+  const mLevels = retraceSixBoxLevelsV1({ impulseStart: S, impulseEnd: E, hardLimit: S, levelType: "MINUTE_W2_RETRACEMENT_OF_W1" });
+  const sLevels = retraceSixBoxLevelsV1({ impulseStart: F, impulseEnd: E, levelType: "SUBMICRO_A_RETRACEMENT_OF_W5" });
+  if (!mLevels || mLevels.length !== 6 || !sLevels || sLevels.length !== 6) return cards; // fail closed: no shared ladder, no card
+  const quotes = dec.quotes ?? [], call = { callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
+  const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc, ...call };
+  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false, [cfg.flag]: true };
+  const stopOff = c => c?.killRule ?? { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const hard = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MINUTE_II_BELOW_I_START",
+    label: `HARD LIMIT ${f2(S)} = the (i) start (1.000): a 10m close below = count dead, owner recounts (alert; not a stop)` };
+  const iNotDone = { price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MINUTE_I_NOT_DONE",
+    label: `(i) NOT DONE if a 10m close above ${f2(E)} (back to the (i) card)` };
+  const inner = [{ wave: 1, mark: "(1)", from: at(w0), to: at(w1), length: L1, status: "COMPLETE" },
+    { wave: 2, mark: "(2)", from: { price: w1.price }, to: at(w2), length: tick(w1.price - w2.price), status: "COMPLETE" },
+    { wave: 3, mark: "(3)", from: { price: w2.price }, to: at(w3), length: L3, status: "COMPLETE" },
+    { wave: 4, mark: "(4)", from: { price: w3.price }, to: at(w4), length: tick(w3.price - w4.price), status: "COMPLETE" },
+    { wave: 5, mark: "(5)", from: { price: w4.price }, to: at(i1), length: L5, status: "END_CANDIDATE" }];
+  const minute = { degree: "minute", activeWave: "W2", direction: "DOWN", stage: cfg.minuteStage, status: "MINUTE_II_DOWN_DEVELOPING",
+    headline: `MINUTE (ii) DOWN — (i) COMPLETE ${f2(S)} -> ${f2(E)} (${f2(lenI)}), (i) end CANDIDATE; six boxes = retrace of (i); hard limit = (i) start ${f2(S)}`,
+    w1: { low: at(i0), high: { ...at(i1), waveEndStatus: "CANDIDATE" }, length: lenI }, w1End: { ...at(i1), wave: "W1", status: "CANDIDATE", publishFromUtc: dec.fromUtc },
+    waves: [{ wave: 1, mark: "(i)", from: at(i0), to: at(i1), length: lenI, status: "COMPLETE", inner },
+      { wave: 2, mark: "(ii)", from: { price: E }, to: null, status: "DEVELOPING" }],
+    innerOfW1: { base: { low: at(i0), sameBaseAs: at(w0), label: `${f2(S)} and ${f2(w0.price)} one base (owner 17:45 'same thing')` }, waves: inner },
+    fibMethod: "MINUTE_W2_RETRACEMENT_OF_W1", fibSource: "engine22.retraceSixBoxLevelsV1",
+    levelsLabel: `(ii) RETRACE OF (i) ${f2(S)} -> ${f2(E)} (${f2(lenI)}); 1.000 = hard limit / must hold (display only)`, levels: mLevels,
+    retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: mLevels.map(l => l.ratio), confirmPoints: C_CONFIRM_POINTS, cTagsAfterB: true,
+      label: "One list: retracement of the prior impulse + hard limit (six boxes)" },
+    hardLimit: hard, hardFloor: hard, invalidation: hard, mustHold: hard, w1NotDone: iNotDone,
+    structuralReference: S, structuralReferenceLabel: hard.label, killRule: stopOff(cards.minute),
+    expectedNext: { active: true, after: "(ii) ENDS", wave: "W3", direction: "UP", label: "(iii) UP after (ii) (display only; no numbers until (ii) ends)" },
+    next: { status: "AFTER_II", label: "NEXT: (iii) UP after (ii) — not started; no numbers until (ii) ends",
+      rows: [{ wave: "W3", mark: "(iii)", direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "(iii) UP after (ii) (display only)", levels: [] }], levels: [] },
+    ...(cfg.minuteOnly ? { supersedes: { stage: cards.minute?.stage ?? null } } : {}), ...pub, ...common };
+  if (cfg.minuteOnly) return { ...cards, minute };
+  const sWrong = { price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_A_ABOVE_START",
+    label: `WRONG IF a 10m close above ${f2(E)} (the A start = Minute (i) end): A not started, owner recounts (alert; not a stop)` };
+  const submicro = { degree: "submicro", activeWave: "A", direction: "DOWN", stage: SUBMICRO_A_1217_STAGE, status: "SUBMICRO_A_DOWN_DEVELOPING",
+    headline: `SUBMICRO A DOWN — A-B-C down inside Minute (ii); A from ${f2(E)}; six boxes = retrace of (5) ${f2(F)} -> ${f2(E)} (${f2(lenA)})`,
+    parentDegree: "minute", parentWave: "W2", parentLabel: "Minute (ii) DOWN", parentConfirmed: false,
+    aStart: { ...at(i1), waveEndStatus: "CANDIDATE" }, w5High: { ...at(i1), waveEndStatus: "CANDIDATE" }, w5: { from: at(w4), to: at(i1), length: lenA },
+    waves: [{ wave: "A", mark: "A", from: at(i1), to: null, status: "DEVELOPING" }, { wave: "B", mark: "B", from: null, to: null, status: "NEXT" },
+      { wave: "C", mark: "C", from: null, to: null, status: "AFTER_B" }],
+    fibMethod: "SUBMICRO_A_RETRACEMENT_OF_W5", fibSource: "engine22.retraceSixBoxLevelsV1",
+    levelsLabel: `A RETRACE OF (5) ${f2(F)} -> ${f2(E)} (${f2(lenA)}); C boxes only after B prints`, levels: sLevels,
+    retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: sLevels.map(l => l.ratio), confirmPoints: C_CONFIRM_POINTS, cTagsAfterB: true,
+      label: "One list: retracement of the prior impulse (six boxes)" },
+    // readerInvalidation = the line Engine 3 v7 reads (owner 12/17 18:30 AZ: A is wrong on a 10m close ABOVE the A start, not the removed stop line).
+    invalidation: sWrong, mustHold: sWrong, aWrongIf: sWrong, readerInvalidation: sWrong, parentMustHold: hard, killRule: stopOff(cards.submicro),
+    expectedNext: { active: true, after: "A ENDS", wave: "B", direction: "UP", label: "B UP after A (display only; no numbers until A ends); C boxes only after B prints" },
+    next: { status: "AFTER_A", label: "NEXT: B UP after A — not started; no numbers until A ends",
+      rows: [{ wave: "B", mark: "B", direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "B UP after A (display only)", levels: [] }], levels: [] },
+    supersedes: { stage: SUBMICRO_123_1216_STAGE }, ...pub, ...common };
+  const label = "Micro — blank: no owner count (owner 12/17 18:03 AZ 'micro stays blank i guess for now')";
+  const q4 = quotes.find(q => /micro stays blank/.test(String(q?.quote ?? ""))) ?? null;
+  const micro = { degree: "micro", activeWave: null, direction: null, stage: MICRO_BLANK_1217_STAGE, status: "NO_OWNER_COUNT", live: false,
+    headline: label, label, noOwnerCount: { decidedAz: q4?.az ?? null, ownerQuote: q4?.quote ?? null, label },
+    levels: [], targetsPublished: false, levelsLabel: "NO LEVELS — no owner count", killRule: null, hardLimit: null, mustHold: null, invalidation: null,
+    next: { status: "NONE", levels: [], label: "None — no owner count" }, expectedNext: { active: false, label: "None — no owner count" },
+    structuralReference: null, structuralReferenceLabel: null, earlyWarning: null, earlyWarningLabel: null, completionConfirmed: false,
+    previousView: { stage: cards.micro?.stage ?? null, untilUtc: dec.fromUtc }, recountFromUtc: dec.fromUtc,
+    ownerDecision: pub.ownerDecision, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc, researchOnly: true, noExecution: true, noPermissionCreated: true };
+  return { ...cards, minute, submicro, micro };
+}
+// Owner 12/18 ~10:57 / ~11:00 AZ (decision submicro-w5-up-20261218; issue #475): "please update submicro right now show wave 5 could possible be
+// done show wave 5 fibs up"; "... put these in submicro now" on the Wave Reader proposal (CANDIDATE). SUBMICRO only: W1 origin -> W5 UP,
+// W5 end CANDIDATE. W5 boxes = W4 low + length x ratio (0.25 rounding): W1 x 0.618, W1 x 1.0, (W1 origin -> W3 end) x 0.618; a box at or
+// above W4 + W3 length is dropped (W5 stays shorter than W3, P1.2). A box the W5 high already reached is TOUCHED at the W5 bar close.
+// Lines: end CONFIRM = a 10m close below W4 (owner confirms); W5 EXTENDING = a 10m close above the W5 high (not a kill); count DEAD = a
+// 10m close below W2 (Engine 3 v7 reads it via readerInvalidation). P1 rules checked here; any break = no change (fail closed).
+export const SUBMICRO_W5_UP_1218_STAGE = "SUBMICRO_W5_UP_END_CANDIDATE_1218";
+export function applySubmicroW5Up1218V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[`submicro.r1218.${r}`], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const p0 = g("w1.start"), p1 = g("w1.end"), p2 = g("w2.low"), p3 = g("w3.high"), p4 = g("w4.low"), p5 = g("w5.high");
+  if (![p0, p1, p2, p3, p4, p5].every(ok)) return cards;
+  const L1 = tick(p1.price - p0.price), L3 = tick(p3.price - p2.price), L5 = tick(p5.price - p4.price);
+  if (!(p0.price < p2.price && p2.price < p1.price && p1.price < p3.price && p1.price < p4.price && p4.price < p3.price)) return cards;
+  if (L3 < L1 && L3 < L5) return cards; // W3 never the shortest
+  if (!(L5 < L3)) return cards; // owner call: W5 shorter than W3
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const W4 = p4.price, cap = tick(W4 + L3), L13 = tick(p3.price - p0.price);
+  const endBarCloseUtc = (() => { const ms = Date.parse(`${p5.dateAz}T${String(p5.timeAz).padStart(5, "0")}:00-07:00`); return Number.isFinite(ms) ? new Date(ms + 600000).toISOString() : null; })();
+  // Owner 12/21 09:33 AZ (decision submicro-w5-six-fibs-20261221, from its effectiveFromUtc): six W5 boxes, ascending; the W1 x 1.618
+  // box is the LAST box / ceiling (below the W4 + W3 cap). Earlier views keep the three 12/18 boxes.
+  // Owner 12/21 20:24 AZ (decision submicro-card-simple-20261221, from its effectiveFromUtc): "Rewrite the submicro card like the rest so
+  // its easy to read and not confusing bots" -> the MINOR card layout: plain title, PARENT, NEXT, one levels box with plain box labels,
+  // ONE structural line (W2 count dead). The W5 ceiling is gone: P1.2 caps W5 only when W3 < W1 (here W3 > W1), so no line above the
+  // last box; W1 x 1.618 is only the last Submicro box (P3 intraday cap). Same six boxes (price, order, touches); earlier views unchanged.
+  const simple = dec.simple && t >= dec.simple.fromMs ? dec.simple : null;
+  const six = simple ? (dec.sixFibs ?? simple) : dec.sixFibs && t >= dec.sixFibs.fromMs ? dec.sixFibs : null;
+  const plain = { "w5.w1x0382": "W1 × 0.382", "w5.w1x0618": "W1 × 0.618", "w5.w1x1000": "W1 × 1.000", "w5.w1x1272": "W1 × 1.272",
+    "w5.w0w3x0618": "W1 start → W3 end × 0.618", "w5.w1x1382": "W1 × 1.382", "w5.w1x1618": "W1 × 1.618 — last box" };
+  // Owner 12/21 20:44 AZ ("Yes, that's what it should've been the entire time"): all six boxes on ONE ruler, W1 from W4 — box 5 is
+  // W1 x 1.382 (was (W1 origin -> W3 end) x 0.618 on the #1020 card). Plain card only; earlier views unchanged.
+  const box5 = simple ? { key: "w5.w1x1382", ratio: 1.382, base: L1, basis: "W1" } : { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" };
+  const defs = six ? [{ key: "w5.w1x0382", ratio: 0.382, base: L1, basis: "W1" }, { key: "w5.w1x0618", ratio: 0.618, base: L1, basis: "W1" },
+    { key: "w5.w1x1000", ratio: 1, base: L1, basis: "W1" }, { key: "w5.w1x1272", ratio: 1.272, base: L1, basis: "W1" },
+    box5, { key: "w5.w1x1618", ratio: 1.618, base: L1, basis: "W1", ceiling: true }]
+    : [{ key: "w5.w1x0618", ratio: 0.618, base: L1, basis: "W1" }, { key: "w5.w1x1000", ratio: 1, base: L1, basis: "W1" },
+    { key: "w5.w0w3x0618", ratio: 0.618, base: L13, basis: "W1 origin -> W3 end" }];
+  const levels = defs.map(x => { const price = tick(W4 + x.base * x.ratio);
+    const hit = p5.price >= price;
+    return { key: x.key, ratio: x.ratio, label: simple ? plain[x.key] : `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}${x.ceiling ? ` — LAST box / ceiling (W5 must stay below ${f2(cap)})` : ""}`,
+      price, basis: x.basis, levelType: "W5_PROJECTION_FROM_W4", ...(x.ceiling ? (simple ? { lastBox: true } : { lastBox: true, ceiling: true }) : {}),
+      status: hit ? "TOUCHED" : "WATCH", notWaveEnding: false,
+      ...(hit ? { touchedAt: endBarCloseUtc, touchedAtUtc: endBarCloseUtc, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_CALL_W5_HIGH",
+        touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: p5.price } } : {}) }; })
+    .filter(l => simple || l.price < cap).sort((a, b) => a.price - b.price).slice(0, 6);
+  if (!levels.length) return cards;
+  const ceilingLine = six && !simple ? { price: cap, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(cap)}`, status: "WATCHING", fromUtc: six.fromUtc,
+    ruleId: "SUBMICRO_W5_COUNT_WRONG_ABOVE_W3_CAP", alertOnly: true, notAStop: true,
+    label: `Count wrong on a 10m close above ${f2(cap)} (W5 would exceed W3) — owner recounts; alert, not a stop.` } : null;
+  const dead = { price: p2.price, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(p2.price)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_W5_COUNT_DEAD_BELOW_W2",
+    label: `COUNT DEAD on a 10m close below W2 ${f2(p2.price)}: owner recounts (alert; not a stop)` };
+  const confirm = { price: W4, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(W4)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_W5_END_CONFIRM_BELOW_W4",
+    label: `W5 END CONFIRM on a 10m close below W4 ${f2(W4)} (then the owner confirms)` };
+  const extending = { price: p5.price, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(p5.price)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_W5_EXTENDING",
+    label: `W5 STILL EXTENDING on a 10m close above ${f2(p5.price)} (the end candidate is wrong; next box up)` };
+  const stopOff = cards.submicro?.killRule ?? { price: p0.price, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(p0.price)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  // ownerDecision stays the 12/18 decision (the touch layer counts bars from its time); the six-box update carries its own publish time.
+  const pubAt = simple ? simple.fromUtc : six ? six.fromUtc : dec.fromUtc;
+  const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] }, publishFromUtc: pubAt, publishedAtUtc: pubAt,
+    ...(six ? { levelsUpdate: { id: six.id, fromUtc: six.fromUtc, quote: six.quote, quoteAz: six.quoteAz, quotes: six.quotes ?? [] } } : {}),
+    ...(simple ? { cardUpdate: { id: simple.id, fromUtc: simple.fromUtc, quote: simple.quote, quoteAz: simple.quoteAz, quotes: simple.quotes ?? [] } } : {}),
+    callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
+  const submicro = { degree: "submicro", activeWave: "W5", direction: "UP", stage: SUBMICRO_W5_UP_1218_STAGE, status: "SUBMICRO_W5_END_CANDIDATE",
+    headline: simple ? `SUBMICRO W5 UP — developing from W4 ${f2(W4)}; end confirmed only on a 10m close below W4 ${f2(W4)} + owner's yes`
+      : `SUBMICRO W5 UP — END CANDIDATE ${f2(p5.price)} (owner confirms after a 10m close below W4 ${f2(W4)}); count from ${f2(p0.price)}`,
+    parentDegree: null, parentWave: null, parentLabel: simple ? "MINUTE (i) UP — ends when Submicro W5 ends (owner 12/19)" : "Parent not labelled (owner's next count)", parentConfirmed: false,
+    w1: { low: at(p0), high: at(p1), length: L1 }, w2Low: at(p2), w3High: { ...at(p3), waveEndStatus: "CANDIDATE" }, w4Low: at(p4),
+    w5High: { ...at(p5), waveEndStatus: "CANDIDATE" }, w3: { origin: p2.price, high: p3.price, length: L3, w1Length: L1 }, ...(simple ? {} : { w5MaxBelow: cap }),
+    waveEnd: { status: "CANDIDATE", wave: "W5", price: p5.price, dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, scope: "SUBMICRO_W5", publishedAtUtc: dec.fromUtc,
+      label: `W5 end CANDIDATE ${f2(p5.price)}: confirmed only after a 10m close below W4 ${f2(W4)} and the owner's yes` },
+    waves: [{ wave: 1, mark: "1", from: at(p0), to: at(p1), length: L1, status: "COMPLETE" },
+      { wave: 2, mark: "2", from: { price: p1.price }, to: at(p2), length: tick(p1.price - p2.price), status: "COMPLETE" },
+      { wave: 3, mark: "3", from: { price: p2.price }, to: at(p3), length: L3, status: "COMPLETE" },
+      { wave: 4, mark: "4", from: { price: p3.price }, to: at(p4), length: tick(p3.price - p4.price), status: "COMPLETE", note: "W4 depth below the 0.236 norm (P7): weak point" },
+      { wave: 5, mark: "5", from: { price: W4 }, to: at(p5), length: L5, status: "END_CANDIDATE" }],
+    fibMethod: "W5_PROJECTION_FROM_W4", fibSource: "engine22.submicroW5Up1218",
+    levelsLabel: simple ? `SUBMICRO W5 UP — PROJECTIONS FROM W4 ${f2(W4)}` : six ? `W5 BOXES from W4 ${f2(W4)}: W1 x 0.382 / W1 x 0.618 / W1 x 1.0 / W1 x 1.272 / (W1 origin -> W3 end) x 0.618 / W1 x 1.618 = LAST box (ceiling); nothing at or above ${f2(cap)} (W5 < W3)`
+      : `W5 BOXES from W4 ${f2(W4)}: W1 x 0.618 / W1 x 1.0 / (W1 origin -> W3 end) x 0.618; nothing at or above ${f2(cap)} (W5 < W3)`, levels,
+    invalidation: dead, mustHold: dead, readerInvalidation: dead, countDeadLine: dead, endConfirm: confirm, w5Extending: extending,
+    ...(ceilingLine ? { ceilingLine, invalidationLines: [dead, ceilingLine] } : {}),
+    structuralReference: p2.price, structuralReferenceLabel: dead.label, killRule: stopOff,
+    expectedNext: { active: true, after: "W5 END CONFIRMED", label: simple ? "Correction down after W5 — owner's next count" : "Correction DOWN after W5 (owner's next count; no numbers yet)" },
+    next: { status: "AFTER_W5", label: simple ? "Correction down after W5 — owner's next count" : "NEXT: correction DOWN after W5 — owner's next count; no numbers yet",
+      rows: [{ wave: "A", mark: "A", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "Correction after W5 (display only; owner labels)", levels: [] }], levels: [] },
+    supersedes: { stage: cards.submicro?.stage ?? null }, ...pub, ...(simple ? { plainCard1221: true } : {}),
+    submicroW5Up1218: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
+  return { ...cards, submicro };
+}
+// Owner 12/19 13:13-13:14 AZ (decision minute-i-tied-submicro-20261219; WAVE_RULES P1 owner-locked line): "sir its ghoing up now down minute
+// started at low 6922 or what ever low was"; "minute 1 will end when submicro 1-5 end"; "i i want to see minute wave 1 fibs in minute card".
+// MINUTE only: (i) UP DEVELOPING from the (i) start, inner (1)-(4) complete, (5) UP in progress (= the live Submicro 1-5). Levels = the (i)
+// wave (5) boxes (P3: (4) low + length x ratio, 0.25 rounding): (1) x 0.618 / 1.0 / 1.618 and ((0) -> (3)) x 0.618 / 1.0. NO (ii) boxes
+// while (i) runs. The (i) end is TIED to the Submicro W5 end (anchor submicro.r1218.w5.high: one place): the touch layer switches this card
+// to the prebuilt (ii) DOWN card (afterEndConfirm, retrace of the (i) start -> that end) once the Submicro end-confirm line is met and the
+// Submicro W5 is not extending. Kill: a 10m close below the (i) start. Roles minute.r1218.* (points) + submicro.r1218.w5.high (end).
+export const MINUTE_I_TIED_1219_STAGE = "MINUTE_I_UP_TIED_TO_SUBMICRO_1219";
+export const MINUTE_II_1219_STAGE = "MINUTE_II_DOWN_AFTER_I_1219";
+export function applyMinuteITied1219V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const i0 = g("minute.r1218.i.start"), w0 = g("minute.r1218.w1.start"), w1 = g("minute.r1218.w1.end"), w2 = g("minute.r1218.w2.low"),
+    w3 = g("minute.r1218.w3.high"), w4 = g("minute.r1218.w4.low"), end = g("submicro.r1218.w5.high");
+  if (![i0, w0, w1, w2, w3, w4, end].every(ok)) return cards;
+  if (!(i0.price <= w0.price && w0.price < w2.price && w2.price < w1.price && w1.price < w3.price && w1.price < w4.price && w4.price < w3.price)) return cards;
+  const L1 = tick(w1.price - w0.price), L3 = tick(w3.price - w2.price), L03 = tick(w3.price - w0.price);
+  if (L3 < L1) return cards; // (3) never the shortest ((5) still running)
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const S = i0.price, F = w4.price;
+  const defs = [{ key: "i5.w1x0618", ratio: 0.618, base: L1, basis: "(1)" }, { key: "i5.w1x1000", ratio: 1, base: L1, basis: "(1)" },
+    { key: "i5.w1x1618", ratio: 1.618, base: L1, basis: "(1)" }, { key: "i5.w03x0618", ratio: 0.618, base: L03, basis: "(0)->(3)" },
+    { key: "i5.w03x1000", ratio: 1, base: L03, basis: "(0)->(3)" }];
+  const levels = defs.map(x => { const price = tick(F + x.base * x.ratio);
+    return { key: x.key, ratio: x.ratio, label: `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}`, price, basis: x.basis, status: "WATCH",
+      levelType: "MINUTE_I_W5_PROJECTION_FROM_W4", notWaveEnding: true }; }).slice(0, 6);
+  // Reviewer #981 note 1: touches already reached (decision recordedTouches: key, AZ bar start, stored-frame high) are written in here, so a
+  // window without those bars (weekend 0 bars, Monday's 120-bar window) keeps them. Kept only if the bar closed by the decision time and its
+  // high reaches the box. The touch layer only adds touches; it never removes or re-times these.
+  for (const rt of Array.isArray(dec.recordedTouches) ? dec.recordedTouches : []) {
+    const startMs = Date.parse(`${String(rt?.barStartAz ?? "").replace(" ", "T")}:00-07:00`), hi = Number(rt?.high);
+    const i = levels.findIndex(l => l.key === rt?.key);
+    if (i < 0 || !Number.isFinite(startMs) || !Number.isFinite(hi) || hi < levels[i].price || startMs + 600000 > dec.fromMs) continue;
+    const iso = new Date(startMs + 600000).toISOString();
+    levels[i] = { ...levels[i], status: "TOUCHED", touchedAt: iso, touchedAtUtc: iso, touchBarStartUtc: new Date(startMs).toISOString(), touchEvidenceAvailable: true,
+      touchEvidenceType: "RECORDED_10M_BAR", touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: hi, recorded: true } };
+  }
+  // The (ii) card that switches on when the Submicro W5 end is confirmed: same shared builder as 12/17-12/18, (i) end = the Submicro W5 end.
+  const tied = { "minute.r1219.i.start": i0, "minute.r1219.w1.start": w0, "minute.r1219.w1.end": w1, "minute.r1219.w2.low": w2,
+    "minute.r1219.w3.high": w3, "minute.r1219.w4.low": w4, "minute.r1219.i.end": end };
+  const after = applyMinuteIiSubmicroAV1({ ...cards }, tied, dec, t, { prefix: "minute.r1219", minuteStage: MINUTE_II_1219_STAGE, flag: "minuteIi1219", minuteOnly: true })?.minute;
+  const afterEndConfirm = after?.stage === MINUTE_II_1219_STAGE ? after : null;
+  const hard = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MINUTE_I_BELOW_I_START",
+    label: `KILL: a 10m close below the (i) start ${f2(S)} = count dead, owner recounts (alert; not a stop)` };
+  const killRule = cards.minute?.killRule ?? { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const minute = { degree: "minute", activeWave: "W1", direction: "UP", stage: MINUTE_I_TIED_1219_STAGE, status: "MINUTE_I_UP_DEVELOPING",
+    headline: `MINUTE (i) UP — DEVELOPING from ${f2(S)}; (5) UP running (= Submicro 1-5); (i) ends when the Submicro W5 end is confirmed`,
+    w1: { low: at(i0), high: null, length: null }, w4Inner: at(w4),
+    highSoFar: { ...at(end), source: "RECORDED_SUBMICRO_W5_END", label: `(i) high so far ${f2(end.price)} (${end.dateAz ?? "?"} ${end.timeAz ?? "?"} AZ)` },
+    iEnd: { tiedTo: "SUBMICRO_W5_END", anchorRole: "submicro.r1218.w5.high", ...at(end), status: "CANDIDATE",
+      confirmRule: "Submicro end-confirm line met (10m close below the Submicro W4) and Submicro W5 not extending",
+      label: `(i) end = the Submicro W5 end (candidate ${f2(end.price)}); confirmed only when the Submicro end-confirm line is met — then the (ii) DOWN boxes switch on` },
+    waves: [{ wave: 1, mark: "(i)", from: at(i0), to: null, status: "DEVELOPING", inner: [
+      { wave: 1, mark: "(1)", from: at(w0), to: at(w1), length: L1, status: "COMPLETE" },
+      { wave: 2, mark: "(2)", from: { price: w1.price }, to: at(w2), length: tick(w1.price - w2.price), status: "COMPLETE" },
+      { wave: 3, mark: "(3)", from: { price: w2.price }, to: at(w3), length: L3, status: "COMPLETE" },
+      { wave: 4, mark: "(4)", from: { price: w3.price }, to: at(w4), length: tick(w3.price - w4.price), status: "COMPLETE" },
+      { wave: 5, mark: "(5)", from: at(w4), to: null, status: "DEVELOPING", note: "= the live Submicro 1-5 (Submicro card)" }] }],
+    fibMethod: "MINUTE_I_W5_PROJECTION_FROM_W4", fibSource: "engine22.minuteITied1219",
+    levelsLabel: `(i) WAVE (5) BOXES from (4) ${f2(F)}: (1) ${f2(L1)} x 0.618 / 1.0 / 1.618; (0)->(3) ${f2(L03)} x 0.618 / 1.0`, levels,
+    hardLimit: hard, hardFloor: hard, invalidation: hard, mustHold: hard, structuralReference: S, structuralReferenceLabel: hard.label, killRule,
+    expectedNext: { active: true, after: "(i) END CONFIRMED", wave: "W2", direction: "DOWN", label: "(ii) DOWN after (i); its boxes switch on when the Submicro W5 end is confirmed" },
+    next: { status: "AFTER_I", label: "NEXT: (ii) DOWN — boxes switch on when the Submicro W5 end is confirmed (no numbers before)",
+      rows: [{ wave: "W2", mark: "(ii)", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "(ii) DOWN after (i) (display only)", levels: [] }], levels: [] },
+    afterEndConfirm,
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc,
+    callBy: dec.callBy ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true, supersedes: { stage: cards.minute?.stage ?? null },
+    minuteITied1219: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
+  return { ...cards, minute };
+}
+// Owner 12/22 ~07:05 / ~07:10 AZ (decision submicro-w5-complete-a-down-20261222; issue #475, Wave Reader proposal relayed by the Engine 22
+// Manager): "Complete wave 5. Now do fibs for micro a down and fibs for submicro a down" / "Put these in right now so I can make sure they're
+// correct in strategy card". SUBMICRO + MICRO only. Submicro W5 is COMPLETE at the 12/21 07:30 AZ wick (anchor submicro.r1222.w5.high; the
+// owner overrides the W4 close-below confirm line). SUBMICRO a DOWN from that end: boxes = retrace of W5 (W4 low -> W5 end) at 0.618 / 0.786 /
+// 1.000 / 1.272 / 1.618 (the owner's five; P3 intraday cap 1.618, nothing beyond). MICRO A DOWN from the same end: the shared six-box ladder
+// (retraceSixBoxLevelsV1) of Minute (i) (minute.r1218.i.start -> that end), 1.000 = the (i) start = hard limit / must hold (display only).
+// Lines (alerts, not stops): A wrong on a 10m close above the end; Micro count dead on a 10m close below the (i) start. NEXT row = B UP, no
+// numbers. The Minute card is NOT touched here. P1 rules on the points are checked here; any break = no change (fail closed). Point in time.
+export const SUBMICRO_A_DOWN_1222_STAGE = "SUBMICRO_A_DOWN_AFTER_W5_COMPLETE_1222";
+export const MICRO_A_DOWN_1222_STAGE = "MICRO_A_DOWN_AFTER_MINUTE_I_1222";
+export const SUBMICRO_A_DOWN_1222_RATIOS = [0.618, 0.786, 1, 1.272, 1.618];
+export function applySubmicroMicroADown1222V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const i0 = g("minute.r1218.i.start"), w2 = g("submicro.r1218.w2.low"), w3 = g("submicro.r1218.w3.high"), w4 = g("submicro.r1218.w4.low"), w5 = g("submicro.r1222.w5.high"), w1s = g("submicro.r1218.w1.start"), w1e = g("submicro.r1218.w1.end");
+  if (![i0, w1s, w1e, w2, w3, w4, w5].every(ok)) return cards;
+  const L1 = tick(w1e.price - w1s.price), L3 = tick(w3.price - w2.price), L5 = tick(w5.price - w4.price);
+  if (!(i0.price <= w1s.price && w1s.price < w2.price && w2.price < w1e.price && w1e.price < w3.price && w1e.price < w4.price && w4.price < w3.price && w3.price < w5.price)) return cards;
+  if (L3 < L1 && L3 < L5) return cards; // (3) never the shortest
+  if (L3 < L1 && !(L5 < L3)) return cards; // shrinking-waves cap
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const S = i0.price, E = w5.price, F = w4.price, lenI = tick(E - S);
+  const mLevels = retraceSixBoxLevelsV1({ impulseStart: S, impulseEnd: E, hardLimit: S, levelType: "MICRO_A_RETRACEMENT_OF_MINUTE_I" });
+  if (!mLevels || mLevels.length !== 6) return cards; // fail closed: no shared ladder, no card
+  const sLevels = SUBMICRO_A_DOWN_1222_RATIOS.map(r => { const price = tick(E - L5 * r);
+    return { key: `submicroA1222.${r}`, ratio: r, label: r.toFixed(3), price, status: "WATCH", provisional: true, touchEvidenceAvailable: false, touchEvidenceType: null,
+      levelType: "SUBMICRO_A_RETRACEMENT_OF_W5", notWaveEnding: true, cConfirms: null }; });
+  // Touches and the low so far reached before the decision time are recorded in the decision (stored-frame lows); only kept if the bar had
+  // closed by the decision time and its low really reaches the box. The touch layer only adds / lowers; it never removes or re-times these.
+  const barMs = az => Date.parse(`${String(az ?? "").replace(" ", "T")}:00-07:00`);
+  let lowSoFar = null;
+  for (const rt of Array.isArray(dec.recordedTouches) ? dec.recordedTouches : []) {
+    if (rt?.degree !== "submicro") continue;
+    const startMs = barMs(rt.barStartAz), lo = Number(rt.low), i = sLevels.findIndex(l => l.key === rt.key);
+    if (i < 0 || !Number.isFinite(startMs) || !Number.isFinite(lo) || lo > sLevels[i].price || startMs + 600000 > dec.fromMs) continue;
+    const iso = new Date(startMs + 600000).toISOString();
+    sLevels[i] = { ...sLevels[i], status: "TOUCHED", touchedAt: iso, touchedAtUtc: iso, touchBarStartUtc: new Date(startMs).toISOString(), touchEvidenceAvailable: true,
+      touchEvidenceType: "RECORDED_10M_BAR", touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_LOW_AT_OR_BELOW_LEVEL", low: lo, recorded: true } };
+  }
+  const rl = dec.recordedLowSoFar, rlMs = barMs(rl?.barStartAz);
+  if (rl && Number.isFinite(rlMs) && Number.isFinite(Number(rl.low)) && rlMs + 600000 <= dec.fromMs) {
+    const az = String(rl.barStartAz).split(" ");
+    lowSoFar = { price: Number(rl.low), dateAz: az[0], timeAz: az[1], source: "RECORDED_10M_BAR", label: `A low so far ${f2(Number(rl.low))}` };
+  }
+  const quotes = dec.quotes ?? [], call = { callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
+  const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc, ...call };
+  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false, submicroMicroADown1222: true };
+  const stopOff = c => c?.killRule ?? { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const wrong = ruleId => ({ price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId,
+    label: `WRONG IF a 10m close above ${f2(E)} (the A start = the W5 end): A not started, owner recounts (alert; not a stop)` });
+  const sWrong = wrong("SUBMICRO_A_ABOVE_START"), mWrong = wrong("MICRO_A_ABOVE_START");
+  const hard = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MICRO_A_BELOW_I_START",
+    label: `HARD LIMIT ${f2(S)} = the Minute (i) start (1.000): a 10m close below = count dead, owner recounts (alert; not a stop)` };
+  const nextRow = (mark) => ({ status: "AFTER_A", label: `NEXT: B UP after A — not started; no numbers until A ends`,
+    rows: [{ wave: "B", mark, direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "B UP after A (display only)", levels: [] }], levels: [] });
+  const w5Complete = { status: "COMPLETE", ownerConfirmed: true, ...at(w5), length: L5, label: `W5 COMPLETE at ${f2(E)} (${w5.dateAz ?? "?"} ${w5.timeAz ?? "?"} AZ wick); owner confirmed 12/22 07:05 AZ` };
+  const submicro = { degree: "submicro", activeWave: "A", direction: "DOWN", stage: SUBMICRO_A_DOWN_1222_STAGE, status: "SUBMICRO_A_DOWN_DEVELOPING",
+    headline: `SUBMICRO A DOWN — from W5 end ${f2(E)}; W5 complete (owner)`,
+    parentDegree: "micro", parentWave: "A", parentLabel: "MICRO A DOWN — from the same end", parentConfirmed: false,
+    aStart: { ...at(w5), waveEndStatus: "CONFIRMED" }, w5High: { ...at(w5), waveEndStatus: "CONFIRMED" }, w5: { from: at(w4), to: at(w5), length: L5 }, w5Complete,
+    w1: { low: at(w1s), high: at(w1e), length: L1 }, w2Low: at(w2), w3High: at(w3), w4Low: at(w4),
+    waves: [{ wave: 1, mark: "1", from: at(w1s), to: at(w1e), length: L1, status: "COMPLETE" },
+      { wave: 2, mark: "2", from: { price: w1e.price }, to: at(w2), length: tick(w1e.price - w2.price), status: "COMPLETE" },
+      { wave: 3, mark: "3", from: { price: w2.price }, to: at(w3), length: L3, status: "COMPLETE" },
+      { wave: 4, mark: "4", from: { price: w3.price }, to: at(w4), length: tick(w3.price - w4.price), status: "COMPLETE" },
+      { wave: 5, mark: "5", from: { price: w4.price }, to: at(w5), length: L5, status: "COMPLETE" },
+      { wave: "A", mark: "A", from: at(w5), to: null, status: "DEVELOPING" }, { wave: "B", mark: "B", from: null, to: null, status: "NEXT" },
+      { wave: "C", mark: "C", from: null, to: null, status: "AFTER_B" }],
+    fibMethod: "SUBMICRO_A_RETRACEMENT_OF_W5", fibSource: "engine22.submicroADown1222",
+    levelsLabel: `SUBMICRO A DOWN — RETRACE OF W5 ${f2(F)} -> ${f2(E)} (${f2(L5)})`, levels: sLevels, ...(lowSoFar ? { lowSoFar } : {}),
+    invalidation: sWrong, mustHold: sWrong, aWrongIf: sWrong, readerInvalidation: sWrong, parentMustHold: hard, killRule: stopOff(cards.submicro),
+    structuralReference: E, structuralReferenceLabel: sWrong.label,
+    expectedNext: { active: true, after: "A ENDS", wave: "B", direction: "UP", label: "B UP after A (display only; no numbers until A ends)" },
+    next: nextRow("B"), supersedes: { stage: cards.submicro?.stage ?? null }, ...pub, ...common };
+  const micro = { degree: "micro", activeWave: "A", direction: "DOWN", stage: MICRO_A_DOWN_1222_STAGE, status: "MICRO_A_DOWN_DEVELOPING",
+    headline: `MICRO A DOWN — from ${f2(E)}; retrace of Minute (i) ${f2(S)} -> ${f2(E)}`,
+    parentDegree: "minute", parentWave: null, parentLabel: "MINUTE — card not changed by this decision", parentConfirmed: false,
+    aStart: { ...at(w5), waveEndStatus: "CONFIRMED" }, w1: { low: at(i0), high: at(w5), length: lenI },
+    waves: [{ wave: "A", mark: "A", from: at(w5), to: null, status: "DEVELOPING" }, { wave: "B", mark: "B", from: null, to: null, status: "NEXT" },
+      { wave: "C", mark: "C", from: null, to: null, status: "AFTER_B" }],
+    fibMethod: "MICRO_A_RETRACEMENT_OF_MINUTE_I", fibSource: "engine22.retraceSixBoxLevelsV1",
+    levelsLabel: `MICRO A DOWN — RETRACE OF MINUTE (i) ${f2(S)} -> ${f2(E)} (${f2(lenI)}); 1.000 = hard limit / must hold (display only)`, levels: mLevels,
+    retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: mLevels.map(l => l.ratio), confirmPoints: C_CONFIRM_POINTS, cTagsAfterB: true,
+      label: "One list: retracement of the prior impulse + hard limit (six boxes)" },
+    hardLimit: hard, hardFloor: hard, invalidation: mWrong, mustHold: mWrong, aWrongIf: mWrong, readerInvalidation: mWrong, killRule: stopOff(cards.micro),
+    structuralReference: E, structuralReferenceLabel: mWrong.label,
+    expectedNext: { active: true, after: "A ENDS", wave: "B", direction: "UP", label: "B UP after A (display only; no numbers until A ends)" },
+    next: nextRow("B"), previousView: { stage: cards.micro?.stage ?? null, untilUtc: dec.fromUtc }, supersedes: { stage: cards.micro?.stage ?? null }, ...pub, ...common };
+  return { ...cards, submicro, micro };
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2449,7 +2798,17 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/16 08:25 AZ: Primary 4 end candidate 6922.25 -> Minor / Minute up, Submicro first leg (point in time).
   const recount6 = recount5 ? applyP4End1216V1(recount5, p4End1216FromUtcV1(anchors), t) : null;
   // Owner 12/16 ~12:20 AZ: Submicro (1)-(2)-(3) UP count with the W3 fibs replaces the bot-read first-leg Submicro (point in time).
-  const recount = recount6 ? applySubmicro123Owner1216V1(recount6, card, submicro123Owner1216FromUtcV1(anchors), t) : null;
+  const recount7 = recount6 ? applySubmicro123Owner1216V1(recount6, card, submicro123Owner1216FromUtcV1(anchors), t) : null;
+  // Owner 12/17 17:45-18:03 AZ: Minute (i) complete -> (ii) DOWN boxes; Submicro A DOWN from the (i) end; Micro blank (point in time).
+  const recount8 = recount7 ? applyMinuteIiSubmicroA1217V1(recount7, card, minuteIiSubmicroA1217FromUtcV1(anchors), t) : null;
+  // Owner 12/18 ~11:00 AZ: Submicro W1-W5 UP, W5 end CANDIDATE 7383.75 ESH7 with the W5 boxes (Submicro only; point in time).
+  const recount9 = recount8 ? applySubmicroW5Up1218V1(recount8, card, submicroW5Up1218FromUtcV1(anchors), t) : null;
+  // Owner 12/18 12:03-12:04 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes (Minute only; point in time).
+  const recount10 = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
+  // Owner 12/19 13:13-13:14 AZ: Minute (i) UP developing, its end tied to the Submicro W5 end; (i) wave (5) boxes (point in time).
+  const recount11 = recount10 ? applyMinuteITied1219V1(recount10, card, minuteITied1219FromUtcV1(anchors), t) : null;
+  // Owner 12/22 ~07:05-07:10 AZ: Submicro W5 complete -> Submicro a DOWN + Micro A DOWN boxes (Submicro and Micro only; point in time).
+  const recount = recount11 ? applySubmicroMicroADown1222V1(recount11, card, submicroADown1222FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

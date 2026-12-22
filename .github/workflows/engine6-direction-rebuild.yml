@@ -1,0 +1,26 @@
+name: Engine 6 v2 tests
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/engine6/directionRebuild/**'
+      - 'services/core/tests/engine6DirectionRebuild.test.js'
+      - 'services/core/logic/engine6/v2/**'
+      - 'services/core/logic/engine6/engine3V7LiveGate.js'
+      - 'services/core/tests/engine6V2Wiring.test.js'
+      - 'services/core/jobs/buildStrategySnapshot.js'
+      - '.github/workflows/engine6-direction-rebuild.yml'
+  workflow_dispatch:
+jobs:
+  direction-shadow:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check services/core/logic/engine6/directionRebuild/evaluateDirectionPermission.js
+      - run: node --test services/core/tests/engine6DirectionRebuild.test.js
+      - run: node --check services/core/jobs/buildStrategySnapshot.js
+      - run: node --test services/core/tests/engine6V2Wiring.test.js services/core/tests/engine28GoLimit.test.js services/core/tests/engine3V7Live.test.js services/core/tests/engine3V8.test.js

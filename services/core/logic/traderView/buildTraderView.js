@@ -14,6 +14,9 @@
 //   BLOCKED a rule says no       INFO     context only
 
 import { isEngine3NextLive, buildReactionNext } from "./engine3NextCard.js";
+import { buildReactionV8, checklistV8, relabelPermissionForV8 } from "./engine3V8Card.js";
+import { buildParticipationV8New } from "./engine4V8Card.js";
+import { buildPermissionV2 } from "./engine6V2Card.js";
 import { isEngine3V7Live, buildReactionV7, buildParticipationV8, buildPermissionV7, checklistV7, zoneDistances } from "./engine3V7Cards.js";
 
 export const TRADER_VIEW_SCHEMA = "traderView.v1";
@@ -828,7 +831,7 @@ export function buildEngine3NextView(node) {
     lastGo: r.lastGo ? { side: r.lastGo.side, signal: r.lastGo.signal, endReason: r.lastGo.endReason, endMs: r.lastGo.endMs } : null };
 }
 
-export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null } = {}) {
+export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null, engine3V8 = false, engine3V8Ai = null, engine4New = false, engine6V2 = false } = {}) {
   const node = snapshot?.strategies?.[TRADER_VIEW_STRATEGY] || null;
   const asOfMs = ms(snapshot?.now);
   const ageMs = asOfMs != null ? Math.max(0, nowMs - asOfMs) : null;
@@ -841,7 +844,10 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   // with the new engine's own Engine 3 card and names (engine3NextCard.js).
   const nextLive = isEngine3NextLive(node);
   const v7Live = nextLive || isEngine3V7Live(node);
-  const E3NAME = nextLive ? "Engine 3 (new)" : "Engine 3 v7";
+  // Engine 3 v8 + Engine 6 v2 live (owner Dec 18 14:14): names, zone and checklist come from the v8 record.
+  const v8Rec = engine3V8 ? node?.confluence?.context?.reaction?.engine3V8 ?? null : null;
+  const e6v2 = node?.confluence?.context?.reaction?.engine6V2 ?? null;
+  const E3NAME = engine3V8 ? "Engine 3 v8" : nextLive ? "Engine 3 (new)" : "Engine 3 v7";
   // While v7 is live the headline price is v7's as-of price (checked against the 1m bars; Dec 3 feed incident).
   const price = (v7Live ? px(node?.confluence?.context?.reaction?.engine3V7?.location?.price) : null)
     ?? px(node?.engine26LocationCandidate?.currentPrice) ?? px(node?.engine22WaveStrategy?.currentPrice) ?? px(snapshot?.emaPosture?.tenMinute?.close);
@@ -849,11 +855,17 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const location = buildLocation(node, price, nowMs);
   const reactionV5 = buildReaction(node, nowMs, { reactionHistory });
   const participationOld = buildParticipation(node, nowMs);
-  const reaction = nextLive ? buildReactionNext({ node, section, nowMs, oldEngine3: reactionV5 })
+  // Engine 3 v8 card (owner Dec 18 14:01): shown when TRADER_VIEW_ENGINE3=v8 or ?engine3=v8 (preview). Display only.
+  const reaction = engine3V8 ? buildReactionV8({ node, section, nowMs, oldEngine3: reactionV5, aiCall: engine3V8Ai })
+    : nextLive ? buildReactionNext({ node, section, nowMs, oldEngine3: reactionV5 })
     : v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
-  const participation = v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
-  const permission = v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
-  const v7Rec = v7Live ? node?.confluence?.context?.reaction?.engine3V7 ?? null : null;
+  const participation = engine4New && node?.confluence?.context?.volume?.engine4V8 ? buildParticipationV8New({ node, section, nowMs })
+    : v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
+  // Engine 6 v2 card (owner Dec 21 08:46): shown when TRADER_VIEW_ENGINE6=v2 or ?engine6=v2 (preview). Display only.
+  const permission = engine6V2 && e6v2 ? buildPermissionV2({ node, section, nowMs })
+    : v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
+  if (engine3V8 && permission?.sec && !(engine6V2 && e6v2)) relabelPermissionForV8(permission.sec, v8Rec, e6v2);
+  const v7Rec = engine3V8 ? (v8Rec?.zone ? { location: { zone: v8Rec.zone } } : null) : v7Live ? node?.confluence?.context?.reaction?.engine3V7 ?? null : null;
   // While v7 is live, the zone and "price at the zone" in the summary come from v7's location
   // (the zone Engine 6 actually checks), and the Engine 26 card notes when they differ.
   const v7Zone = v7Rec?.location?.zone && n(v7Rec.location.zone.low) != null && n(v7Rec.location.zone.high) != null ? v7Rec.location.zone : null;
@@ -877,7 +889,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const position = buildOpenPosition(openTrade, price);
   if (position) position.openedAtAz = fmtAz(position.openedAt, nowMs);
   const e6Text = v7Live
-    ? `Engine 6${nextLive ? "" : " (v7 gate)"}: ${permission.sec.plainEnglish.charAt(0).toLowerCase()}${permission.sec.plainEnglish.slice(1)}`
+    ? `${engine3V8 ? (e6v2 ? "Engine 6 v2" : "Engine 6") : `Engine 6${nextLive ? "" : " (v7 gate)"}`}: ${permission.sec.plainEnglish.charAt(0).toLowerCase()}${permission.sec.plainEnglish.slice(1)}`
     : `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`;
   const verdict = position
     ? {
@@ -945,6 +957,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
           { step: 2, label: position.stop.price != null ? `Stop ${pts(position.stop.price)}` : "Stop: 50% profit lock (never worse than breakeven)", done: position.stop.rule === "PROFIT_LOCK_50", source: "Engine 9" },
           ...position.targets.map((t, i) => ({ step: i + 3, label: `${t.label} ${t.price != null ? pts(t.price) : "—"}`, done: t.status === "HIT", source: "Engine 9" })),
         ]
+      : engine3V8 ? checklistV8({ v8: v8Rec, participationSec: participation })
       : v7Live ? checklistV7({ node, reactionSec: reaction, participationSec: participation })
       : [
           { step: 1, label: z ? `Zone found (${pts(z.low)}–${pts(z.high)})` : "Zone found", done: location.sec.status === "READY", source: "Engine 26" },

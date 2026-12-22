@@ -21,6 +21,7 @@ import path from "node:path";
 import { detectAmdCyclesV1, AMD_CONFIG } from "../logic/strategies/amd/detectAmdCyclesV1.js";
 import { summarizeAmdReplay } from "../logic/strategies/amd/summarizeAmdReplayV1.js";
 import { ES_ROLL_WINDOWS } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
+import { isEsSnapshotFileName, parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 
 export function parseArgs(argv) {
   const a = {};
@@ -48,8 +49,8 @@ export function loadReplayRootBars(root) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) walk(full);
-      else if (e.isFile() && /^\d{4}\.json$/.test(e.name)) {
-        let j; try { j = JSON.parse(fs.readFileSync(full, "utf8")); } catch { continue; }
+      else if (e.isFile() && isEsSnapshotFileName(e.name)) {
+        let j; try { j = parseEsSnapshot(full, fs.readFileSync(full)); } catch { continue; }
         for (const b of barsFromSnapshot(j)) { const t = b?.time ?? b?.t ?? b?.tSec; if (t != null && !out.has(String(t))) out.set(String(t), b); }
       }
     }

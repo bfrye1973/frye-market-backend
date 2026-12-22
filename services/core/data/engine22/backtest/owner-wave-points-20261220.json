@@ -1,0 +1,86 @@
+{
+  "schema": "engine22.ownerBacktestWavePoints.v1",
+  "label": "hindsight labels",
+  "source": "OWNER_LABELS_HINDSIGHT",
+  "purpose": "Engine 3 Strategy 1 backtest (#986). Research only; never live cards, never the Recorder, never the Master Sheet.",
+  "ownerApprovedAtAz": "2026-12-20 11:19",
+  "fromSheet": {
+    "spreadsheetId": "1oLsBV4Hbzg-6jApd2k960XU_CTxmCQwAxFcot4yQKJc",
+    "tab": "Backtest Wave Points (Owner)",
+    "priceColumn": "Feed price (USE)"
+  },
+  "priceFrame": {
+    "feed": "ES live-contract feed (/api/v1/futures/ohlc?symbol=ES, no continuous=); every 10m history bar is on the live contract ESH2027",
+    "expectedContract": "ESH2027",
+    "note": "The owner prices match this feed exactly. They do NOT match the Engine 11 continuous=back_adjusted series (ESZ6 bars + 63.75), which differs by 1.5-16.5 pts at the owner's points."
+  },
+  "window": { "fromAz": "2026-10-20", "toAz": "2026-12-18" },
+  "confirmation": {
+    "status": "OWNER_APPROVED",
+    "ownerApproval": { "atAz": "2026-12-20 11:34", "words": "Let's do that 23.6 rule to start with" },
+    "rule": "A point appears only after a closed 10m bar CLOSES away from it by at least ratio x the length of the wave it ends, and at least minPts.",
+    "ratio": 0.236,
+    "minPts": { "MINUTE": 10, "MINOR": 25 }
+  },
+  "w4Overlap": {
+    "policy": "OWNER_ACCEPTED",
+    "ownerApproval": { "atAz": "2026-12-20 11:37", "words": "11/12 its barley that is fine", "about": "Minute (iv) 11/12 7749.00 above Minute (i) 7724.00" },
+    "ownerOptionC": { "atAz": "2026-12-20 12:52", "choice": "C", "words": "until the (iv) point is confirmed use the rulebook line; from its confirmation apply owner-accepted" },
+    "effect": "While a W4 runs its kill line is the rulebook W1 end, so a 10m close into W1 territory kills it as live would have. When the owner's W4 point is confirmed in W1 territory, the count is revived from that confirmation close (rule W4_OVERLAP_OWNER_ACCEPTED_AFTER_CONFIRM; accepted line = W3 start)."
+  },
+  "narrowing": { "searchHours": 3, "timeframe": "10m", "rule": "the 10m bar whose high (High point) or low (Low point) equals the price exactly; nearest to the owner hour, earlier on a tie; none = build fails" },
+  "counts": {
+    "MINOR-DOWN-0813": { "degree": "MINOR", "pattern": "IMPULSE", "direction": "DOWN", "note": "Minor 1-5 down, 8/13 -> 12/15" },
+    "MINOR-UP-1215": { "degree": "MINOR", "pattern": "IMPULSE", "direction": "UP", "note": "Minor 1 up from 6922.25 (running)" },
+    "MINUTE-DOWN-1011": { "degree": "MINUTE", "pattern": "IMPULSE", "direction": "DOWN", "note": "Minute (i)-(v) inside Minor 3" },
+    "MINUTE-ABC-1120": { "degree": "MINUTE", "pattern": "ZIGZAG", "direction": "UP", "note": "Minute A-B-C inside Minor 4" },
+    "MINUTE-DOWN-1202": { "degree": "MINUTE", "pattern": "IMPULSE", "direction": "DOWN", "note": "Minute (i)-(v) inside Minor 5" },
+    "MINUTE-UP-1215": { "degree": "MINUTE", "pattern": "IMPULSE", "direction": "UP", "note": "Minute (i) up from 6922.25 (running)" }
+  },
+  "points": [
+    { "id": "minor-0", "degree": "MINOR", "label": "1 start (0)", "hl": "HIGH", "dateAz": "2026-08-13", "timeAz": "05:00", "price": 7977.25, "ownerHandPrice": 7970.25, "anchorOnly": true, "note": "before window; confirmed long before 10/20",
+      "ends": null, "starts": { "count": "MINOR-DOWN-0813", "wave": "W1" } },
+    { "id": "minor-1", "degree": "MINOR", "label": "1", "hl": "LOW", "dateAz": "2026-09-16", "timeAz": "09:00", "price": 7670.00, "ownerHandPrice": 7637.00, "anchorOnly": true, "note": "before window; feed vs owner +33; the feed low is in the 12:00 AZ hour, not 09:00",
+      "ends": { "count": "MINOR-DOWN-0813", "wave": "W1" }, "starts": { "count": "MINOR-DOWN-0813", "wave": "W2" } },
+    { "id": "minor-2", "degree": "MINOR", "label": "2", "hl": "HIGH", "dateAz": "2026-10-06", "timeAz": "08:00", "price": 7975.50, "ownerHandPrice": 7968.50,
+      "ends": { "count": "MINOR-DOWN-0813", "wave": "W2" }, "starts": { "count": "MINOR-DOWN-0813", "wave": "W3" } },
+    { "id": "minor-3", "degree": "MINOR", "label": "3", "hl": "LOW", "dateAz": "2026-11-20", "timeAz": "13:00", "price": 6964.25, "ownerHandPrice": 6960.50,
+      "ends": { "count": "MINOR-DOWN-0813", "wave": "W3" }, "starts": { "count": "MINOR-DOWN-0813", "wave": "W4" } },
+    { "id": "minor-4", "degree": "MINOR", "label": "4", "hl": "HIGH", "dateAz": "2026-12-02", "timeAz": "07:00", "price": 7508.00, "ownerHandPrice": 7500.00,
+      "ends": { "count": "MINOR-DOWN-0813", "wave": "W4" }, "starts": { "count": "MINOR-DOWN-0813", "wave": "W5" } },
+    { "id": "minor-5", "degree": "MINOR", "label": "5", "hl": "LOW", "dateAz": "2026-12-15", "timeAz": "18:00", "price": 6922.25, "ownerHandPrice": 6922.50,
+      "ends": { "count": "MINOR-DOWN-0813", "wave": "W5" }, "starts": { "count": "MINOR-UP-1215", "wave": "W1" } },
+
+    { "id": "minute-0-1011", "degree": "MINUTE", "label": "(i) start (0)", "hl": "HIGH", "dateAz": "2026-10-11", "timeAz": "20:00", "price": 7964.25, "ownerHandPrice": 7958.25, "inside": "Minor 3", "note": "owner list 'Minuette'",
+      "ends": null, "starts": { "count": "MINUTE-DOWN-1011", "wave": "W1" } },
+    { "id": "minute-i-1023", "degree": "MINUTE", "label": "(i)", "hl": "LOW", "dateAz": "2026-10-23", "timeAz": "07:00", "price": 7724.00, "ownerHandPrice": 7708.00, "inside": "Minor 3",
+      "ends": { "count": "MINUTE-DOWN-1011", "wave": "W1" }, "starts": { "count": "MINUTE-DOWN-1011", "wave": "W2" } },
+    { "id": "minute-ii-1028", "degree": "MINUTE", "label": "(ii)", "hl": "HIGH", "dateAz": "2026-10-28", "timeAz": "13:00", "price": 7899.75, "ownerHandPrice": 7878.50, "inside": "Minor 3",
+      "ends": { "count": "MINUTE-DOWN-1011", "wave": "W2" }, "starts": { "count": "MINUTE-DOWN-1011", "wave": "W3" } },
+    { "id": "minute-iii-1105", "degree": "MINUTE", "label": "(iii)", "hl": "LOW", "dateAz": "2026-11-05", "timeAz": "16:00", "price": 7393.50, "ownerHandPrice": 7390.00, "inside": "Minor 3",
+      "ends": { "count": "MINUTE-DOWN-1011", "wave": "W3" }, "starts": { "count": "MINUTE-DOWN-1011", "wave": "W4" } },
+    { "id": "minute-iv-1112", "degree": "MINUTE", "label": "(iv)", "hl": "HIGH", "dateAz": "2026-11-12", "timeAz": "09:00", "price": 7749.00, "ownerHandPrice": 7749.50, "inside": "Minor 3",
+      "ends": { "count": "MINUTE-DOWN-1011", "wave": "W4" }, "starts": { "count": "MINUTE-DOWN-1011", "wave": "W5" } },
+    { "id": "minute-v-1120", "degree": "MINUTE", "label": "(v)", "hl": "LOW", "dateAz": "2026-11-20", "timeAz": "13:00", "price": 6964.25, "ownerHandPrice": 6961.25, "inside": "Minor 3",
+      "ends": { "count": "MINUTE-DOWN-1011", "wave": "W5" }, "starts": { "count": "MINUTE-ABC-1120", "wave": "A" } },
+    { "id": "minute-a-1123", "degree": "MINUTE", "label": "A", "hl": "HIGH", "dateAz": "2026-11-23", "timeAz": "08:00", "price": 7383.25, "inside": "Minor 4", "note": "read from owner 1h chart, owner approved",
+      "ends": { "count": "MINUTE-ABC-1120", "wave": "A" }, "starts": { "count": "MINUTE-ABC-1120", "wave": "B" } },
+    { "id": "minute-b-1125", "degree": "MINUTE", "label": "B", "hl": "LOW", "dateAz": "2026-11-25", "timeAz": "07:00", "price": 7047.75, "inside": "Minor 4",
+      "ends": { "count": "MINUTE-ABC-1120", "wave": "B" }, "starts": { "count": "MINUTE-ABC-1120", "wave": "C" } },
+    { "id": "minute-c-1202", "degree": "MINUTE", "label": "C", "hl": "HIGH", "dateAz": "2026-12-02", "timeAz": "07:00", "price": 7508.00, "inside": "Minor 4",
+      "ends": { "count": "MINUTE-ABC-1120", "wave": "C" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W1" } },
+    { "id": "minute-i-1203", "degree": "MINUTE", "label": "(i)", "hl": "LOW", "dateAz": "2026-12-03", "timeAz": "05:00", "price": 7385.00, "inside": "Minor 5",
+      "ends": { "count": "MINUTE-DOWN-1202", "wave": "W1" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W2" } },
+    { "id": "minute-ii-1203", "degree": "MINUTE", "label": "(ii)", "hl": "HIGH", "dateAz": "2026-12-03", "timeAz": "10:00", "price": 7501.75, "inside": "Minor 5",
+      "ends": { "count": "MINUTE-DOWN-1202", "wave": "W2" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W3" } },
+    { "id": "minute-iii-1211", "degree": "MINUTE", "label": "(iii)", "hl": "LOW", "dateAz": "2026-12-11", "timeAz": "01:00", "price": 7052.50, "inside": "Minor 5",
+      "ends": { "count": "MINUTE-DOWN-1202", "wave": "W3" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W4" } },
+    { "id": "minute-iv-1211", "degree": "MINUTE", "label": "(iv)", "hl": "HIGH", "dateAz": "2026-12-11", "timeAz": "09:30", "price": 7193.25, "ownerHandPrice": 7191.50, "ownerHandTimeAz": "09:15", "inside": "Minor 5", "note": "owner 12/20 11:37 AZ: 'change to 12/11 9:15 am 7191.50'; the feed has no 7191.50 bar, its high of that bounce is 7193.25 on the 09:30 AZ 10m bar (was 7182.50 @ 10:00)",
+      "ends": { "count": "MINUTE-DOWN-1202", "wave": "W4" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W5" } },
+    { "id": "minute-v-1215", "degree": "MINUTE", "label": "(v)", "hl": "LOW", "dateAz": "2026-12-15", "timeAz": "18:00", "price": 6922.25, "inside": "Minor 5",
+      "ends": { "count": "MINUTE-DOWN-1202", "wave": "W5" }, "starts": { "count": "MINUTE-UP-1215", "wave": "W1" } }
+  ],
+  "notPoints": [
+    { "degree": "MINUTE", "label": "(i) up", "hl": "HIGH", "dateAz": "2026-12-18", "timeAz": "10:20", "price": 7383.75, "status": "RUNNING_HIGH_SO_FAR", "note": "running; end CANDIDATE (owner 12/19: ends when Submicro 1-5 ends). Not a wave point: never used by the builder." }
+  ]
+}

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildEngine26PaperTradePlan } from "../logic/engine26/paperTradePlanner.js";
-import { buildEngine7ProposedSizingPreview } from "../logic/engine7/v2/buildProposedSizingPreview.js";
+import { buildEngine7SizingPreviewV3 } from "../logic/engine7/v3/buildEngine7Sizing.js";
+import { ES_PAPER_RISK_CONFIG } from "../config/paperRiskConfig.js";
 import { buildEngine9OfficialManagementPlan } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
 
 const SETUP = "NEGOTIATED_ZONE_SWEEP_RECLAIM_ROTATION";
@@ -112,7 +113,7 @@ function buildEngine26Geometry() {
 }
 
 function buildEngine7Sizing(engine26ProposedGeometry) {
-  return buildEngine7ProposedSizingPreview({
+  return buildEngine7SizingPreviewV3({
     engine26ProposedGeometry,
     engine6PaperPermission: {
       ...IDENTITY,
@@ -136,17 +137,7 @@ function buildEngine7Sizing(engine26ProposedGeometry) {
       plannerReady: true,
       invalidated: false,
     },
-    riskConfig: {
-      instrument: "ES",
-      riskBudgetDollars: 250,
-      dollarsPerPoint: 50,
-      minimumContracts: 1,
-      maximumContracts: 5,
-      roundingRule: "FLOOR",
-      estimatedSlippagePointsPerSide: 0.25,
-      commissionDollarsPerContractRoundTrip: 5,
-      paperOnly: true,
-    },
+    riskConfig: ES_PAPER_RISK_CONFIG,
     snapshotTime: "2026-07-24T12:00:00.000Z",
   });
 }
@@ -210,12 +201,11 @@ test("combined Strategy 1 pipeline becomes ready without execution authority", (
 
   const sizing = buildEngine7Sizing(geometry);
 
-  assert.equal(sizing.productionThreeContractPlanQualified, false);
-  assert.equal(sizing.productionRiskLimited, true);
-  assert.equal(sizing.testingDataCollectionMode, true);
-  assert.equal(sizing.testingRiskOverrideApplied, true);
-  assert.equal(sizing.paperTestingContracts, 3);
-  assert.equal(sizing.testingThreeContractPlanQualified, true);
+  // Engine 7 (owner's 40-point rule, Dec 20 2026): 5 pts -> 3 contracts. Forced-3 testing retired.
+  assert.equal(sizing.finalContracts, 3);
+  assert.equal(sizing.productionThreeContractPlanQualified, true);
+  assert.equal(sizing.productionRiskLimited, false);
+  assert.equal(sizing.testingDataCollectionMode, false);
   assert.deepEqual(sizing.threeContractAllocation, {
     block1Contracts: 1,
     block1Purpose: "TARGET_1_ZONE_TOUCH",
@@ -235,10 +225,10 @@ test("combined Strategy 1 pipeline becomes ready without execution authority", (
     plan.upstreamState.engine6Decision,
     "FAST_INTRADAY_PAPER_ALLOW"
   );
-  assert.equal(plan.upstreamState.testingAllocationAccepted, true);
+  assert.equal(plan.upstreamState.testingAllocationAccepted, false);
   assert.equal(
     plan.upstreamState.allocationQualificationSource,
-    "ENGINE7A_TESTING_DATA_COLLECTION"
+    "ENGINE7A_PRODUCTION_RISK_APPROVAL"
   );
   assert.equal(plan.officialTargets[0].price, 7504);
   assert.equal(plan.officialTargets[1].price, 7511.25);

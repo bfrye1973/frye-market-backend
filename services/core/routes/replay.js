@@ -20,6 +20,7 @@ import {
 } from "../logic/replay/replayStore.js";
 
 import { buildReplaySnapshot } from "../logic/replay/snapshotBuilder.js";
+import { listEsSnapshotTimes, resolveEsSnapshotFile, readEsReplaySnapshot } from "../logic/replay/esReplayFiles.js";
 
 const router = express.Router();
 
@@ -126,21 +127,13 @@ function esReplayDayDir(dataDir, dateYmd) {
   return path.join(esReplayRoot(dataDir), dateYmd);
 }
 
+// Plain <HHMM>.json or compressed <HHMM>.json.gz (logic/replay/esReplayFiles.js).
 export function esReplaySnapshotPath(dataDir, dateYmd, timeHHMM) {
-  return path.join(esReplayDayDir(dataDir, dateYmd), `${timeHHMM}.json`);
+  return resolveEsSnapshotFile(esReplayDayDir(dataDir, dateYmd), timeHHMM);
 }
 
 export function listEsReplayTimes(dataDir, dateYmd) {
-  const dir = esReplayDayDir(dataDir, dateYmd);
-  if (!fs.existsSync(dir)) return [];
-
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((f) => f.isFile())
-    .map((f) => f.name)
-    .filter((n) => /^\d{4}\.json$/.test(n))
-    .map((n) => n.replace(".json", ""))
-    .sort();
+  return listEsSnapshotTimes(esReplayDayDir(dataDir, dateYmd));
 }
 
 function classifyEsReplaySnapshot(snap) {
@@ -776,7 +769,7 @@ router.get("/replay/es/snapshot", (req, res) => {
   }
 
   const file = esReplaySnapshotPath(DATA_DIR, date, time);
-  const snap = readJson(file);
+  const snap = readEsReplaySnapshot(file);
 
   if (!snap) {
     return res.status(404).json({
@@ -845,7 +838,7 @@ router.get("/replay/es/decision-summary", (req, res) => {
   }
 
   const file = esReplaySnapshotPath(DATA_DIR, date, time);
-  const snap = readJson(file);
+  const snap = readEsReplaySnapshot(file);
 
   if (!snap) {
     return res.status(404).json({

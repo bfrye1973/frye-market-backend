@@ -86,12 +86,12 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function createIronbeamClient({ env = process.env, account = "DEMO", purpose = "MIRROR", fetchImpl = globalThis.fetch } = {}) {
+export function createIronbeamClient({ env = process.env, account = "DEMO", purpose = "MIRROR", fetchImpl = globalThis.fetch, sleepImpl = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const cfg = ironbeamConfig(env, account, purpose);
   const cred = (name) => env[`IRONBEAM_${cfg.account}_${name}`];
   let token = null;
 
-  async function http(method, path, body, { auth = true } = {}) {
+  async function httpOnce(method, path, body, { auth = true } = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
@@ -103,12 +103,28 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const text = await res.text();
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-      return { ok: res.ok, status: res.status, data };
+      let retryAfterMs = null;
+      try { const raw = res.headers?.get?.("retry-after"); const h = raw === null || raw === undefined || String(raw).trim() === "" ? NaN : Number(raw); if (Number.isFinite(h) && h >= 0) retryAfterMs = h * 1000; } catch { /* no header */ }
+      return { ok: res.ok, status: res.status, data, retryAfterMs };
     } catch (e) {
       return { ok: false, status: null, error: e?.name === "AbortError" ? "IRONBEAM_TIMEOUT" : "IRONBEAM_REQUEST_FAILED" };
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // 429 = Ironbeam is busy: wait (Retry-After, max 3 s; else 1 s then 2 s) and retry up to 2
+  // times — for reads, updates and cancels only. A new order (POST .../place) is NEVER resent
+  // automatically: the owner re-clicks through the fresh cap check (review Dec 16).
+  const RETRY_429_WAITS_MS = [1000, 2000];
+  async function http(method, path, body, opts) {
+    let r = await httpOnce(method, path, body, opts);
+    const isPlace = String(method).toUpperCase() === "POST" && /\/place(\?|$)/.test(String(path));
+    for (let i = 0; !isPlace && r.status === 429 && i < RETRY_429_WAITS_MS.length; i++) {
+      await sleepImpl(Math.min(3000, r.retryAfterMs ?? RETRY_429_WAITS_MS[i]));
+      r = await httpOnce(method, path, body, opts);
+    }
+    return r;
   }
 
   // riskReducing: reads, cancels and kill-switch flattens. Allowed with credentials even when

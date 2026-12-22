@@ -8,6 +8,7 @@
 //   active-wave-state-es.json source.
 // - Never create permission, sizing, tickets, execution, broker calls, or journal events.
 
+import { isEsSnapshotFileName, esSnapshotTimeFromName, parseEsSnapshot } from "../../replay/esReplayFiles.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -613,7 +614,7 @@ export function recoverLatestLockedMicroSequenceFromReplay({
           fs.readdirSync(dirPath)
             .filter(
               (name) =>
-                /^\d{4}\.json$/.test(
+                isEsSnapshotFileName(
                   name
                 )
             )
@@ -629,13 +630,13 @@ export function recoverLatestLockedMicroSequenceFromReplay({
 
           try {
             const parsed =
-              JSON.parse(
+              parseEsSnapshot(
+                path.join(dirPath, name),
                 fs.readFileSync(
                   path.join(
                     dirPath,
                     name
-                  ),
-                  "utf8"
+                  )
                 )
               );
 
@@ -665,10 +666,7 @@ export function recoverLatestLockedMicroSequenceFromReplay({
                 recoveredReplayDate:
                   dateDir,
                 recoveredReplayTime:
-                  name.replace(
-                    /\.json$/,
-                    ""
-                  ),
+                  esSnapshotTimeFromName(name),
               };
             }
           } catch {

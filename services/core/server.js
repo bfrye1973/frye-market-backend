@@ -13,6 +13,9 @@ import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } 
 import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
 import { makeMarketReader, makeEngine3MarketReaderRouter, defaultMarketReaderDeps } from "./routes/engine3MarketReader.js"; // Engine 3 Market Reader AI (cockpit numbers; shadow; switch OFF)
 import { makeEngine29ChartReader, makeEngine29ChartReaderRouter } from "./routes/engine29ChartReader.js"; // Engine 29 Chart Reader AI (#914; shadow; switch OFF)
+import { makeEngine3V8Router } from "./routes/engine3V8.js"; // Engine 3 v8 routes (read only; ENGINE3_V8_ENABLED)
+import { makeEngine20BacktestRouter } from "./routes/engine20Backtest.js"; // Engine 20 backtest runs (read only)
+import { makeEngine3V8AiCaller, makeEngine3V8AiRouter } from "./routes/engine3V8Ai.js"; // Engine 3 v8 AI caller (shadow; ENGINE3_V8_AI_ENABLED)
 import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3Next.js"; // NEW Engine 3 routes + Engine 22 alert wake watcher (switch OFF)
 import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // Engine 22 Knowledge Base (text in git, owner pictures on disk)
 import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
@@ -87,6 +90,8 @@ import engine6ENoTradeFunnelRouter from "./routes/engine6ENoTradeFunnel.js";
 import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
+import strategiesAbcDetectorRouter from "./routes/strategiesAbcDetector.js";
+import engine22TvSignalsRouter from "./routes/engine22TvSignals.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import esMasterHistoryRouter from "./routes/esMasterHistory.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
@@ -198,6 +203,9 @@ app.use("/api/engine22/wave-history",engine22WaveHistoryRouter);
 app.use("/api/engine22/wave-read-inputs",engine22WaveReadInputsRouter); // A10 #469: read-only, research only
 app.use("/api/v1/ohlc", ohlcRouter);
 app.use("/api/v1/futures/ohlc", futuresOhlcRouter);
+// Engine 22: TradingView ABC Model webhook (owner 12/16; evidence only, token in Render env TV_WEBHOOK_TOKEN).
+app.use("/api/v1/engine22/tv-signals", engine22TvSignalsRouter);
+app.use("/api/v1/strategies/abc-detector", strategiesAbcDetectorRouter); // our ABC detector for the chart (evidence only)
 app.use("/api/sectorcards-10m", sectorcards10mRouter);
 app.use("/live", liveRouter);
 app.use("/api/v1/smz-levels", smzLevels);
@@ -267,6 +275,7 @@ app.use("/api/v1", makeEngine1ZonesRouter());
 app.use("/api/v1", makeEngine28WhatIfRouter()); // GET /api/v1/engine28/what-if — SHADOW, not traded
 let engine3PictureJob = null;
 const engine3ChartReader = makeChartReader(); // shadow AI read of the pictures; off unless ENGINE3_CHART_READER_ENABLED=yes + ANTHROPIC_API_KEY
+const engine3V8AiCaller = makeEngine3V8AiCaller(); // Engine 3 v8 AI caller: full call at zones, shadow; off unless ENGINE3_V8_AI_ENABLED=yes (+ ENGINE3_V8_ENABLED, pictures, API key)
 app.use("/api/v1", makeEngine3PictureRouter({ job: () => engine3PictureJob })); // GET /api/v1/engine3/picture/* — describes only, off unless ENGINE3_PICTURE_ENABLED=yes
 app.use("/api/v1", makeEngine3ChartReaderRouter({ reader: engine3ChartReader })); // GET /api/v1/engine3/chart-reader/* — shadow, never trades
 // Engine 3 Market Reader (owner Dec 11): reads the cockpit numbers at every 10m picture moment, all ES hours. Shadow, never trades.
@@ -276,6 +285,9 @@ app.use("/api/v1", makeEngine3MarketReaderRouter({ reader: engine3MarketReader }
 // Engine 29 Chart Reader AI (#914): reads Engine 3's pictures + Engine 29's own cards; off unless ENGINE29_CHART_READER_ENABLED=yes.
 const engine29ChartReader = makeEngine29ChartReader(); // 0 new data calls: Engine 3's pictures + Engine 29's saved output only
 app.use("/api/v1", makeEngine29ChartReaderRouter({ reader: engine29ChartReader })); // GET /api/v1/engine29/chart-reader/* — shadow, never trades
+app.use("/api/v1", makeEngine3V8Router()); // GET /api/v1/engine3/v8/{latest,day,ledger} — Engine 3 v8 (shadow)
+app.use("/api/v1", makeEngine3V8AiRouter({ caller: () => engine3V8AiCaller })); // GET /api/v1/engine3/v8/ai/{latest,day}
+app.use("/api/v1", makeEngine20BacktestRouter()); // GET /api/v1/engine20/backtest/runs[/:runId] (saved runs, read only)
 app.use("/api/v1", makeEngine3NextRouter()); // GET /api/v1/engine3/next/* — new Engine 3: latest, day log, wakes (off unless ENGINE3_NEXT_ENABLED=yes)
 // Engine 22 Wave Reader AI (shadow): reads Engine 3's pictures at every 10m close + on Engine 22 events; off unless
 // ENGINE22_WAVE_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the pictures). Never trades.
@@ -563,7 +575,7 @@ app.listen(PORT, HOST, () => {
     const pictureDeps = defaultPictureDeps({ port: PORT });
     // Engine 22 wave layer on the shared pictures: only when ENGINE22_WAVE_OVERLAY_ENABLED is on (off = Engine 3 pictures unchanged).
     if (waveOverlayEnabled()) pictureDeps.waveOverlay = makeWaveOverlayProvider(getWaveReadInputs); // 5 s timeout: never delays the pictures
-    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine22WaveReader.onPicture(m); engine3MarketReader.onPicture(m); engine29ChartReader.onPicture(m); } });
+    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine3V8AiCaller.onPicture(m); engine22WaveReader.onPicture(m); engine3MarketReader.onPicture(m); engine29ChartReader.onPicture(m); } });
     engine22WaveReader.start(); // event poll (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); no-op when the switch is off
     console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
   }

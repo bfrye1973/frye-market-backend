@@ -1,3 +1,4 @@
+import { withEngine3StopForTrade } from "../logic/strategy1/engine3StopForTrade.js";
 import {verifyEngine22HistoryMount} from "../logic/engine22/history/verifyHistoryMountV1.js";
 import {existsSync,statSync} from "node:fs";
 import {join as joinWaveHistoryPath} from "node:path";
@@ -126,6 +127,13 @@ import { engine4ShadowEnabled } from "../logic/engine4/shadow/config.js";
 import { runEngine3NextCycle, engine3NextEnabled, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
 import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.js";
 import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../logic/engine26/readManualImbalanceZones.js";
+// Engine 3 v8 (docs/engines/ENGINE3.md §00, owner Dec 18 2026: "the cage and the AI"). ENGINE3_V8_ENABLED = run + publish (shadow).
+import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
+import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
+import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
+  appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
+import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
+import { resolveContractPreference as resolveEsContractForEngine3V8 } from "../providers/futuresContractSelection.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -138,6 +146,8 @@ import { goLimitEnabled, goLimitFile } from "../logic/engine28GoLimit/goLimitCon
 import { evaluateGoLimitForCycle, wrapEngine8OrderForRetest, openTradeDirectionOf } from "../logic/engine28GoLimit/engine6GoLimit.js";
 import { readWorkingOrderStore } from "../logic/engine28GoLimit/workingOrderStore.js";
 import { goLimitTodTable } from "../logic/engine28GoLimit/goLimitTod.js";
+// Engine 6 v2 (owner Dec 18 2026; ENGINE6_V2_LIVE_ENABLED, default OFF -> none of these change anything).
+import { engine6V2Enabled, engine6ActiveMoveVetoEnabled, engine6E4MemoryEnabled, decideEngine6V2, engine6V2GoLimitSlot } from "../logic/engine6/v2/engine6V2.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -152,9 +162,9 @@ import {
 } from "../logic/engine6/strategy1PermissionContract.js";
 
 import {
-  buildEngine7ProposedSizingPreview,
-  buildEngine7PositionSizingCompatibility,
-} from "../logic/engine7/v2/buildProposedSizingPreview.js";
+  buildEngine7SizingPreviewV3,
+  buildEngine7PositionSizingCompatibilityV3,
+} from "../logic/engine7/v3/buildEngine7Sizing.js";
 
 import {
   ES_PAPER_RISK_CONFIG,
@@ -9184,6 +9194,85 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   }
 
+  // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner-locked Dec 18 2026). SHADOW: publishes confluence.context.reaction.engine3V8
+  // and keeps its GO ledger + day log on the server disk. Nothing reads it for permission until Brian switches it.
+  //   ENGINE3_V8_ENABLED=yes   run + publish (default OFF). Never breaks the cycle; an error publishes a WAIT record.
+  if (engine3V8Enabled(process.env)) {
+    const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+    try {
+      const dir = engine3V8Dir(process.env);
+      let zoneInventory = null;
+      try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
+      let engine29Feed = null;
+      try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      // The ES contract the price feed serves (same rule as /api/v1/futures/ohlc: ES_CONTRACT_OVERRIDE, else nearest -> not named).
+      let esContract = null, esContractSource = null;
+      try {
+        const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
+        if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
+      } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
+      const { record } = runEngine3V8Cycle({
+        engine26LocationCandidate,
+        engine26ReactionHandoff,
+        engine26Location: engine26LocationV3,
+        bars5m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? engine3DiagnosticBars.fiveMinuteNext.bars : [],
+        bars10m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? [] : marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+        currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+          .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
+        evaluationTimeMs: nowMs,
+        engine22WaveStrategy,
+        engine29Feed,
+        zoneInventory,
+        ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
+        fill: null, // Engine 8 fill hand-off: not wired (an unfilled GO ends after 60 min; Engine 6 v2 allows one entry per GO)
+        contract: esContract,
+        contractSource: esContractSource,
+      });
+      patchedConfluence.context.reaction.engine3V8 = record;
+      appendEngine3V8Ledger(dir, record.ledgerUpdates, nowMs);
+      logEngine3V8Change(dir, record, nowMs);
+    } catch (err) {
+      console.error("[E3 V8 ERROR]", err?.message || err);
+      patchedConfluence.context.reaction.engine3V8 = { ok: false, schema: "engine3.v8.record.v1", shadow: true, asOfMs: nowMs,
+        error: "ENGINE3_V8_ERROR", healthy: false, call: "WAIT", entryOk: false, allowedCalls: ["WAIT"], go: { active: false } };
+    }
+  }
+
+  // Engine 6 v2 (docs/engines/ENGINE6.md; ENGINE6_V2_LIVE_ENABLED, default OFF: nothing runs, nothing published).
+  // MARKET ONLY (owner Dec 19). Reads this cycle's Engine 3 v8 record, Engine 4 v8, the Engine 29 feed Engine 3 read,
+  // the Engine 26 candidate, live price, Strategy 1 PAPER trades (one entry per GO) and the kill switch. Publishes
+  // confluence.context.reaction.engine6V2, the ONLY Strategy 1 permission source while ON. Any error = STAND_DOWN.
+  if (engine6V2Enabled(process.env)) {
+    const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+    try {
+      let engine29Feed = null;
+      try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      let strategyTrades = null;
+      try {
+        const resp = await listTrades({ symbol, strategyId: s.strategyId, accountMode: "PAPER" });
+        strategyTrades = Array.isArray(resp?.trades) ? resp.trades : null;
+      } catch { strategyTrades = null; }
+      const livePrice = [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+        .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null;
+      patchedConfluence.context.reaction.engine6V2 = decideEngine6V2({
+        engine3V8: patchedConfluence.context?.reaction?.engine3V8 ?? null,
+        engine4V8: patchedConfluence.context?.volume?.engine4V8 ?? null,
+        engine29Feed,
+        candidate: engine26LocationCandidate,
+        livePrice,
+        strategyTrades,
+        openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
+        killSwitch: String(process.env.ENGINE8_KILL_SWITCH || "") === "1",
+        nowMs,
+        activeMoveVeto: engine6ActiveMoveVetoEnabled(process.env), // OFF by default (owner Dec 20)
+        e4Memory: engine6E4MemoryEnabled(process.env), // OFF by default (Engine 4 memory rule sheet, owner Dec 20 21:05)
+      });
+    } catch (err) {
+      console.error("[E6 V2 ERROR]", err?.message || err);
+      patchedConfluence.context.reaction.engine6V2 = { schema: "engine6.v2.record.v1", action: "STAND_DOWN", final: false, reasons: ["ENGINE6_V2_ERROR"], evaluatedAtMs: nowMs };
+    }
+  }
+
   // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
   // OFF: this block does nothing and publishes nothing. ON: builds the v7 live
   // gate (v7 record + Engine 4 relVol >= 1.0 on 2 completed 5m bars) that Engine 6
@@ -9215,14 +9304,16 @@ patchedConfluence.context.reaction.paperScalpReaction =
   if (goLimitEnabled(process.env)) {
     try {
       const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      patchedConfluence.context.reaction.engine6GoLimit = evaluateGoLimitForCycle({
+      patchedConfluence.context.reaction.engine6GoLimit = !engine6V2Enabled(process.env) ? evaluateGoLimitForCycle({
         confluence: patchedConfluence,
         bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
         todTableFn: () => goLimitTodTable(nowMs, process.env),
         openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
         storeRead: readWorkingOrderStore(goLimitFile(process.env)),
         evaluationTimeMs: nowMs,
-      });
+      })
+        // Engine 6 v2 ON (market only): the old GO limit backup never evaluates or places anything.
+        : engine6V2GoLimitSlot(patchedConfluence.context.reaction.engine6V2);
     } catch (err) {
       console.error("[E6 GO LIMIT ERROR]", err?.message || err);
     }
@@ -9404,6 +9495,8 @@ if (isEsIntradayScalp) {
 let engine6ApprovedPaperPermissionLock = null;
 
 const rememberEngine6ApprovedPaperPermission = (permission) => {
+  // Engine 6 v2: its decision is made once per cycle and is final; no approval is remembered or re-applied.
+  if (engine6V2Enabled(process.env)) return;
   const paper = permission?.paper || null;
 
   if (
@@ -9426,7 +9519,7 @@ const rememberEngine6ApprovedPaperPermission = (permission) => {
 };
 
 const applyEngine6ApprovedPaperPermissionLock = (permission) => {
-  if (!engine6ApprovedPaperPermissionLock) {
+  if (engine6V2Enabled(process.env) || !engine6ApprovedPaperPermissionLock) {
     return permission;
   }
 
@@ -9589,7 +9682,7 @@ const engine26 = buildEngine26PaperTradePlan({
     engine26ProposedGeometry =
       engine26.engine26ProposedGeometry || null;
     engine7SizingPreview =
-      buildEngine7ProposedSizingPreview({
+      buildEngine7SizingPreviewV3({
         engine26ProposedGeometry,
 
     engine6PaperPermission:
@@ -10629,8 +10722,9 @@ String(symbol || "").toUpperCase() === "ES"
    
 
 // NEW Engine 3 (audit F07): 600 completed 5m bars (~50 h) so a GO is rebuilt from its own visit even in long sessions,
-// across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED; a failure falls back to the shared 120 bars.
-if (engine3NextEnabled(process.env) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
+// across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED or ENGINE3_V8_ENABLED (v8 builds its 10m candles and
+// the 1h trend line from them); a failure falls back to the shared 120 bars (v8 then says WAIT if the visit is cut off).
+if ((engine3NextEnabled(process.env) || engine3V8Enabled(process.env)) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
   try {
     engine3DiagnosticBars.fiveMinuteNext = await fetchEngine3DiagnosticBars({ symbol, timeframe: "5m", limit: 600, coreBase: CORE_BASE, fetchJson });
   } catch { engine3DiagnosticBars.fiveMinuteNext = null; }
@@ -11450,6 +11544,19 @@ if (
      * This second deterministic build replaces it with the completed
      * Engine 27E Minute readiness object.
      */
+// Strategy 1 one stop number (owner Dec 19 14:36, switch STRATEGY1_RISK40_SIZING_ENABLED): the trade uses
+// Engine 3 v8's shown stop; the plan's stop only when Engine 3 shows none. Everything downstream
+// (Engine 7, Engine 9, Engine 8, the ticket) reads this one geometry.
+if (scalp.engine26ProposedGeometry) {
+  try {
+    scalp.engine26ProposedGeometry = withEngine3StopForTrade(
+      scalp.engine26ProposedGeometry,
+      scalp.confluence?.context?.reaction?.engine3V8 ?? null
+    );
+  } catch (err) {
+    console.error("[STRATEGY1 ENGINE3 STOP ERROR]", err?.message || err);
+  }
+}
 const engine26BMinuteGeometry =
   scalp.engine26ProposedGeometry ||
   null;
@@ -11477,26 +11584,29 @@ const engine27EMinuteReadiness =
  * Engine 7A performs no identity repair and creates no management
  * or execution authority.
  */
+const engine7MinuteInputs = {
+  engine26ProposedGeometry:
+    engine26BMinuteGeometry,
+
+  engine6PaperPermission:
+    engine6MinutePaperPermission,
+
+  engine27MinuteReadiness:
+    engine27EMinuteReadiness,
+
+  riskConfig:
+    ES_PAPER_RISK_CONFIG,
+
+  snapshotTime:
+    engine26BMinuteGeometry
+      ?.snapshotTime ||
+    result?.now ||
+    nowIso(),
+};
+
+// Engine 7: the owner's 40-point rule on the planned entry (the trade's size is decided at the fill).
 scalp.engine7SizingPreview =
-  buildEngine7ProposedSizingPreview({
-    engine26ProposedGeometry:
-      engine26BMinuteGeometry,
-
-    engine6PaperPermission:
-      engine6MinutePaperPermission,
-
-    engine27MinuteReadiness:
-      engine27EMinuteReadiness,
-
-    riskConfig:
-      ES_PAPER_RISK_CONFIG,
-
-    snapshotTime:
-      engine26BMinuteGeometry
-        ?.snapshotTime ||
-      result?.now ||
-      nowIso(),
-  });
+  buildEngine7SizingPreviewV3(engine7MinuteInputs);
 
 scalp.engine9OfficialManagementPlan =
   buildEngine9OfficialManagementPlan({
@@ -11525,7 +11635,7 @@ scalp.engine9OfficialManagementPlan =
     
 
 scalp.engine7PositionSizing =
-  buildEngine7PositionSizingCompatibility({
+  buildEngine7PositionSizingCompatibilityV3({
     engine7Sizing:
       scalp.engine7SizingPreview || null,
 

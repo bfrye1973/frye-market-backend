@@ -504,9 +504,10 @@ function eligibleTrade(trade) {
     );
   }
 
+  // 3 blocks, or (40-point rule, owner Dec 9) 1 block on a 1-contract trade.
   if (
     !Array.isArray(blocks) ||
-    blocks.length !== 3
+    !(blocks.length === 3 || (blocks.length === 1 && isSingleContractTrade(trade)))
   ) {
     reasons.push(
       "THREE_BLOCK_PLAN_INVALID"
@@ -547,6 +548,13 @@ function eligibleTrade(trade) {
     identity,
     plan,
   };
+}
+
+// A 1-contract Strategy 1 trade (40-point rule): opened with 1 contract and a 1-block plan.
+function isSingleContractTrade(trade) {
+  const original = Math.floor(num(trade?.qty?.originalQty) || 0);
+  const planBlocks = trade?.openingPlan?.threeBlockManagement?.blocks;
+  return original === 1 && Array.isArray(planBlocks) && planBlocks.length === 1;
 }
 
 function exitedBlockIds(trade) {
@@ -875,7 +883,7 @@ async function manageTrade({
   const blocks =
     normalizeBlocks(plan);
 
-  if (blocks.length !== 3) {
+  if (!(blocks.length === 3 || (blocks.length === 1 && isSingleContractTrade(trade)))) {
     return {
       tradeId:
         identity.tradeId,
@@ -1558,12 +1566,22 @@ if (
   );
 }
 
-const openTrades =
+const allOpenTrades =
   Array.isArray(
     tradesResult?.trades
   )
     ? tradesResult.trades
     : [];
+
+// Engine 9 handover (owner Dec 22): when the new Engine 9 cannot manage a trade, the step runs this job
+// with ENGINE9_V1_ONLY_TRADE_IDS so the old Engine 9 manages exactly those trades. Unset = all trades.
+const onlyTradeIds = String(process.env.ENGINE9_V1_ONLY_TRADE_IDS || "")
+  .split(",")
+  .map((x) => x.trim())
+  .filter(Boolean);
+const openTrades = onlyTradeIds.length
+  ? allOpenTrades.filter((t) => onlyTradeIds.includes(t?.tradeId))
+  : allOpenTrades;
 
 if (openTrades.length === 0) {
   // Ironbeam mirror (#629): still reconcile / kill-switch when PAPER is flat.

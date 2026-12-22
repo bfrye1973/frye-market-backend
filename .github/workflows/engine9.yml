@@ -1,0 +1,91 @@
+name: Engine 9 (trade-management plan + lifecycle)
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine9/**"
+      - "services/core/logic/strategy1/strategy1Stop.js"
+      - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
+      - "services/core/jobs/engine9ManagementStep.js"
+      - "services/core/jobs/engine9ManageTradesV2.js"
+      - "services/core/routes/runAllEngines.js"
+      - "services/core/logic/trading/engine8Paper.js"
+      - "services/core/tests/engine9*.test.js"
+      - "services/core/tests/strategy1Risk40*.test.js"
+      - "services/core/tests/engine28AAutoPaperLifecycle.test.js"
+      - "services/core/tests/engine6EFrozenExitLifecycle.test.js"
+      - "services/core/tests/helpers/engine9LifecycleHarness.js"
+      - "services/core/tests/helpers/engine9ChainRunner.mjs"
+      - "services/core/tests/fixtures/engine9/**"
+      # Consumers of the Engine 9 plan (tests/engine9ConsumerGoldens.test.js CG6)
+      - "services/core/jobs/alertPaperTradeEvents.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/logic/dailyTradeReview/buildDailyTradeReview.js"
+      - "services/core/logic/engine22/microV2/buildMicroPositionContext.js"
+      - "services/core/logic/engine28GoLimit/workingOrder.js"
+      - "services/core/logic/engine28WhatIf/whatIfCore.js"
+      - "services/core/logic/engine7/v2/buildProposedSizingPreview.js"
+      - "services/core/logic/journal/tradeJournalStore.js"
+      - "services/core/logic/ownerExit/ownerPaperExit.js"
+      - "services/core/logic/trading/engine8CanonicalPaperAdapter.js"
+      - "services/core/logic/trading/engine8PaperExecutor.js"
+      - "services/core/logic/trading/runEngine8PaperExecution.js"
+      - "services/core/logic/traderView/buildTraderView.js"
+      - "services/core/config/paperRiskConfig.js"
+      - "docs/engines/ENGINE9.md"
+      - ".github/workflows/engine9.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Syntax
+        run: |
+          node --check services/core/logic/engine9/v1/buildOfficialManagementPlan.js
+          node --check services/core/logic/engine9/profitLock.js
+          node --check services/core/logic/engine9/halfwayBreakevenState.js
+          node --check services/core/logic/engine9/profitLockMoveAlert.js
+          node --check services/core/jobs/autoManageCanonicalPaperLifecycle.js
+          node --check services/core/logic/engine9/v2/rules.js
+          node --check services/core/logic/engine9/v2/buildPlan.js
+          node --check services/core/logic/engine9/v2/advanceManagement.js
+          node --check services/core/logic/engine9/v2/stateStore.js
+          node --check services/core/jobs/engine9ManageTradesV2.js
+          node --check services/core/jobs/engine9ManagementStep.js
+          node --check services/core/routes/runAllEngines.js
+      - name: Engine 9 v2 (plan drop-in, management core + properties, runner in all three modes)
+        run: |
+          node --test \
+            services/core/tests/engine9V2Plan.test.js \
+            services/core/tests/engine9V2Advance.test.js \
+            services/core/tests/engine9V2Runner.test.js \
+            services/core/tests/engine9Strategy1Stop.test.js
+      - name: Engine 9 golden + reproducer tests (synthetic bars only; known v1 failures are `todo`)
+        run: |
+          node --test \
+            services/core/tests/engine9GoldenPlan.test.js \
+            services/core/tests/engine9GoldenLifecycle.test.js \
+            services/core/tests/engine9RebuildReproducers.test.js \
+            services/core/tests/engine9ConsumerGoldens.test.js
+      - name: Existing Engine 9 / 40-pt / lifecycle suites
+        run: |
+          node --test \
+            services/core/tests/engine9Strategy1Phase8.test.js \
+            services/core/tests/engine9ProfitLockAndWideGapTarget.test.js \
+            services/core/tests/engine9HalfwayBreakeven.test.js \
+            services/core/tests/engine9ProfitLockMoveAlert.test.js \
+            services/core/tests/strategy1Risk40Sizing.test.js \
+            services/core/tests/strategy1Risk40RealEntry.test.js \
+            services/core/tests/strategy1Risk40Lifecycle.test.js \
+            services/core/tests/engine6EFrozenExitLifecycle.test.js \
+            services/core/tests/engine28AAutoPaperLifecycle.test.js

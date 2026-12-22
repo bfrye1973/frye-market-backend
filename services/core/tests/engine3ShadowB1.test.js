@@ -1,5 +1,6 @@
 // Engine 3 SHADOW (Builder B1) tests. SYNTHETIC fixtures only: made-up prices
 // on a made-up zone; no Replay snapshots, no market bars. Not backtest results.
+import { readEsReplaySnapshot } from "../logic/replay/esReplayFiles.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -632,7 +633,7 @@ test("Replay archives engine3Shadow unchanged next to the compacted v5", () => {
       markerIndexFile: path.join(root, "replay", "es", "markers", "engine26-replay-markers.jsonl"),
     });
     assert.equal(result.replayWritten, true);
-    const replay = JSON.parse(fs.readFileSync(result.file, "utf8"));
+    const replay = readEsReplaySnapshot(result.file);
     assert.deepEqual(replay.strategies[SID].confluence.context.reaction.engine3Shadow, shadow);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

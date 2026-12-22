@@ -723,6 +723,11 @@ export async function prepareEngine8PaperExecution({
     );
   }
 
+  // 40-point rule (switch STRATEGY1_RISK40_SIZING_ENABLED=1): the size is decided at the fill by
+  // Engine 7 (ACTUAL, real entry) and checked against the Engine 9 plan there (engine8Paper.js).
+  // The planned count here is a preview, so it is not compared with the plan before the fill.
+  // Switch OFF: no check here, as before #983.
+
   const officialEntryPrice =
     numberOrNull(
       engine8PaperOrder
