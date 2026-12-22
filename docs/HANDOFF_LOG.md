@@ -1692,3 +1692,8 @@ Newest at the bottom. One short entry per work session.
 - One new lock `MIDLINE_AFTER_CLOSED_TRADE` (`logic/engine3/v8/afterClose.js`), ENGINE3.md §00 item 8. Reads the Strategy 1 PAPER trades (read only). Remembered in the GO ledger.
 - Replay Dec 14–22 with the real closed trades: the Dec 22 09:25 short is blocked; with no trades given the calls are the same as before.
 - Open: what "wins the midline" is (Manager's start rule: 10m close past it + the next 5m close). Engine 20's chain does not pass trades to Engine 3 yet, so its backtest does not apply the rule.
+
+## 2026-12-22 — Engine 21 Manager (Claude): index alignment v1, display only
+- Owner asked for ES, SPY, QQQ, IWM, DIA, NVDA, MDY and VIX (inverse) to the right of ES MASTER, 10m and 30m, with price and change since the open. 11:14 AZ: "Let's make it live so we can see it."
+- New route `/api/v1/engine21-alignment/v1` beside v0; v0 and the strategy snapshot are unchanged. No engine reads v1. Rule sheet: `docs/engines/ENGINE21.md`.
+- Next: test sheet for the owner (does alignment come before a hard ES move?), then the backtest.
