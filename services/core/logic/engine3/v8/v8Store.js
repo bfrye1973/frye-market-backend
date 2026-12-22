@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { AFTER_CLOSE_KIND, lastTradeFrom } from "./afterClose.js";
 
 const PERSISTENT = "/var/data/replay";
 const KEEP_DAYS = 7;
@@ -19,12 +20,15 @@ export function v8Dir(env = process.env) {
   return path.join(fs.existsSync(PERSISTENT) ? PERSISTENT : os.tmpdir(), "engine3", "v8");
 }
 
-/** The ledger (entries from the last 7 days). [] when missing or unreadable. */
+/** The ledger (entries from the last 7 days, plus the last closed trade's midline state). [] when missing or unreadable. */
 export function readLedger(dir, nowMs = Date.now()) {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(dir, "ledger.json"), "utf8"));
     const cut = nowMs - KEEP_DAYS * 86400e3;
-    return (Array.isArray(j?.entries) ? j.entries : []).filter((e) => e && e.key && Number(e.startMs) >= cut);
+    const all = (Array.isArray(j?.entries) ? j.entries : []).filter((e) => e && e.key);
+    // the last closed trade's midline state has no time limit (afterClose.js): kept until a newer trade closes
+    const lastClose = Math.max(...all.filter((e) => e.kind === AFTER_CLOSE_KIND).map((e) => Number(e.startMs)));
+    return all.filter((e) => Number(e.startMs) >= cut || (e.kind === AFTER_CLOSE_KIND && Number(e.startMs) === lastClose));
   } catch { return []; }
 }
 
@@ -42,6 +46,16 @@ export function appendLedger(dir, updates, nowMs = Date.now()) {
     console.error("[E3 V8 LEDGER WRITE ERROR]", err?.message || err);
     return false;
   }
+}
+
+/** The last Strategy 1 PAPER trade from the journal file (read only). A broken file is "not read"; the journal's own reader turns it into an empty list. */
+export function readLastPaperTrade(file, { symbol, strategyId }) {
+  try {
+    if (!fs.existsSync(file)) return { read: true, trade: null, missing: true };
+    const all = JSON.parse(fs.readFileSync(file, "utf8")), up = (x) => String(x ?? "").trim().toUpperCase();
+    if (!Array.isArray(all)) return { read: false, trade: null };
+    return lastTradeFrom(all.filter((t) => up(t?.symbol) === up(symbol) && t?.strategyId === strategyId && up(t?.accountMode) === "PAPER"));
+  } catch { return { read: false, trade: null }; }
 }
 
 /** Latest entry per key (what decideV8 reads). */

@@ -6,7 +6,7 @@
 
 import { STRATEGY1_STOP_POINTS_PAST_EDGE } from "../../strategy1/strategy1Stop.js";
 
-export const V8_VERSION = "engine3.v8.6";
+export const V8_VERSION = "engine3.v8.7";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
 export const V8_CONFIG = Object.freeze({
