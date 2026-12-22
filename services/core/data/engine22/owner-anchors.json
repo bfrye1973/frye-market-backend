@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-19",
+  "updatedAz": "2026-12-22",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -618,6 +618,54 @@
         }
       ],
       "recordedTouchesNote": "Reviewer #981 note 1: the touches of the (i) (5) boxes reached on 12/18 are recorded here (stored ESZ6 highs) so the card keeps them when the 10m window no longer holds those bars (weekend: 0 bars; Monday: 120-bar window). Window-based touching only adds touches; it never removes or re-times these."
+    },
+    {
+      "id": "submicro-w5-complete-a-down-20261222",
+      "decisionDate": "2026-12-22",
+      "degrees": [
+        "submicro",
+        "micro"
+      ],
+      "effectiveFromUtc": "2026-12-22T15:00:00Z",
+      "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 07:20 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the 12/21 Submicro W5 plain card and the blank Micro card (no owner count) stay.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "Put these in right now so I can make sure they're correct in strategy card.",
+      "ownerQuoteAz": "2026-12-22 07:10",
+      "ownerQuotes": [
+        {
+          "quote": "Complete wave 5.  Now do fibs for micro a down and fibs for submicro a down does this make sense?",
+          "az": "2026-12-22 07:05"
+        },
+        {
+          "quote": "Put these in right now so I can make sure they're correct in strategy card",
+          "az": "2026-12-22 07:10",
+          "meaning": "owner go-ahead on the Wave Reader proposal (issue #475, 2026-12-22): Submicro W5 complete at 7434.50 ESH7; Submicro a DOWN and Micro A DOWN boxes"
+        }
+      ],
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-22 07:05",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "updates": "submicro-card-simple-20261221 (Submicro W5 UP plain card) and the blank Micro card (NO_OWNER_COUNT since minute-ii-submicro-a-20261217)",
+      "decision": "SUBMICRO and MICRO cards only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). SUBMICRO W5 = COMPLETE at 7434.50 (12/21 07:30 AZ wick; owner override of the W4 close-below-7346.75 confirm line). Submicro card becomes a DOWN: boxes = retrace of W5 (W4 7346.75 -> 7434.50, 87.75) at 0.618 7380.25 / 0.786 7365.50 / 1.000 7346.75 / 1.272 7323.00 / 1.618 7292.50 (shared tick: nearest 0.25; the proposal text said 1.272 = 7322.75, the shared rounding of 7322.88 is 7323.00), never above 1.618 (P3 intraday cap). Running low 7366.25 (12/22 06:10 AZ), 0.618 touched 12/22 05:40 AZ bar (low 7379.25). A is wrong on a 10m close above 7434.50 (alert, not a stop). MICRO A DOWN from 7434.50: six boxes = retrace of Minute (i) 6922.25 -> 7434.50 (512.25) from the shared function: 0.236 7313.50 / 0.382 7238.75 / 0.5 7178.50 / 0.618 7118.00 / 0.786 7031.75 (shared tick of 7031.87; the proposal text said 7032.00) + 1.000 6922.25 = hard limit / must hold (display only; a 10m close below it = count dead, alert). Micro A wrong on a 10m close above 7434.50. NEXT row on both: B UP after A, no numbers. Minute, Minor, Intermediate, Primary, Subminute unchanged (the Minute card is NOT changed here: its (i) end stays tied to submicro.r1218.w5.high 7383.75 candidate until the owner says). Stop line unchanged (OFF). Wave names A, direction DOWN.",
+      "recordedTouches": [
+        {
+          "degree": "submicro",
+          "key": "submicroA1222.0.618",
+          "barStartAz": "2026-12-22 05:40",
+          "low": 7315.5,
+          "lowEsh7": 7379.25,
+          "source": "ES 10m feed (read-only), checked 2026-12-22 07:15 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedLowSoFar": {
+        "barStartAz": "2026-12-22 06:10",
+        "low": 7302.5,
+        "lowEsh7": 7366.25,
+        "source": "ES 10m feed (read-only), checked 2026-12-22 07:15 AZ by the Engine 22 Recorder"
+      },
+      "recordedTouchesNote": "Same idea as reviewer #981 note 1: touches and the low so far reached before the decision time are recorded here (stored ESZ6 lows) so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / lowers the low; it never removes or re-times these.",
+      "source": "Owner 12/22 ~07:05 and ~07:10 AZ via the Engine 22 Manager (issue #475 Wave Reader proposal); built by the Engine 22 Recorder. Numbers checked against the ES 10m feed (wick extremes, ESH7)."
     }
   ],
   "anchors": [
@@ -3928,6 +3976,33 @@
       "sourceId": "WAVE_READER_20261218_MINUTE_II",
       "source": "Owner 12/18 12:03-12:04 AZ (issue #475, comment 2026-12-18T19:05:21Z: Wave Reader proposal 12:10 AZ + owner go-ahead, relayed by the Engine 22 Manager); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
       "waveEndStatus": "CANDIDATE"
+    },
+    {
+      "basis": "WAVE_READER_CALL_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-22",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-22T15:00:00Z",
+      "publishFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 07:20 AZ). The Engine 22 Manager sets it (and the decision effectiveFromUtc) to merge time + about 2 minutes at merge (P3: never a past time).",
+      "degree": "submicro",
+      "id": "submicro-r1222-w5-high-7370-75",
+      "cardRole": "submicro.r1222.w5.high",
+      "price": 7370.75,
+      "ownerPrice": 7434.5,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7370.75,
+      "dateAz": "2026-12-21",
+      "timeAz": "07:30",
+      "wave": "Submicro W5 end (owner: complete) = Minute (i) high",
+      "ownerQuote": "Complete wave 5.",
+      "ownerQuoteAz": "2026-12-22 07:05",
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-22 07:05",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "sourceId": "WAVE_READER_20261222_SUBMICRO_W5_COMPLETE_A_DOWN",
+      "source": "Owner 12/22 ~07:05 AZ (issue #475, Wave Reader proposal comment 2026-12-22, relayed by the Engine 22 Manager); built by the Engine 22 Recorder. 7434.50 ESH7 = the 12/21 07:30 AZ 10m bar high (the highest wick in the feed; backend /api/v1/futures/ohlc ES 10m, read-only, checked 2026-12-22 07:15 AZ). The W4 close-below-7346.75 confirm line is NOT met; the owner's 'complete wave 5' overrides it. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CONFIRMED"
     }
   ],
   "supersededCounts": [
