@@ -20,6 +20,7 @@ and the rulebook `../WAVE_RULES.md`; this file adds every new lesson the same da
 | **18** | **12/15** | **Count the a-b-c yourself from the candles; never wait for the owner or for published levels** | below |
 | **19** | **12/15** | **After a contract roll, compare every price in the live contract** | below |
 | **20** | **12/15** | **Talk to the owner in pictures, every 30 min** | below |
+| **21** | **12/22** | **Intraday ruler: each degree measures its own swings; Micro never uses the Minute wave** | below |
 
 ---
 
@@ -73,3 +74,7 @@ Owner: "this is why i want bot to be able to do this on its own its not hard at 
 ## Lesson #20 — Pictures, every 30 min (owner 12/15 12:46 AZ)
 
 Owner: "I want him to send me pictures, not explain to me in text on what's going on." **Rule:** every status, decision and alarm is an annotated 10m chart (owner zones + midlines, labels at the real highs / lows, the six boxes, the watched wave end circled) with at most one line of text (WAVE_RULES E6 rule 5). Every 30 min in the regular session; at once on a wave end or a dead count.
+
+## Lesson #21 — Intraday ruler (owner 12/22 10:50 AZ)
+
+Owner: "Whoever did the micro fibs did not do the intraday fibs. They did the long-term fibs." 12/22: Submicro A and Micro A both started at 7434.50; Submicro A was measured on W5 (87.75 pts) and five of six boxes were hit, while Micro A was measured on the whole Minute (i) (512.25 pts) and copied the Minute (ii) boxes (7313.50 → 6922.25), none hit. **Rule:** WAVE_RULES P3 "Intraday ruler" — each degree measures its own swings; Micro is built from Submicro 1–5; write the ruler on the card; never copy the parent's boxes.

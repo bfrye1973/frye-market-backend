@@ -18,3 +18,6 @@ You are the **independent Engine 22 reviewer**. You did not write this code and 
 
 ## Report
 Each finding: file:line, what is wrong, a concrete failing case, severity (blocker / should fix / minor). Verdict **PASS**, **PASS WITH FIXES** or **HOLD**, tied to the head SHA.
+
+## Intraday ruler (owner 12/22 10:51 AZ — never forget)
+Before any fib box: name the ruler (start → end, length, degree). It must be a swing of THIS card's degree (Micro: Micro/Submicro swings, never the Minute wave; Submicro: Submicro swings). Micro is built from Submicro 1–5; Submicro labels the waves inside it, never the same leg with the same name. If a card's boxes equal the parent card's boxes, stop: wrong ruler. Write the ruler on the card. WAVE_RULES P3 "Intraday ruler", Lesson #21.

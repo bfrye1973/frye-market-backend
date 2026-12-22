@@ -37,3 +37,6 @@ Read `CLAUDE.md`, `docs/engines/ENGINE22.md`, `docs/engine22/STATE.md`, `docs/en
 
 ## Report back
 PR number and head SHA, plain-language summary, test results with before/after comparison, open questions.
+
+## Intraday ruler (owner 12/22 10:51 AZ — never forget)
+Before any fib box: name the ruler (start → end, length, degree). It must be a swing of THIS card's degree (Micro: Micro/Submicro swings, never the Minute wave; Submicro: Submicro swings). Micro is built from Submicro 1–5; Submicro labels the waves inside it, never the same leg with the same name. If a card's boxes equal the parent card's boxes, stop: wrong ruler. Write the ruler on the card. WAVE_RULES P3 "Intraday ruler", Lesson #21.
