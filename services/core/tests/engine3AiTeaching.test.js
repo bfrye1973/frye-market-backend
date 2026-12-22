@@ -121,18 +121,20 @@ const Z = { low: 7080, high: 7120, id: "t" }, NOW = azMs("2026-12-17 08:00");
 // two days above the zone, then ten hours inside it
 const BARS = (() => { const out = []; for (let i = 0; i < 700; i++) { const t = NOW / 1000 - (700 - i) * 300, inside = i >= 580, c = (inside ? 7101 : 7200) + 4 * Math.sin(i / 7), o = (inside ? 7101 : 7200) + 4 * Math.sin((i - 1) / 7);
   out.push({ time: t, open: o, high: Math.max(o, c) + 1, low: Math.min(o, c) - 1, close: c, volume: 10 }); } return out; })();
+const ES = Array.from({ length: 200 }, (_, i) => ({ time: NOW / 1000 - i * 600, master: i < 3 ? 11 : 70 })); // the newest readings are after the first moment
 const RIGHT = { wave: "W3", nearEnd: false, nextLevel: 7300, longsOpen: true, shortsOpen: true, call: "WAIT" };
 const DATA = { cards: [{ id: "c", fromAz: "2026-12-15 00:00", wave: "W3", direction: "UP", waveStartAz: "2026-12-15 00:00", kill: 6900, levels: [["w3.w1x1000", 1, 7150], ["w3.w1x1618", 1.618, 7300]] }],
   moments: [{ id: "a", timeAz: "2026-12-17 07:35", right: RIGHT }, { id: "b", timeAz: "2026-12-17 07:55", right: RIGHT }] };
 const good = JSON.stringify({ call: "WAIT", reason: "x", quiz: RIGHT });
-const run = (out, argv, ask, extra = {}) => runTeachingTest({ argv: ["--out-dir", out, ...argv], env: {}, log: () => {}, load: async () => BARS, zones: [Z], data: DATA, now: NOW, ask, ...extra });
+const run = (out, argv, ask, extra = {}) => runTeachingTest({ argv: ["--out-dir", out, ...argv], env: {}, log: () => {}, load: async () => BARS, zones: [Z], data: DATA, now: NOW, loadEsMaster: async () => ES, ask, ...extra });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "e3teach-"));
 
 test("rails off: both teachings are offered every call and neither sees the code's own call", async () => {
   const seen = [], out = tmp();
   const r = await run(out, ["--max-usd", "9", "--repeat", "2"], async (p) => { seen.push(p); return { text: good, usd: 0.01 }; });
   assert.equal(seen.length, 8); assert.equal(r.complete, true);
-  for (const p of seen) { assert.match(p.text, /CHOICES: WAIT, LONG, SHORT/); assert.equal(p.images.length, 3); assert.match(p.text, /ONE EXTRA THING/); }
+  for (const p of seen) { assert.match(p.text, /CHOICES: WAIT, LONG, SHORT/); assert.equal(p.images.length, 3); assert.match(p.text, /ONE EXTRA THING/); assert.match(p.text, /ES Master (70|11)\.0; 1 hour ago/); assert.match(p.text, /GETTING WEAK/); }
+  assert.ok(seen.slice(0, 4).every((p) => /ES Master 70\.0/.test(p.text)), "07:35 only sees readings up to 07:35");
   assert.ok(seen.filter((p) => /THE CODE CALLER SAYS/.test(p.text)).every((p) => /THE CODE CALLER SAYS: n\/a — no reason/.test(p.text)));
   assert.deepEqual([r.summary.LIVE.callRightPct, r.summary.NEXT.allRightPct, r.summary.NEXT.waitMomentsRight], [100, 100, "4/4"]);
   assert.ok(seen.every((p) => /NOT pre-checked by code/.test(p.text)));

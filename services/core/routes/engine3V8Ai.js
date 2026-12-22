@@ -20,6 +20,7 @@ import { v8Dir, azDate } from "../logic/engine3/v8/v8Store.js";
 import { readV8FromSnapshot } from "./engine3V8.js";
 import { callClaude, costUsd } from "./engine3ChartReader.js";
 import { renderPng } from "../logic/engine3/picture/renderPng.js";
+import { esMasterFacts } from "../logic/engine3/v8/ai/esMaster.js";
 
 const ON = new Set(["yes", "true", "on", "1"]);
 export const engine3V8AiEnabled = (env = process.env) => ON.has(String(env?.ENGINE3_V8_AI_ENABLED ?? "").trim().toLowerCase());
@@ -27,6 +28,17 @@ const DOCS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN = 60000;
 const hhmmAz = (ms) => new Date(ms - 7 * 3600e3).toISOString().slice(11, 16).replace(":", "");
+
+/** ES Master readings of the last ~6 days from our own history route. A slow or failed read never stops the call: the bot is told "not read". */
+export async function readEsMasterRows({ env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = 8000 } = {}) {
+  const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 8080}`).replace(/\/+$/, "");
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${base}/api/v1/futures/es-master-history?from=${new Date(nowMs - 6 * 86400e3).toISOString()}`, { headers: { accept: "application/json" }, signal: ac.signal });
+    const j = res.ok ? await res.json() : null;
+    return Array.isArray(j?.rows) ? j.rows : [];
+  } catch { return []; } finally { clearTimeout(t); }
+}
 
 /** Is this v8 record one the AI should call on? (at the zone, healthy, fresh for this picture moment) */
 export function shouldCall(record, pictureAsOfMs) {
@@ -38,7 +50,7 @@ export function shouldCall(record, pictureAsOfMs) {
   return { yes: true, why: null };
 }
 
-export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThis.fetch, readRecord = () => readV8FromSnapshot().record, log = console.log, readDocs = null } = {}) {
+export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThis.fetch, readRecord = () => readV8FromSnapshot().record, log = console.log, readDocs = null, readEsMaster = () => readEsMasterRows({ env }) } = {}) {
   const model = String(env.ENGINE3_V8_AI_MODEL || "claude-sonnet-5-5");
   const maxPerDay = Number(env.ENGINE3_V8_AI_MAX_PER_DAY || 150); // at zones only; one per 10m close
   const maxUsdPerDay = Number(env.ENGINE3_V8_AI_MAX_USD_PER_DAY || 10); // owner OK ~$1–3/day; this only stops a runaway
@@ -69,7 +81,9 @@ export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThi
     try {
       const d = docs();
       const choices = choicesOf(record);
-      const text = buildUserText({ record, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons) });
+      let esMaster = null;
+      try { esMaster = esMasterFacts(await readEsMaster(), Number(record.asOfMs)); } catch { esMaster = null; }
+      const text = buildUserText({ record, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons), esMaster });
       const views = m?.pics?.views ?? {};
       const images = ["closeup5m", "dashboard10m", "macro1h"].filter((v) => views[v]).map((v) => renderPng(views[v].model));
       const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, system: SYSTEM_PROMPT, images, text, fetchImpl, effort, maxTokens: 8000 });
@@ -82,7 +96,7 @@ export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThi
       const rec = {
         schema: AI_CALL_SCHEMA, version: AI_CALLER_VERSION, shadow: true, changesTrading: false,
         asOfMs: record.asOfMs, asOf: record.asOf, pictureAsOfMs: pAsOf || null, zone: record.zone, identity: record.identity ?? null, price: record.facts?.price ?? null,
-        choices, aiCall: check.call, aiSide: check.side, aiException: check.exception, status: check.status, reasons: check.reasons, read: check.read,
+        esMaster, choices, aiCall: check.call, aiSide: check.side, aiException: check.exception, status: check.status, reasons: check.reasons, read: check.read,
         codeCall, agree: check.call === codeCall, model: r.model, usage: r.usage, usd: Math.round(usd * 10000) / 10000,
         raw: check.ok ? undefined : String(r.text || "").slice(0, 4000),
       };

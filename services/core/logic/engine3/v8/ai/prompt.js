@@ -3,8 +3,9 @@
 //
 // The AI reads like Brian reads a chart: 1) Engine 22 Submicro, 2) the zone, 3) the 10m candles at the midline (+ the pictures).
 // It may only answer with a choice the cage allows (`choices`); anything else is turned into WAIT by parseCall.js.
+import { esMasterLines } from "./esMaster.js";
 
-export const AI_CALLER_VERSION = "engine3.v8.ai.2";
+export const AI_CALLER_VERSION = "engine3.v8.ai.3";
 export const AI_CALL_SCHEMA = "engine3.v8.aiCall.v1";
 
 export const SYSTEM_PROMPT = `You are the Engine 3 AI caller for Brian's ES futures system (Redline Trading). Brian trades zone to zone: he buys the lows and sells the highs at his hand-drawn negotiated zones, and trades with the trend, never on range days.
@@ -45,7 +46,7 @@ export function choicesOf(record) {
 }
 
 /** The facts text for one call (all numbers come from the v8 record). */
-export function buildUserText({ record, examples = "", lessons = "" }) {
+export function buildUserText({ record, examples = "", lessons = "", esMaster = null }) {
   const f = record?.facts ?? {};
   const z = record?.zone ?? {};
   const e22 = f.engine22?.submicro ?? null;
@@ -72,6 +73,7 @@ export function buildUserText({ record, examples = "", lessons = "" }) {
   lines.push(`cage locks failing: ${(record?.cage?.locks ?? []).filter((l) => !l.pass).map((l) => `${l.side ? l.side + " " : ""}${l.name}`).join(", ") || "none"}`);
   lines.push(`events this visit: ${(f.events ?? []).slice(-8).map((e) => `${e.at?.slice(11, 16) ?? ""}Z ${e.type}${e.side ? " " + e.side : ""}${e.close ? " @" + e.close : ""}`).join("; ") || "none"}`);
   lines.push("");
+  lines.push("ES MASTER (market strength; see the lesson)", ...esMasterLines(esMaster), "");
   lines.push("3) LAST COMPLETED 10m CANDLES (UTC start, O/H/L/C)");
   for (const b of (f.last10m ?? []).slice(-12)) lines.push(`${String(b.start).slice(11, 16)} ${fmt(b.open)}/${fmt(b.high)}/${fmt(b.low)}/${fmt(b.close)}`);
   lines.push("");

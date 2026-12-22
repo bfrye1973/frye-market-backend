@@ -2,9 +2,10 @@
 // NOT LIVE: only jobs/engine3AiTeachingTest.js imports this file. When Brian switches, it replaces ../prompt.js and the old one is
 // deleted. The rules are written once, as principles, in docs/engine3/v8ai/next/TEACHING.md; the facts are worded in facts.js.
 import { choicesOf } from "../prompt.js";
+import { esMasterLines } from "../esMaster.js";
 import { engine22Lines, trendLines, confirmationLines, roomLines } from "./facts.js";
 
-export const NEXT_AI_CALLER_VERSION = "engine3.v8.ai.3";
+export const NEXT_AI_CALLER_VERSION = "engine3.v8.ai.4";
 
 export const nextSystemPrompt = (teaching) => `You are the Engine 3 AI caller for Brian's ES futures system. Brian trades zone to zone at his hand-drawn negotiated zones. You make ONE call for the zone price is at right now: one of the CHOICES you are given. Choices that are not listed are not allowed.
 
@@ -25,11 +26,11 @@ Answer with ONE JSON object only, no other text:
 const n = (x) => (typeof x === "number" && Number.isFinite(x) ? String(Math.round(x * 100) / 100) : "n/a");
 
 /** The facts text for one call. The code's own call is NOT shown: the AI makes its own full call and both are scored side by side. */
-export function nextUserText({ record, examples = "", lessons = "" }) {
+export function nextUserText({ record, examples = "", lessons = "", esMaster = null }) {
   const f = record?.facts ?? {}, z = record?.zone ?? {}, zr = f.zoneRead ?? {};
   const L = [`CHOICES: ${choicesOf(record).join(", ")}`, `TIME: ${record?.asOf ?? "n/a"} (last completed 10m candle closed ${record?.lastCompleted10mCloseUtc ?? "n/a"})`, ""];
   L.push("1) ENGINE 22 SUBMICRO", ...engine22Lines(record), "");
-  L.push("2) THE 1h", ...trendLines(record), "");
+  L.push("2) THE 1h", ...trendLines(record), "ES Master (market strength; see the lesson):", ...esMasterLines(esMaster), "");
   L.push("3) THE ZONE", `Zone ${n(z.low)}–${n(z.high)}, midline ${n(z.midline)}. Price ${n(f.price)}.`,
     `Price came from ${zr.arrivedFrom ?? "n/a"}. Zone held by: ${zr.owner === "SHORT" ? "sellers" : zr.owner === "LONG" ? "buyers" : "nobody"}. Negotiating: ${zr.negotiating ? "YES" : "no"}.`, ...roomLines(record),
     `This visit: ${(f.events ?? []).filter((e) => !/^GO/.test(e.type)).slice(-8).map((e) => `${e.at?.slice(11, 16) ?? ""}Z ${e.type}${e.side ? " " + e.side : ""}${e.close ? " @" + e.close : ""}`).join("; ") || "nothing yet"}`, "");

@@ -19,6 +19,7 @@ import { checkCall, extractJson } from "../logic/engine3/v8/ai/parseCall.js";
 import { makePictures } from "../logic/engine3/picture/makePictures.js";
 import { renderPng } from "../logic/engine3/picture/renderPng.js";
 import { zoneBufferPoints } from "../logic/engine3/v7/zoneBuffer.js";
+import { esMasterFacts } from "../logic/engine3/v8/ai/esMaster.js";
 import { hourly } from "./engine3V8Backtest.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,9 +95,14 @@ export function teachings() {
   const teaching = rd("next/TEACHING.md");
   if (!teaching.trim()) throw new Error("next/TEACHING.md is missing");
   return [
-    { id: "LIVE", version: AI_CALLER_VERSION, system: SYSTEM_PROMPT, text: (record) => buildUserText({ record, examples, lessons }) + QUIZ },
-    { id: "NEXT", version: NEXT_AI_CALLER_VERSION, system: nextSystemPrompt(teaching), text: (record) => nextUserText({ record, examples: nextExamples, lessons }) + QUIZ },
+    { id: "LIVE", version: AI_CALLER_VERSION, system: SYSTEM_PROMPT, text: (record, esMaster = null) => buildUserText({ record, examples, lessons, esMaster }) + QUIZ },
+    { id: "NEXT", version: NEXT_AI_CALLER_VERSION, system: nextSystemPrompt(teaching), text: (record, esMaster = null) => nextUserText({ record, examples: nextExamples, lessons, esMaster }) + QUIZ },
   ];
+}
+
+async function loadEsMasterRows(env, nowMs) {
+  const { readEsMasterRows } = await import("../routes/engine3V8Ai.js");
+  return readEsMasterRows({ env, nowMs, timeoutMs: 60000 });
 }
 
 async function loadBars() {
@@ -104,12 +110,13 @@ async function loadBars() {
   return fetchFuturesAggs({ resolvedSymbol: "ESH7", resolution: "5min", startDate: "2026-12-13", endDate: "2026-12-23", limit: 50000 });
 }
 
-export async function runTeachingTest({ argv = process.argv.slice(2), env = process.env, log = console.log, load = loadBars, ask = null, zones = null, data = null, now = Date.now() } = {}) {
+export async function runTeachingTest({ argv = process.argv.slice(2), env = process.env, log = console.log, load = loadBars, ask = null, zones = null, data = null, loadEsMaster = loadEsMasterRows, now = Date.now() } = {}) {
   const dry = argv.includes("--dry-run"), maxUsd = Number(arg(argv, "--max-usd", "0")), repeat = Math.max(1, Number(arg(argv, "--repeat", "3")));
   const outDir = arg(argv, "--out-dir", "/var/data/replay/engine3/v8/teaching-test");
   const { cards, moments } = data ?? JSON.parse(fs.readFileSync(MOMENTS_FILE, "utf8"));
   const bars5 = [...(await load())].filter((b) => b.time * 1000 + FIVE <= now).sort((a, b) => a.time - b.time);
   const zs = zones ?? readZones();
+  const esRows = await loadEsMaster(env, azMs(moments.map((m) => m.timeAz).sort().at(0)) + 86400e3); // six days back from the day after the first moment
   const built = moments.map((m) => ({ m, ...recordAt({ moment: m, cards, bars5, zones: zs }) }));
   const bad = [];
   for (const { m, record } of built) {
@@ -138,7 +145,7 @@ export async function runTeachingTest({ argv = process.argv.slice(2), env = proc
       zones: zs.map((z) => ({ low: z.low, high: z.high, midline: (z.low + z.high) / 2, buffer: zoneBufferPoints(z.high - z.low) ?? 0 })) });
     const images = ["closeup5m", "dashboard10m", "macro1h"].filter((v) => pics.views[v]).map((v) => renderPng(pics.views[v].model));
     for (const t of teachings()) for (let k = 1; k <= repeat; k++) {
-      const text = t.text(record);
+      const text = t.text(record, esMasterFacts(esRows, at));
       // a changed teaching, moment or model is a new question; the same question is never paid for twice
       const id = crypto.createHash("sha256").update(JSON.stringify([model, effort, t.system, text, k])).digest("hex").slice(0, 16);
       const f = path.join(cache, `${m.id}_${t.id}_${k}_${id}.json`);
