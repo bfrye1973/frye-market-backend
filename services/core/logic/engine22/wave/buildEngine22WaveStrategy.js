@@ -64,6 +64,7 @@ import {
 } from "../microV2/canonicalMicroStore.js";
 import { buildMicroProjectionBundle } from "../microV2/buildMicroProjectionBundle.js";
 import { buildMicroW2W3TransitionFibs } from "../microV2/buildMicroW2W3TransitionFibs.js";
+import { buildCurrentCardChartV1 } from "../chart/buildCurrentCardChartV1.js";
 import {
   mergeEngine22MicroSequenceState,
   persistEngine22MicroWaveRuntimeState,
@@ -2462,6 +2463,14 @@ export function buildEngine22WaveStrategy(input = {}) {
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,
       degreeStates:publishedDegreeStates,
+      symbol:context.symbol,
+    }),
+    // Owner 12/22 08:18-08:24 AZ: the chart draws ONLY the current strategy cards (nodes = card wave points, fib lines =
+    // card levels) and the Node Reader flags each node against its closed 10m bar (docs/engine22/CHART_NODES_RULE_SHEET.md).
+    currentCardChart: buildCurrentCardChartV1({
+      currentWavelength:publishedCurrentWavelength,
+      bars10m:context.barsByTf?.["10m"] ?? [],
+      evaluationTimeMs:context.evaluationTimeMs,
       symbol:context.symbol,
     }),
     higherDegreeBearishProtection: buildHigherDegreeBearishProtectionV1({
