@@ -1566,12 +1566,22 @@ if (
   );
 }
 
-const openTrades =
+const allOpenTrades =
   Array.isArray(
     tradesResult?.trades
   )
     ? tradesResult.trades
     : [];
+
+// Engine 9 handover (owner Dec 22): when the new Engine 9 cannot manage a trade, the step runs this job
+// with ENGINE9_V1_ONLY_TRADE_IDS so the old Engine 9 manages exactly those trades. Unset = all trades.
+const onlyTradeIds = String(process.env.ENGINE9_V1_ONLY_TRADE_IDS || "")
+  .split(",")
+  .map((x) => x.trim())
+  .filter(Boolean);
+const openTrades = onlyTradeIds.length
+  ? allOpenTrades.filter((t) => onlyTradeIds.includes(t?.tradeId))
+  : allOpenTrades;
 
 if (openTrades.length === 0) {
   // Ironbeam mirror (#629): still reconcile / kill-switch when PAPER is flat.

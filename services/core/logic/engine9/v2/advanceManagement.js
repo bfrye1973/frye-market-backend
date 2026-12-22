@@ -211,7 +211,11 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
     return { state: s, effects: [], alerts, status: "BAR_CONFLICT", reasons: ["TWO_DIFFERENT_BARS_FOR_ONE_MINUTE"] };
   }
   const latest = bars.length ? bars[bars.length - 1].timeMs : null;
-  if (latest === null || nowMs - (latest + barMs) > STALE_FEED_MS) {
+  // Stale = more than 5 minutes of OPEN market with no new closed bar. Minutes when ES is closed
+  // (daily break, weekend, holiday) never count, so the first cycles after the reopen are not stale.
+  const staleFromMs = latest === null ? null : latest + barMs;
+  const staleToMs = nowMs - STALE_FEED_MS;
+  if (latest === null || (staleToMs > staleFromMs && !isExpectedGap(staleFromMs, staleToMs))) {
     addFlag(s, { type: "SOURCE_STALE", timeMs: minuteOf(nowMs), latestBarMs: latest }, alerts);
     return { state: s, effects: [], alerts, status: "SOURCE_STALE", reasons: ["NO_FRESH_CLOSED_1M_BAR"] };
   }

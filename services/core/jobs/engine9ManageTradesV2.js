@@ -5,7 +5,10 @@
 //   SHADOW_COMPARE   v1 manages and posts as before; v2 runs after it on its OWN shadow store, posts
 //                    nothing, sends nothing, and logs what it would do next to what v1 did.
 //   V2_PAPER_ACTIVE  v2 manages: posts exits to Engine 8, sends MOVE STOP alerts, drives the Ironbeam
-//                    mirror. v1 does not run. Brian switches this on, only while flat (D5).
+//                    mirror. Brian switches this on, only while flat (D5).
+//                    HANDOVER (owner Dec 22): a trade v2 cannot manage (see HANDOVER_STATUSES) is handed
+//                    to v1 for good: v2 writes a marker, alerts once, lists it in handoverTradeIds, and the
+//                    step runs v1 for those trades in the same cycle. A trade is never left unmanaged.
 // Default (unset) is LEGACY_ONLY: this file is never started.
 import fs from "node:fs";
 import path from "node:path";
@@ -75,14 +78,29 @@ async function readBars(fetchImpl, env, symbol) {
   return { ok: r.ok && bars.length > 0, bars, resolvedSymbol: r.payload?.resolvedSymbol ?? null };
 }
 
-// Bars of the trade's own contract (design v2 item F). Front-month feed first; the explicit contract if it differs.
-async function feedForTrade(fetchImpl, env, trade, frontFeed) {
-  const want = contractKey(trade?.entry?.marketEntry?.contract);
-  if (!want) return { ...frontFeed, contractOk: true, contractCheck: "TRADE_CONTRACT_UNKNOWN" };
-  if (contractKey(frontFeed.resolvedSymbol) === want) return { ...frontFeed, contractOk: true, contractCheck: "MATCH" };
-  const explicit = await readBars(fetchImpl, env, trade.entry.marketEntry.contract);
-  const ok = explicit.ok && contractKey(explicit.resolvedSymbol) === want;
-  return { ...explicit, contractOk: ok, contractCheck: ok ? "EXPLICIT_CONTRACT" : "MISMATCH" };
+// Bars of the trade's own contract (design v2 item F; fixed Dec 22).
+// The OHLC route returns a plain array and never says which contract it served. But a request for an
+// explicit contract (symbol=ESH7) is resolved to exactly that contract or refused (502 / empty list),
+// so bars back from symbol=<trade contract> ARE that contract. Trades with no recorded contract use ES.
+async function feedForTrade(fetchImpl, env, trade, getFront) {
+  const contract = trade?.entry?.marketEntry?.contract;
+  if (!contractKey(contract)) return { ...(await getFront()), contractOk: true, contractCheck: "TRADE_CONTRACT_UNKNOWN" };
+  const explicit = await readBars(fetchImpl, env, contract);
+  return { ...explicit, contractOk: explicit.ok, contractCheck: explicit.ok ? "TRADE_CONTRACT_BARS" : "TRADE_CONTRACT_BARS_UNAVAILABLE", contract };
+}
+
+// Statuses where v2 did not manage the trade this cycle and the old Engine 9 can (owner Dec 22).
+// Not here: SOURCE_STALE (v1 reads the same route; the alert says so), STATE_LOCKED (another run holds it,
+// clears in 2 min), HOLD_* (owner policy D1/D2), PENDING_EXITS_RESENT / CLOSED_IN_JOURNAL (v2 is managing).
+export const HANDOVER_STATUSES = Object.freeze(["CONTRACT_MISMATCH", "BAR_CONFLICT", "TRADE_UNREADABLE", "PLAN_UNREADABLE", "STATE_MISMATCH", "ENGINE9_V2_ERROR"]);
+const handoverFile = (tradeId, env) => path.join(storeDir({ store: "active", env }), "..", "handover", `${String(tradeId).replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+function readHandover(tradeId, env) {
+  try { return JSON.parse(fs.readFileSync(handoverFile(tradeId, env), "utf8")); } catch { return null; }
+}
+function writeHandover(tradeId, record, env) {
+  const file = handoverFile(tradeId, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(record));
 }
 
 function identityOf(trade) {
@@ -102,7 +120,8 @@ function identityOf(trade) {
 const ALERT_TEXT = {
   AMBIGUOUS_BAR: (a, t) => [`Engine 9: unclear 1m bar on ${t.direction} ES`, `One bar touched the stop ${a.stop} and a target; order unknown. PAPER exit booked at the stop (assumed, not a confirmed fill). Check the trade.`],
   COVERAGE_GAP: (a, t) => [`Engine 9: missing 1m bars on ${t.direction} ES`, `No bars from ${new Date(a.fromMs).toISOString()} to ${new Date(a.toMs).toISOString()}. What happened in the gap is unknown; the stored stop stays in force.`],
-  CONTRACT_MISMATCH: (a, t) => [`Engine 9: wrong contract bars for ${t.direction} ES`, `Trade is ${a.tradeContract}, feed is ${a.feedContract}. No stop or target checks until the right bars arrive.`],
+  CONTRACT_MISMATCH: (a, t) => [`Engine 9: no bars for the trade's contract (${t.direction} ES)`, `Trade is ${a.tradeContract}; the price route returned no bars for it.`],
+  HANDED_TO_V1: (a, t) => [`Engine 9: OLD Engine 9 took over your ${t.direction} ES trade`, `The new Engine 9 could not manage it (${a.reason}). The old Engine 9 manages it from this cycle until it closes: stop, breakeven, lock and targets as before. Nothing for you to do; Engine 9 will fix the cause.`],
   SOURCE_STALE: (a, t) => [`Engine 9: price feed stale for ${t.direction} ES`, `No fresh closed 1m bar. No stop or target checks this cycle.`],
   BAR_CONFLICT: (a, t) => [`Engine 9: conflicting 1m bars for ${t.direction} ES`, `Two different bars for one minute. No stop or target checks until resolved.`],
   STATE_CORRUPT: (a, t) => [`Engine 9: management state unreadable for ${t.direction} ES`, `Using the last good copy or the plan's stop. Needs a look.`],
@@ -157,15 +176,22 @@ export async function runEngine9V2({
   }
 
   const policy = readPolicy(env);
-  const front = await readBars(fetchImpl, env, SYMBOL);
+  let frontFeed = null;
+  const getFront = async () => (frontFeed ??= await readBars(fetchImpl, env, SYMBOL));
   const results = [];
   const paperStops = {};
+  const handoverTradeIds = [];
   let attention = false;
 
   for (const trade of trades) {
     const identity = identityOf(trade);
     const r = { tradeId: identity.tradeId, status: null, effects: [], posted: [], alerts: [] };
     results.push(r);
+    if (active && readHandover(identity.tradeId, env)) {
+      r.status = "HANDED_TO_V1";
+      handoverTradeIds.push(identity.tradeId);
+      continue;
+    }
     const release = lockTrade(identity.tradeId, { store, env }, nowMs);
     if (!release) { r.status = "STATE_LOCKED"; attention = true; continue; }
     try {
@@ -175,7 +201,8 @@ export async function runEngine9V2({
         attention = true;
       }
       const seed = read.state ? undefined : { halfwayArmedAtMs: halfwayBreakevenArmedAfterMs(identity.tradeId, env) };
-      const feed = await feedForTrade(fetchImpl, env, trade, front);
+      const feed = await feedForTrade(fetchImpl, env, trade, getFront);
+      r.contractCheck = feed.contractCheck;
       const step = advanceManagement({ state: read.state, trade, feed, nowMs, policy, isExpectedGap, seed });
       r.status = step.status;
       r.effects = step.effects;
@@ -183,6 +210,10 @@ export async function runEngine9V2({
       r.currentStop = step.state?.currentStop ?? null;
       r.stopReason = step.state?.stopReason ?? null;
       r.flags = (step.state?.flags || []).map((f) => f.type);
+      if (active && HANDOVER_STATUSES.includes(step.status)) {
+        handOver(r, identity, step.status, env, nowMs, handoverTradeIds);
+        continue; // nothing posted, nothing saved: the old Engine 9 owns this trade now
+      }
       if (["CONTRACT_MISMATCH", "SOURCE_STALE", "BAR_CONFLICT", "HOLD_AMBIGUOUS_BAR", "HOLD_COVERAGE_GAP", "TRADE_UNREADABLE", "PLAN_UNREADABLE", "STATE_MISMATCH"].includes(step.status)) attention = true;
 
       if (active) {
@@ -226,15 +257,42 @@ export async function runEngine9V2({
     } catch (error) {
       r.status = "ENGINE9_V2_ERROR";
       r.error = String(error?.message || error);
-      attention = true;
+      if (active) handOver(r, identity, "ENGINE9_V2_ERROR", env, nowMs, handoverTradeIds);
+      else attention = true;
     } finally {
       release();
     }
   }
 
-  const ib = active ? await boundedIronbeam(ironbeam, { paperStops }) : null;
+  // Send the handover alerts (once per trade: the marker is written only the first time).
+  if (active) {
+    for (const r of results) {
+      for (const a of r.alerts.filter((x) => x.type === "HANDED_TO_V1")) {
+        const trade = trades.find((t) => identityOf(t).tradeId === r.tradeId);
+        const [title, message] = ALERT_TEXT.HANDED_TO_V1(a, { direction: up(identityOf(trade).direction) });
+        await sendCapped(() => send({ title, message, priority: 1 }));
+      }
+    }
+  }
+
+  // With a handover, the old Engine 9 runs after this and syncs the Ironbeam mirror for the trades it
+  // manages; one sync per cycle, so v2 skips its own (Strategy 1 holds one trade at a time).
+  const ib = active && handoverTradeIds.length === 0 ? await boundedIronbeam(ironbeam, { paperStops }) : null;
   if (!active) writeShadowLog(env, nowMs, results, v1Results);
-  return out(active && attention ? 1 : 0, attention ? "ENGINE9_V2_ATTENTION_REQUIRED" : "ENGINE9_V2_OK", { openTradeCount: trades.length, results, ironbeam: ib });
+  const status = handoverTradeIds.length ? "ENGINE9_V2_HANDED_TO_V1" : attention ? "ENGINE9_V2_ATTENTION_REQUIRED" : "ENGINE9_V2_OK";
+  return out(active && attention ? 1 : 0, status, { openTradeCount: trades.length, handoverTradeIds, results, ironbeam: ib });
+}
+
+function handOver(r, identity, reason, env, nowMs, handoverTradeIds) {
+  r.handedOver = true;
+  r.effects = [];
+  try {
+    writeHandover(identity.tradeId, { tradeId: identity.tradeId, reason, at: new Date(nowMs).toISOString() }, env);
+  } catch (error) {
+    r.handoverMarkerError = String(error?.message || error); // still handed over this cycle
+  }
+  r.alerts.push({ type: "HANDED_TO_V1", reason });
+  handoverTradeIds.push(identity.tradeId);
 }
 
 function boundedIronbeam(ironbeam, args) {

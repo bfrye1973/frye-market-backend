@@ -182,6 +182,7 @@ const CONSUMERS = [
   "jobs/autoManageCanonicalPaperLifecycle.js",
   "jobs/buildStrategySnapshot.js",
   "logic/dailyTradeReview/buildDailyTradeReview.js",
+  "logic/engine20/chain.js", // Engine 20 backtest: calls buildEngine9PlanV2 + advanceManagement directly (#1006)
   "logic/engine22/microV2/buildMicroPositionContext.js",
   "logic/engine28GoLimit/workingOrder.js",
   "logic/engine28WhatIf/whatIfCore.js",

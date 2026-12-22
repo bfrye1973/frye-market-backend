@@ -98,11 +98,65 @@ test("V2_PAPER_ACTIVE: Engine 8 refuses (kill switch) -> loud alert, step fails,
   assert.deepEqual(r2.posts.map((p) => p.lifecycleEventId), ["E9V2_STOP_EXIT"]);
 });
 
-test("V2_PAPER_ACTIVE: bars from the wrong contract -> no exits, loud", async () => {
+// ---------- Dec 22 2026 fixes: real route shape, contract check, handover to the old Engine 9 ----------
+// The mock OHLC route now answers like the LIVE one: a plain array, no contract field.
+
+test("Dec 22 case: trade on its contract, route returns a plain array -> v2 manages it (was CONTRACT_MISMATCH all night)", async () => {
   const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
-  trade.entry.marketEntry = { contract: "ESM98" }; // feed serves ESH99 for every request
-  const r = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [trade], bars: farBelow(ENTRY_MS + MIN) });
-  assert.equal(r.posts.length, 0);
-  assert.equal(r.code, 1);
-  assert.match(r.out, /CONTRACT_MISMATCH/);
+  trade.entry.marketEntry = { contract: "ESH99" }; // the contract the route serves
+  const r = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [trade], bars: g2Bars() });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(brief(r.posts), G2_OUTCOME);
+  assert.ok(r.posts.every((p) => String(p.lifecycleEventId).startsWith("E9V2_")), "the new Engine 9 posted the exits");
+  assert.ok(r.ohlcRequests.includes("ESH99"), "bars asked for by the trade's own contract");
+  assert.deepEqual(r.parsed?.handoverTradeIds ?? [], []);
+});
+
+// This morning's SHORT, synthetic prices: entry 1000, stop 1030.75, P1 965, P2 946. P1 hit, best +42,
+// 50% lock at 979, price back up to 979 -> C1 at 965, C2 + C3 at 979. Old and new Engine 9 must agree.
+test("Dec 22 SHORT replay (synthetic): new Engine 9 gives the same exits as the old one", async () => {
+  const SHORT = { direction: "SHORT", entryMs: ENTRY_MS, entryPrice: 1000, stop: 1030.75 };
+  const bars = [];
+  let t = ENTRY_MS + MIN;
+  for (let p = 1000; p > 958; p -= 2, t += MIN) bars.push(bar(t, p, p, p - 2, p - 2)); // down to 958 (+42)
+  for (let p = 958; p < 980; p += 2, t += MIN) bars.push(bar(t, p, p + 2, p, p + 2)); // back up through 979
+  for (; t <= NOW - MIN; t += MIN) bars.push(bar(t, 985, 986, 984, 985));
+  const mk = () => { const x = makeTrade({ ...SHORT, blocks: threeBlocks(965, 946) }); x.entry.marketEntry = { contract: "ESH99" }; return x; };
+  const v2 = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [mk()], bars });
+  const v1 = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "LEGACY_ONLY" }, trades: [mk()], bars });
+  assert.equal(v2.code, 0, v2.out);
+  assert.deepEqual(brief(v2.posts), [["REDUCE", "BLOCK_1", 1, 965, null], ["EXIT", null, 2, 979, "PROFIT_LOCK_STOP"]]);
+  assert.deepEqual(brief(v2.posts), brief(v1.posts));
+});
+
+test("no bars for the trade's contract -> handed to the OLD Engine 9 the same cycle, which manages it; stays handed over", async () => {
+  const mk = () => { const x = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }); x.entry.marketEntry = { contract: "ESM98" }; return x; };
+  const bars = farBelow(ENTRY_MS + MIN);
+  const legacy = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "LEGACY_ONLY" }, trades: [mk()], bars });
+  const r = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [mk()], bars });
+  assert.ok(legacy.posts.length > 0);
+  assert.deepEqual(outcome(r.posts), outcome(legacy.posts), "the old Engine 9 managed it exactly as it would alone");
+  assert.ok(r.posts.every((p) => !String(p.lifecycleEventId || "").startsWith("E9V2_")), "the new Engine 9 posted nothing");
+  assert.match(r.out, /V1_MANAGES_HANDED_OVER_TRADES/);
+  assert.match(r.out, /HANDED_TO_V1/);
+  const marker = Object.entries(r.paperFiles).find(([k]) => k.includes("handover"));
+  assert.ok(marker, "handover marker saved");
+  assert.equal(marker[1].reason, "CONTRACT_MISMATCH");
+
+  // Next cycle: the marker stands, so the new Engine 9 does not try again and the old one keeps it.
+  const again = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [mk()], bars,
+    paperFiles: { [marker[0]]: marker[1] }, feedContract: "ESM98" /* even with good bars now */ });
+  assert.deepEqual(outcome(again.posts), outcome(legacy.posts));
+  assert.match(again.out, /"status": "HANDED_TO_V1"/);
+});
+
+test("the new Engine 9 crashes -> the old Engine 9 manages every open trade that cycle; step stays red", async () => {
+  const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
+  const legacy = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "LEGACY_ONLY" }, trades: [trade], bars: g2Bars() });
+  const r = await runLifecycle({ job: STEP, nowMs: NOW, env: { ENGINE9_MANAGEMENT_MODE: "V2_PAPER_ACTIVE" }, trades: [trade], bars: g2Bars(),
+    preloadExtra: `if (String(process.argv[1] || "").endsWith("engine9ManageTradesV2.js")) throw new Error("test crash");` });
+  assert.deepEqual(brief(r.posts), brief(legacy.posts));
+  assert.deepEqual(brief(r.posts), G2_OUTCOME);
+  assert.match(r.out, /V2_FAILED_V1_MANAGES_ALL/);
+  assert.notEqual(r.code, 0);
 });

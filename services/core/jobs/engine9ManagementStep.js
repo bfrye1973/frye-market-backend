@@ -4,7 +4,8 @@
 //   LEGACY_ONLY (default, also when unset or unknown)  v1 jobs/autoManageCanonicalPaperLifecycle.js, exactly as before.
 //   SHADOW_COMPARE                                       v1 as before, then v2 on its shadow store (posts nothing).
 //                                                        The step's result is v1's; v2 can never fail the step.
-//   V2_PAPER_ACTIVE                                      v2 jobs/engine9ManageTradesV2.js manages; v1 does not run.
+//   V2_PAPER_ACTIVE                                      v2 jobs/engine9ManageTradesV2.js manages. v1 runs only for trades
+//                                                        v2 hands over, or for all trades if v2 fails (owner Dec 22).
 // Each job runs in its own process, so v1's process.exit() calls are untouched.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -44,7 +45,22 @@ function lastJson(text) {
 
 const mode = readMode();
 if (mode === "V2_PAPER_ACTIVE") {
+  // Owner Dec 22: a trade is never left unmanaged.
+  //  - v2 hands a trade it cannot manage to v1 (handoverTradeIds): v1 manages exactly those, this cycle.
+  //  - v2 ends with no readable result (crash) or an ERROR before managing anything: v1 manages all trades.
   const v2 = await runJob(V2);
+  const summary = lastJson(v2.stdout);
+  const handover = Array.isArray(summary?.handoverTradeIds) ? summary.handoverTradeIds.filter(Boolean) : [];
+  if (!summary || summary.engine !== "engine9.v2" || summary.status === "ERROR") {
+    console.log(JSON.stringify({ engine: "engine9.step", status: "V2_FAILED_V1_MANAGES_ALL", v2Code: v2.code, v2Status: summary?.status ?? null, v2Reason: summary?.reason ?? null }));
+    const v1 = await runJob(V1);
+    process.exit(v1.code === 0 ? 1 : v1.code); // trades managed, but the step stays red until v2 is fixed
+  }
+  if (handover.length) {
+    console.log(JSON.stringify({ engine: "engine9.step", status: "V1_MANAGES_HANDED_OVER_TRADES", tradeIds: handover }));
+    const v1 = await runJob(V1, { ...process.env, ENGINE9_V1_ONLY_TRADE_IDS: handover.join(",") });
+    process.exit(Math.max(v1.code, v2.code));
+  }
   process.exit(v2.code);
 }
 
