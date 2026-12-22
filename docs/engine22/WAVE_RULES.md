@@ -315,6 +315,7 @@ When a wave Fib level sits within **3.00 points** of an active **Engine 26** zon
 - If neither the bars nor the touch store hold an owner wave-end bar, the owner anchor is used for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
 - **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch; with the owner-approved coefficient (+63.75) the bars after the feed switch are shifted back instead (P10.8).
 - Arizona times (AZ, fixed −07:00, no DST) on every record.
+- **Chart = current cards only (owner 12/22 08:18–08:24 AZ):** the chart draws a degree only from its current strategy card (nodes = the card's wave points, fib lines = the card's levels); never a November research model, a superseded or past card, or a blank card. A Node Reader flags each node against its closed 10m bar (wick high for tops, low for bottoms): ON_CANDLE / OFF_CANDLE (gap + reason) / NO_BAR, flag only. Rule sheet: `docs/engine22/CHART_NODES_RULE_SHEET.md`.
 
 **Why:** a read must give the same answer later in Replay as it gave live.
 **Source:** old §5 (all bullets); old 6b (steps from bar close, never backdated); old 8d (event shown from bar close; `OWNER_C_LOW_ANCHOR`; wick vs close); old §8 ("no (iv)/(v) wording from 15:32Z"); design §3 P12.
