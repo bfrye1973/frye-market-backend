@@ -4,9 +4,10 @@
 import { choicesOf } from "../prompt.js";
 import { esMasterLines } from "../esMaster.js";
 import { microLines } from "../microCard.js";
+import { secondLaneLines } from "../secondLane.js";
 import { engine22Lines, trendLines, confirmationLines, roomLines } from "./facts.js";
 
-export const NEXT_AI_CALLER_VERSION = "engine3.v8.ai.6";
+export const NEXT_AI_CALLER_VERSION = "engine3.v8.ai.8";
 
 export const nextSystemPrompt = (teaching) => `You are the Engine 3 AI caller for Brian's ES futures system. Brian trades zone to zone at his hand-drawn negotiated zones. You make ONE call for the zone price is at right now: one of the CHOICES you are given. Choices that are not listed are not allowed.
 
@@ -30,7 +31,7 @@ const n = (x) => (typeof x === "number" && Number.isFinite(x) ? String(Math.roun
 export function nextUserText({ record, examples = "", lessons = "", esMaster = null }) {
   const f = record?.facts ?? {}, z = record?.zone ?? {}, zr = f.zoneRead ?? {};
   const L = [`CHOICES: ${choicesOf(record).join(", ")}`, `TIME: ${record?.asOf ?? "n/a"} (last completed 10m candle closed ${record?.lastCompleted10mCloseUtc ?? "n/a"})`, ""];
-  L.push("1) ENGINE 22", ...microLines(record), "SUBMICRO (the smaller legs inside it):", ...engine22Lines(record), "");
+  L.push("1) ENGINE 22", ...microLines(record), "SUBMICRO (the smaller legs inside it):", ...engine22Lines(record), ...secondLaneLines(record), "");
   L.push("2) THE 1h", ...trendLines(record), "ES Master (market strength; see the lesson):", ...esMasterLines(esMaster), "");
   L.push("3) THE ZONE", `Zone ${n(z.low)}–${n(z.high)}, midline ${n(z.midline)}. Price ${n(f.price)}.`,
     `Price came from ${zr.arrivedFrom ?? "n/a"}. Zone held by: ${zr.owner === "SHORT" ? "sellers" : zr.owner === "LONG" ? "buyers" : "nobody"}. Negotiating: ${zr.negotiating ? "YES" : "no"}.`, ...roomLines(record),

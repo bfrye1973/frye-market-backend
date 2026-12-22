@@ -16,6 +16,7 @@ import { V8_CONFIG } from "./config.js";
 import { readLocation } from "../v7/location.js";
 import { readSubmicroCard } from "../v7/sourceEngine22.js";
 import { readMicroCard } from "./ai/microCard.js";
+import { readSecondLane } from "./ai/secondLane.js";
 import { build10m } from "../reader/readZone.js";
 import { engine26VisitFor } from "../next/runEngine3Next.js";
 
@@ -84,9 +85,11 @@ export function runEngine3V8Cycle({
   const zone = g ? { low: g.low, high: g.high, midline: g.midline, id: location.zoneId ?? null } : null;
   const visit = g ? engine26VisitFor(engine26Location, g) : null;
   const card = readSubmicroCard({ engine22WaveStrategy, now, bars10m: b10 });
-  // micro: a fact for the AI bot only (owner Dec 22 08:05); decide.js reads countKilled and submicro, never micro.
+  // micro: a fact for the AI bot only (owner Dec 22 08:05); decide.js reads countKilled and submicro, never micro or secondLane.
   let micro; try { micro = readMicroCard({ engine22WaveStrategy, now, bars10m: b10 }); } catch { micro = { read: false, reason: "MICRO_CARD_READ_FAILED" }; }
-  const engine22 = { ...engine22ForV8(card), micro };
+  // secondLane: Engine 22's own 10-minute count, also a fact for the AI bot only (owner Dec 22 12:10).
+  let secondLane; try { secondLane = readSecondLane({ engine22WaveStrategy, now }); } catch { secondLane = { submicro: { read: false, reason: "SECOND_LANE_READ_FAILED" }, micro: { read: false, reason: "SECOND_LANE_READ_FAILED" } }; }
+  const engine22 = { ...engine22ForV8(card), micro, secondLane };
   const record = decideV8({
     zone,
     zones: zonesFromInventory(zoneInventory),

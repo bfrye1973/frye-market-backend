@@ -1697,3 +1697,9 @@ Newest at the bottom. One short entry per work session.
 - Owner asked for ES, SPY, QQQ, IWM, DIA, NVDA, MDY and VIX (inverse) to the right of ES MASTER, 10m and 30m, with price and change since the open. 11:14 AZ: "Let's make it live so we can see it."
 - New route `/api/v1/engine21-alignment/v1` beside v0; v0 and the strategy snapshot are unchanged. No engine reads v1. Rule sheet: `docs/engines/ENGINE21.md`.
 - Next: test sheet for the owner (does alignment come before a hard ES move?), then the backtest.
+
+## 2026-12-22 — Engine 3 AI bot: Engine 22's second lane (watching bot only; NOT MERGED)
+- Owner 12:10 AZ: "you need to teach Engine 3 AI bot about the second lane so we can get an idea what's going on." 10:48: "i dont want to confuse engine 3 anymore but he needs to know what could happen."
+- `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
+- Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
+- Next: show the owner what the bot says with it on real moments.
