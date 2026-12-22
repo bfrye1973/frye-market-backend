@@ -159,7 +159,9 @@ test("review: a timeout on place says 'may have been sent', and that order still
   };
   const r = await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: f });
   assert.equal(r.error, "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING");
-  assert.equal((await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f })).error, "TOTAL_OVER_CAP");
+  assert.equal(r.sent, 0); // per-contract orders (Dec 22): stopped at the first unclear one
+  // The unclear 1-contract order still counts: 1 + 3 > cap 3.
+  assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: 3 }, { env: ENV, send: quiet, fetchImpl: f })).error, "TOTAL_OVER_CAP");
 });
 
 test("review: blank or bad size is an error, not 1 contract", async () => {
@@ -266,12 +268,13 @@ test("ticket ledger: a sent order Ironbeam never lists stays OPEN (unconfirmed) 
   assert.equal(first.ok, true);
   _resetOwnerTicketMemory(); // 20 s memory gone (e.g. server restart): the disk ledger still counts it
   const st = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f });
-  assert.equal(st.unconfirmed.length, 1);
-  assert.equal(st.unconfirmed[0].qty, 3);
+  // Per-contract orders (Dec 22): 3 contracts = 3 separate 1-contract orders.
+  assert.equal(st.unconfirmed.length, 3);
+  assert.deepEqual(st.unconfirmed.map((u) => u.qty), [1, 1, 1]);
   assert.equal((await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f })).error, "TOTAL_OVER_CAP");
-  // Ironbeam now shows it cancelled -> ledger clears itself.
+  // Ironbeam now shows them cancelled -> ledger clears itself.
   hide = false;
-  b.st.orders.find((o) => o.orderId === first.orderId).status = "CANCELLED";
+  for (const id of first.orderIds) b.st.orders.find((o) => o.orderId === id).status = "CANCELLED";
   const st2 = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f });
   assert.equal(st2.unconfirmed.length, 0);
   // Dismiss path.
@@ -337,4 +340,27 @@ test("Dec 15: Ironbeam shows the OLD stop on the first read-back -> still confir
   const r = await ownerMoveStop({ account: "LIVE", stopPrice: 7005 }, { env: ENV, send: quiet, fetchImpl: f });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(b.st.orders[0].stopPrice, 7005);
+});
+
+test("Dec 22: 3 contracts go out as 3 separate 1-contract brackets, each with the same stop and target", async () => {
+  const b = broker();
+  const r = await ownerPlaceOrder({ ...SHORT, quantity: 3 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const places = b.st.calls.filter((c) => c.url.includes("/place"));
+  assert.equal(places.length, 3);
+  for (const p of places) { assert.equal(p.body.quantity, 1); assert.equal(p.body.stopLoss, 7111); assert.equal(p.body.takeProfit, 7030); }
+  assert.equal(r.orderIds.length, 3);
+});
+
+test("Dec 22: second of 3 refused -> stops there, reports 1 of 3 sent", async () => {
+  const b = broker();
+  let n = 0;
+  const f = async (url, init) => {
+    if (url.includes("/place") && ++n === 2) return { ok: false, status: 400, text: async () => JSON.stringify({ error: "rejected" }) };
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerPlaceOrder({ ...SHORT, quantity: 3 }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(r.error, "PARTLY_SENT");
+  assert.equal(r.sent, 1);
+  assert.equal(n, 2);
 });

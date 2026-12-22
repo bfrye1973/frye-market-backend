@@ -556,24 +556,39 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
     const open = ex.positions.reduce((n, x) => n + x.quantity, 0) + waiting.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0)
       + justSent.reduce((n, x) => n + x.qty, 0) + unconf.reduce((n, x) => n + (num(x.qty) || 0), 0);
     if (open + qty > cap) return { ok: false, error: "TOTAL_OVER_CAP", cap, alreadyOpen: open, room: Math.max(0, cap - open) };
-    const r = await c.placeEntryWithStop({ exchSym, side, quantity: qty, entryType, limitPrice, stopLoss: stop, takeProfit: target });
-    if (r.ok || r.unclear) {
-      const l = recent.get(acc) || []; l.push({ at: Date.now(), qty, side, orderId: r.orderId ?? null }); recent.set(acc, l);
-      const led = readLedger(env, acc);
-      led.push({ orderId: r.orderId ?? null, sentAt: new Date().toISOString(), side, qty, exchSym, contract: String(req.contract).toUpperCase(), entryType, limitPrice, stop, target, unclear: Boolean(r.unclear) });
-      if (!writeLedger(env, acc, led)) {
-        console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_LEDGER_WRITE_FAILED", account: acc }));
-        await notify(send, `Ironbeam ${acc}: order sent but NOT recorded`, "The ticket could not save its own record of this order. If Ironbeam hides it, the ticket won't count it. Check Ironbeam before sending another.");
+    // Owner Dec 22 2026 07:34: every contract gets its own bracket (its own stop and target, linked
+    // by Ironbeam), so each one can be moved or closed on its own. N contracts = N 1-contract orders.
+    // Stops at the first refused or unclear answer; the ones already sent stand (each is protected).
+    const summary = `${side} ${qty} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""} | ${qty} separate 1-contract orders`;
+    const sent = [];
+    let last = null;
+    for (let i = 0; i < qty; i++) {
+      const r = await c.placeEntryWithStop({ exchSym, side, quantity: 1, entryType, limitPrice, stopLoss: stop, takeProfit: target });
+      last = r;
+      if (r.ok || r.unclear) {
+        const l = recent.get(acc) || []; l.push({ at: Date.now(), qty: 1, side, orderId: r.orderId ?? null }); recent.set(acc, l);
+        const led = readLedger(env, acc);
+        led.push({ orderId: r.orderId ?? null, sentAt: new Date().toISOString(), side, qty: 1, exchSym, contract: String(req.contract).toUpperCase(), entryType, limitPrice, stop, target, unclear: Boolean(r.unclear) });
+        if (!writeLedger(env, acc, led)) {
+          console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_LEDGER_WRITE_FAILED", account: acc }));
+          await notify(send, `Ironbeam ${acc}: order sent but NOT recorded`, "The ticket could not save its own record of this order. If Ironbeam hides it, the ticket won't count it. Check Ironbeam before sending another.");
+        }
       }
+      console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, orderId: r.orderId ?? null, part: `${i + 1}/${qty}`, summary }));
+      if (!r.ok) break;
+      sent.push(r.orderId ?? null);
     }
-    const summary = `${side} ${qty} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
-    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, orderId: r.orderId ?? null, summary }));
-    if (r.unclear) {
-      await notify(send, `Ironbeam ${acc}: your order MAY HAVE BEEN SENT`, `${summary}\nNo clear answer (${r.error}). Check open orders before sending again.`);
-      return { ok: false, error: "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING", detail: r.error, summary };
+    if (sent.length === qty) {
+      await notify(send, `Ironbeam ${acc}: your order sent`, summary);
+      return { ok: true, account: acc, orderId: sent[0], orderIds: sent, summary };
     }
-    await notify(send, r.ok ? `Ironbeam ${acc}: your order sent` : `Ironbeam ${acc}: your order REFUSED`, r.ok ? summary : `${summary}\n${r.error}`);
-    return r.ok ? { ok: true, account: acc, orderId: r.orderId, summary } : { ok: false, error: r.error, detail: r.data ?? null, summary };
+    const done = `${sent.length} of ${qty} sent`;
+    if (last?.unclear) {
+      await notify(send, `Ironbeam ${acc}: your order MAY HAVE BEEN SENT`, `${summary}\n${done}; contract ${sent.length + 1}: no clear answer (${last.error}). Check open orders before sending again.`);
+      return { ok: false, error: "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING", detail: last.error, sent: sent.length, orderIds: sent, summary };
+    }
+    await notify(send, `Ironbeam ${acc}: your order ${sent.length ? "PARTLY " : ""}REFUSED`, `${summary}\n${done}. ${last?.error ?? ""}`);
+    return { ok: false, error: sent.length ? "PARTLY_SENT" : last?.error, detail: last?.data ?? null, sent: sent.length, orderIds: sent, summary };
   } catch {
     return { ok: false, error: "OWNER_PLACE_EXCEPTION" };
   }
