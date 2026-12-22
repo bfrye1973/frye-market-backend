@@ -37,6 +37,8 @@ export const ACTIVE_MOVE_V3_CONSTANTS = Object.freeze({
   NORMAL_30M_BARS: 24, // sheet: "average high - low of the last 24 finished 30m candles"
   FADE_GIVEBACK_FRAC: 0.5, // sheet: "gave back more than half of its points (box edge -> best)"
   FAILED_SHOW_10M_BARS: 3, // sheet: "Shown for 30 minutes (3 finished 10m candles)"
+  BREAKOUT_MIN_PTS: 2, // sheet (owner Dec 22 2026): breakout close must be at least 2 pts past the edge ...
+  BREAKOUT_BOX_FRAC: 0.1, // ... or 10% of the box width past the edge, whichever is bigger
   ROUND_NUMBER_STEP, // sheet: "any 100-level"
   ROUND_NUMBER_NEAR_PTS, // sheet: "inside it or within 15 pts"
   NO_DATA_MISSING_10M_BARS: 2, // GUESS: NO_DATA once 2 finished 10m bars that should exist (Globex hours) are missing
@@ -150,6 +152,18 @@ export function roundNumbersNearBox(box) {
 
 const closeSide = (close, box) => (close > box.high ? "UP" : close < box.low ? "DOWN" : "INSIDE");
 
+// Arrow 1 (owner Dec 22 2026): a breakout needs the 10m close at least
+// max(2 pts, 10% of the box width) past the edge. A close outside but closer
+// than that keeps NEGOTIATING (the box does not move).
+export function breakoutMarginPts(box) {
+  const C = ACTIVE_MOVE_V3_CONSTANTS;
+  return Math.max(C.BREAKOUT_MIN_PTS, C.BREAKOUT_BOX_FRAC * (box.high - box.low));
+}
+const breakoutSide = (close, box) => {
+  const m = breakoutMarginPts(box);
+  return close >= box.high + m ? "UP" : close <= box.low - m ? "DOWN" : null;
+};
+
 // ---- the machine ---------------------------------------------------------
 
 function emptyMachine(sessionStart) {
@@ -256,9 +270,9 @@ function step10m(m, log, bars10, i, bars30m, sessionStart) {
   }
 
   if (m.state === S.NEGOTIATING) {
-    // Arrow 1.
-    const side = closeSide(bar.close, m.box);
-    if (side !== "INSIDE") {
+    // Arrow 1: close past the edge by the breakout margin.
+    const side = breakoutSide(bar.close, m.box);
+    if (side) {
       startMove(m, side, bar, at);
       transition(m, log, { to: side === "UP" ? S.BREAKOUT_UP : S.BREAKOUT_DOWN, rule: 1, at, timeframe: "10m", bar });
     }

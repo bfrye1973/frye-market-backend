@@ -1,4 +1,4 @@
-# ES Active Move v3 — rule sheet (owner-approved Dec 16 2026, 13:22 AZ)
+# ES Active Move v3 — rule sheet (owner-approved Dec 16 2026, 13:22 AZ; arrow 1 margin owner-approved Dec 22 2026, 08:29 AZ)
 
 Written from scratch; it does not wrap the old 30m Parent rule. **Decisions use finished 10-minute candles; finished 30-minute candles confirm.** Shadow and evidence only, never a trade call.
 
@@ -11,14 +11,14 @@ Written from scratch; it does not wrap the old 30m Parent rule. **Decisions use 
 | State | Colour | Means |
 |---|---|---|
 | NEGOTIATING | yellow | price inside the box. Show the box, how long it has held, rejections at each edge, and any 100-level inside it or within 15 pts (e.g. "7,000 round number") |
-| BREAKOUT_UP / BREAKOUT_DOWN | green / red | a finished 10m candle closed outside the box. Not confirmed yet |
+| BREAKOUT_UP / BREAKOUT_DOWN | green / red | a finished 10m candle closed outside the box by the breakout margin (arrow 1). Not confirmed yet |
 | TRENDING_UP / TRENDING_DOWN | green / red | confirmed: a finished 30m candle closed outside the box (same side). Show points from the box edge, the best price, and points now |
 | FADING | yellow | a breakout or trend gave back more than half of its points (box edge → best) |
 | FAILED_BREAKOUT | yellow | a finished 10m candle closed back inside the box after a breakout. Shown for 30 minutes, then NEGOTIATING (same box) |
 | CLOSED / NO_DATA | gray | market closed or data missing / stale |
 
 ## Transitions (one rule per arrow)
-1. NEGOTIATING → BREAKOUT_x: a finished 10m close outside the box.
+1. NEGOTIATING → BREAKOUT_x: a finished 10m close outside the box by **at least 2 pts or 10% of the box width, whichever is bigger** (owner Dec 22 2026). A close outside but closer than that stays NEGOTIATING; the box does not move.
 2. BREAKOUT_x → TRENDING_x: a finished 30m close outside the box on the same side.
 3. BREAKOUT_x → FAILED_BREAKOUT: a finished 10m close back inside the box. The box is kept.
 4. FAILED_BREAKOUT → NEGOTIATING: 30 minutes pass (3 finished 10m candles) inside the box.
@@ -45,6 +45,7 @@ _Above: the owner-approved text, copied exactly from issue #937. Below: added by
 | `NORMAL_30M_BARS` | average high − low of the last 24 finished 30m candles (as of the 4th candle's close) | sheet |
 | `FADE_GIVEBACK_FRAC` | more than 0.5 of (box edge → best), on a finished 10m close | sheet |
 | `FAILED_SHOW_10M_BARS` | 3 finished 10m candles (30 min) | sheet |
+| `BREAKOUT_MIN_PTS` / `BREAKOUT_BOX_FRAC` | breakout close ≥ max(2 pts, 0.10 × box width) past the edge | sheet (owner Dec 22 2026) |
 | `ROUND_NUMBER_STEP` / `ROUND_NUMBER_NEAR_PTS` | 100-levels inside the box or within 15 pts of it | sheet (shared `v2/roundNumber.js` constants) |
 | `NO_DATA_MISSING_10M_BARS` | 2 finished 10m bars missing in Globex hours → NO_DATA | **guess, to be tested** (sheet says "stale" without a number) |
 | `TRANSITIONS_KEPT` | 300 | memory size cap, display only |

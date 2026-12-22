@@ -55,7 +55,7 @@ const TEN = [
   k(13, 7037, 7039, 7035, 7036),
   k(14, 7036, 7040, 7034, 7038),
   k(15, 7038, 7039, 7034, 7035), // 6: new box 7034-7040 -> NEGOTIATING
-  k(16, 7035, 7042, 7035, 7041), // 1: BREAKOUT_UP (edge 7040)
+  k(16, 7035, 7043, 7035, 7042), // 1: BREAKOUT_UP (edge 7040, close 2 pts past = margin)
   k(17, 7041, 7041, 7036, 7038), // 3: FAILED_BREAKOUT (box kept)
   k(18, 7038, 7041, 7035, 7036), // rejection at the top while FAILED
   k(19, 7036, 7039, 7035, 7037),
@@ -189,7 +189,7 @@ test("arrow 6: a new box during a move uses only candles after the breakout cand
   // Breakout candle that overlaps the 3 candles before it: no instant new box.
   const ten = [
     k(0, 7005, 7010, 7001, 7004), k(1, 7004, 7009, 7000, 7006), k(2, 7006, 7008, 7002, 7003), k(3, 7003, 7009, 7001, 7007),
-    k(4, 7007, 7009, 7004, 7008), k(5, 7008, 7009, 7005, 7008), k(6, 7008, 7012, 7006, 7011),
+    k(4, 7007, 7009, 7004, 7008), k(5, 7008, 7009, 7005, 7008), k(6, 7008, 7013, 7006, 7012),
   ];
   const c = resolveEngine29EsActiveMoveV3({ bars10m: ten, bars30m: thirtyFrom(ten), contract: "ESH7", now: S + 7 * M10 + MIN, sessionOpen: always });
   assert.equal(c.state, "BREAKOUT_UP");
@@ -353,4 +353,29 @@ test("persist: a write error never throws", () => {
   assert.deepEqual(persistEngine29ActiveMoveV3Memory(c, () => {}), { written: true });
   assert.deepEqual(persistEngine29ActiveMoveV3Memory(c, () => { throw new Error("disk full"); }), { written: false, reason: "WRITE_FAILED" });
   assert.deepEqual(persistEngine29ActiveMoveV3Memory(null, () => {}), { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" });
+});
+
+test("arrow 1 margin (owner Dec 22 2026): close must be max(2 pts, 10% of box width) past the edge", () => {
+  const base = [
+    k(0, 7005, 7010, 7001, 7004), k(1, 7004, 7009, 7000, 7006), k(2, 7006, 7008, 7002, 7003), k(3, 7003, 7009, 7001, 7007),
+  ]; // box 7000-7010, width 10 -> margin max(2, 1) = 2
+  const run = (bar) => {
+    const ten = [...base, bar];
+    return resolveEngine29EsActiveMoveV3({ bars10m: ten, bars30m: thirtyFrom(ten), contract: "ESH7", now: S + 5 * M10 + MIN, sessionOpen: always });
+  };
+  // 1.75 pts past the top: stays NEGOTIATING, box does not move
+  const n = run(k(4, 7007, 7012, 7006, 7011.75));
+  assert.equal(n.state, "NEGOTIATING");
+  assert.deepEqual([n.box.low, n.box.high], [7000, 7010]);
+  // exactly 2 pts past: BREAKOUT_UP
+  assert.equal(run(k(4, 7007, 7013, 7006, 7012)).state, "BREAKOUT_UP");
+  // 1.75 below the bottom: NEGOTIATING; 2 below: BREAKOUT_DOWN
+  assert.equal(run(k(4, 7003, 7004, 6997, 6998.25)).state, "NEGOTIATING");
+  assert.equal(run(k(4, 7003, 7004, 6997, 6998)).state, "BREAKOUT_DOWN");
+});
+
+test("breakoutMarginPts: 10% of a wide box beats 2 pts", async () => {
+  const { breakoutMarginPts } = await import("../logic/engine29/v3/esActiveMoveV3.js");
+  assert.equal(breakoutMarginPts({ low: 7000, high: 7010 }), 2);
+  assert.equal(breakoutMarginPts({ low: 7000, high: 7030 }), 3);
 });
