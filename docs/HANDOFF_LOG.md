@@ -1668,6 +1668,12 @@ Newest at the bottom. One short entry per work session.
 - Decision `minute-i-end-submicro-six-20261222`, recorded touches + low so far (stored ESZ6 lows) from the 10m feed (read-only). effectiveFromUtc placeholder: Manager sets merge + ~2 min. Test `engine22MinuteIEndSubmicroSix1222.test.js`; engine22/3/6/27/29 suites: same 146 failures as main.
 - Next: reviewer on the head SHA, owner "merge N".
 
+## 2026-12-22 ~11:00 AZ — Engine 22 Recorder: Micro A boxes on the intraday ruler (owner 10:50 / 10:54)
+- Owner: "Whoever did the micro fibs did not do the intraday fibs. They did the long-term fibs." / "whoever writes the fibs, have them redo the fibs for micro now, for intraday level." Rule: WAVE_RULES P3 Intraday ruler (#1053).
+- MICRO card only: Micro A DOWN six boxes = retrace of the Micro wave (Submicro 1-5) 7236.00 -> 7434.50 (198.50, ESH7), shared `retraceSixBoxLevelsV1`: 7387.75 / 7358.75 / 7335.25 / 7311.75 / 7278.50 / 7236.00 (Micro wave start, display only). Was the Minute (i) ruler (7313.50 ... 6922.25 = the Minute (ii) boxes). Ruler written on the card. Touched 0.236 (12/21 08:00 bar, low 7387.00), 0.382 (12/22 08:00, low 7357.00); low so far 7344.25 (12/22 10:30). Everything else on the card unchanged; Minute and Submicro unchanged.
+- Decision `micro-intraday-ruler-20261222` (effectiveFromUtc placeholder; Manager sets merge + ~2 min). Tests `engine22MicroIntradayRuler1222.test.js` + guard `engine22IntradayRulerNoCopyGuard.test.js` (no Micro / Submicro box equals a Minute box).
+- Next: reviewer on the head SHA, owner "merge N".
+
 ## 2026-12-16 — Engine 29 developer (Claude): ES Active Move v3 from the owner rule sheet (#937, DESIGN, shadow; PRs #938 + Frye-Dashboard #349)
 - Owner approved the rule sheet 13:22 AZ (issue #937). Committed as `docs/engine29/rules/ES_ACTIVE_MOVE_V3.md` (exact text + constants + how the code reads it + 9 open questions). First card built under the new "no band-aid" rules.
 - New `logic/engine29/v3/esActiveMoveV3.js` (pure state machine, own box, finished 10m decide / 30m confirm, session restart) + `activeMoveV3Store.js` (own state file). Lane `vnextActiveMoveV3` → `vnext.cards.activeMoveV3`; memory saved by the job. Nothing from the old card / Parent / range detector / v1 tactical imported (a test checks). 0 new data calls. v1 golden byte-identical; old card and Engine 4 feed unchanged.
