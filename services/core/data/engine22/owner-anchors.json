@@ -773,7 +773,7 @@
       "degrees": [
         "micro"
       ],
-      "effectiveFromUtc": "2026-12-22T18:15:00Z",
+      "effectiveFromUtc": "2026-12-22T18:19:00Z",
       "effectiveFromUtcNote": "PLACEHOLDER set by the Engine 22 Recorder (2026-12-22 10:58 AZ). The Engine 22 Manager sets it to merge time + about 2 minutes at merge (P3: never a past time). Before it the 12/22 07:10 Micro A DOWN card (Minute (i) ruler) stays.",
       "status": "OWNER_APPROVED",
       "ownerQuote": "whoever writes the fibs, have them redo the fibs for micro now, for intraday level.",
