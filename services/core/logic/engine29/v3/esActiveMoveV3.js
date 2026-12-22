@@ -78,11 +78,11 @@ export const ACTIVE_MOVE_V3_COLOURS = Object.freeze({
 // time may apply arrow 2 (the sheet does not say; see "Open questions").
 export const ACTIVE_MOVE_V3_EVALUATION_ORDER = Object.freeze({
   NO_BOX_YET: ["8 box forms"],
-  NEGOTIATING: ["1 close outside"],
+  NEGOTIATING: ["1 close past the edge by the margin"],
   BREAKOUT: ["3 close back inside", "6 new box", "5 fading", "then 2 on a 30m close"],
   TRENDING: ["6 new box", "5 fading"],
-  FADING: ["6 new box", "7 new best close"],
-  FAILED_BREAKOUT: ["4 after 3 finished 10m candles"],
+  FADING: ["6 new box", "9 close past the other edge", "7 new best close"],
+  FAILED_BREAKOUT: ["9 close past the other edge", "4 after 3 finished 10m candles"],
 });
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -280,6 +280,15 @@ function step10m(m, log, bars10, i, bars30m, sessionStart) {
   }
 
   if (m.state === S.FAILED_BREAKOUT) {
+    // Arrow 9 (owner Dec 22 2026): a close past the OTHER edge by the margin.
+    const other = m.failed.direction === "UP" ? "DOWN" : "UP";
+    if (breakoutSide(bar.close, m.box) === other) {
+      const detail = { reversedFrom: S.FAILED_BREAKOUT, failedDirection: m.failed.direction };
+      m.failed = null;
+      startMove(m, other, bar, at);
+      transition(m, log, { to: other === "UP" ? S.BREAKOUT_UP : S.BREAKOUT_DOWN, rule: 9, at, timeframe: "10m", bar, detail });
+      return;
+    }
     // Arrow 4: 30 minutes (3 finished 10m candles) after the failure.
     m.failed.candlesSince += 1;
     if (closeSide(bar.close, m.box) !== "INSIDE") m.failed.closesOutside += 1;
@@ -314,6 +323,14 @@ function step10m(m, log, bars10, i, bars30m, sessionStart) {
   }
 
   if (m.state === S.FADING) {
+    // Arrow 9 (owner Dec 22 2026): a close past the OTHER edge of the box by the margin.
+    const other = move.direction === "UP" ? "DOWN" : "UP";
+    if (breakoutSide(bar.close, m.box) === other) {
+      const detail = { reversedFrom: S.FADING, endedMove: { direction: move.direction, edge: move.edge, best: move.best, bestAt: move.bestAt } };
+      startMove(m, other, bar, at);
+      transition(m, log, { to: other === "UP" ? S.BREAKOUT_UP : S.BREAKOUT_DOWN, rule: 9, at, timeframe: "10m", bar, detail });
+      return;
+    }
     // Arrow 7: a finished 10m close beyond the old best.
     const beyond = move.direction === "UP" ? bar.close > move.best : bar.close < move.best;
     updateBest(move, bar);

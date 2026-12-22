@@ -379,3 +379,25 @@ test("breakoutMarginPts: 10% of a wide box beats 2 pts", async () => {
   assert.equal(breakoutMarginPts({ low: 7000, high: 7010 }), 2);
   assert.equal(breakoutMarginPts({ low: 7000, high: 7030 }), 3);
 });
+
+test("arrow 9 (owner Dec 22 2026): FADING or FAILED_BREAKOUT breaks the other way past the other edge", () => {
+  const base = [
+    k(0, 7005, 7010, 7001, 7004), k(1, 7004, 7009, 7000, 7006), k(2, 7006, 7008, 7002, 7003), k(3, 7003, 7009, 7001, 7007),
+  ]; // box 7000-7010, margin 2
+  const run = (extra) => {
+    const ten = [...base, ...extra];
+    return resolveEngine29EsActiveMoveV3({ bars10m: ten, bars30m: thirtyFrom(ten), contract: "ESH7", now: S + ten.length * M10 + MIN, sessionOpen: always });
+  };
+  // FAILED_BREAKOUT (up failed) -> close 2 below the bottom -> BREAKOUT_DOWN, same box
+  const f = run([k(4, 7007, 7014, 7006, 7013), k(5, 7013, 7013, 7004, 7005), k(6, 7005, 7006, 6996, 6998)]);
+  assert.equal(f.state, "BREAKOUT_DOWN");
+  assert.deepEqual([f.box.low, f.box.high], [7000, 7010]);
+  assert.equal(f.transitions.at(-1).rule, 9);
+  // ... but 1.75 below stays FAILED_BREAKOUT
+  assert.equal(run([k(4, 7007, 7014, 7006, 7013), k(5, 7013, 7013, 7004, 7005), k(6, 7005, 7006, 6997, 6998.25)]).state, "FAILED_BREAKOUT");
+  // FADING (up move gave back > half, still above the box) -> close 2 below the bottom -> BREAKOUT_DOWN
+  const g = run([k(4, 7007, 7014, 7006, 7013), k(5, 7013, 7030, 7013, 7028), k(6, 7028, 7028, 7012, 7013), k(7, 7013, 7013, 6996, 6998)]);
+  assert.equal(g.transitions.find((x) => x.to === "FADING") != null, true);
+  assert.equal(g.state, "BREAKOUT_DOWN");
+  assert.equal(g.transitions.at(-1).rule, 9);
+});
