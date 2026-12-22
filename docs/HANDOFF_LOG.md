@@ -1703,3 +1703,8 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+## 2026-12-22 — Engine 22 Wave Reader: the bot drives the Submicro card (DESIGN, switch OFF, NOT MERGED)
+- Owner 12:21 AZ: "yes he should kill line and stops"; 12:22 AZ: "I want the bot to run the Submicro card on its own, on closed 10-minute candles, and recount by itself when a count breaks. Grade every call after the close, turn repeated misses into lessons, and send me one short daily note. Micro and above stay mine for now. My word still wins any time."
+- Rule sheet `docs/engine22/BOT_DRIVES_CARDS_RULE_SHEET.md` (first commit), WAVE_RULES E8. Code `logic/engine22/lanes/botDrivesCardsV1.js`; switch `ENGINE22_BOT_DRIVES_CARDS` (Submicro only), OFF = byte-identical.
+- Replay 12/15–12/22 on closed 10m bars: 0–6 bot breaks a day, gate KILLED 0–50 min a day by the bot (owner-card path today: 0 min, stop line removed).
+- Waits on: owner yes on rule sheet §9 (each removed / weakened check) and §10 questions; Engine 3 Manager test; engine22-reviewer; owner "merge"; then the owner sets the switch in Render.

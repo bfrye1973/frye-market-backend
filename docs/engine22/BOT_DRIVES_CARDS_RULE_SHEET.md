@@ -88,12 +88,12 @@ One kill line on the card at a time (`killRule`, 10m close, watched from `armedF
 ## 7. Log, alerts, grading (owner 12:22 "Grade every call after the close … one short daily note")
 - **Log (append-only, server disk):** `<dir of the transition store>/engine22-bot-cards/calls-YYYY-MM-DD.jsonl` (or
   `ENGINE22_BOT_CARDS_DIR`), one line per bot call: NEW_WAVE, MERGED, WAVE_END_CANDIDATE, BREAK, RECOUNT (ids are stable; a call is
-  written once). Live evaluations only.
+  written once). Live evaluations only, from the first live run with the switch on (the history the first run replays is not logged).
 - **Alerts:** each bot change of a wave or of the kill line (NEW_WAVE, MERGED, BREAK, RECOUNT) = one phone line through the existing
   Engine 22 alert path (`ENGINE22_TRANSITION_ALERTS_ENABLED`, Pushover, deduped on disk). Only calls from the last 20 min alert
   (nothing old on the first run). The gate's own KILLED alert is unchanged.
-- **Grading (after the close, code):** once a day at or after 14:15 AZ the server grades that day's calls on the day's closed 10m bars and
-  writes `grades-YYYY-MM-DD.json` (once). Per call: **RIGHT / EARLY / LATE / WRONG / OPEN**
+- **Grading (after the close, code):** once a day at or after 14:15 AZ the server grades every call made since the last grading (so the
+  overnight session is included; at most 4 days back) on closed 10m bars and writes `grades-<degree>-YYYY-MM-DD.json` (once). Per call: **RIGHT / EARLY / LATE / WRONG / OPEN**
   - NEW_WAVE / RECOUNT: WRONG = a 10m close past its kill line before the wave moved >= 6.00 pts its way; RIGHT = it moved >= 6.00 pts its
     way first; LATE = right, but labelled more than 60 min after the wave's start bar.
   - WAVE_END_CANDIDATE: RIGHT = the next wave was labelled (0.382 pullback) before price went > 3.00 past the candidate; EARLY = price went
@@ -112,10 +112,40 @@ One kill line on the card at a time (`killRule`, 10m close, watched from `armedF
 `expectedNext`, `next` (one row), `publishFromUtc` / `publishedAtUtc` (the bot's last change), `contractRoll`, `ownerDecision` (the owner
 start), and `displayPrice` on every price object. New: `botDriven` (start, legs, rule checks, breaks, candidates, freshness).
 Dropped (owner-count fields the bot does not own): the owner card's mustHold / invalidation / parent lines / scalars. Readers:
-Engine 3 v7 `readSubmicroCard`, Engine 29 `readSubmicroLevels`, Engine 3 v8 (via the shared reader), Engine 6 advisory, Engine 27, the
-count gate, count health, stand-down, the two-lane reader block (its bot side = this count; no disagreement flag on a bot-driven
-degree), the chart current-card nodes. The card-readers guard covers bot-driven cards.
+Engine 3 v7 `readSubmicroCard`, Engine 29 `readSubmicroLevels`, Engine 3 v8 (via the shared reader), Engine 6 advisory, the count gate, count health, stand-down, the two-lane reader block (its bot side = this count; no disagreement flag on a bot-driven
+degree), the chart current-card nodes. The card-readers guard covers bot-driven cards. Engine 27 does not read this card (§10.4).
 
-## 9. Never
+## 9. Checks removed, bypassed or weakened (switch ON only; each needs the owner's yes by itself)
+1. **P10.4 "OK only when the owner confirms a new count"** — for Submicro the gate goes back to OK after the bot's own recount (one closed
+   10m bar after the break), not after an owner recount (owner 12:22 "recount by itself when a count breaks").
+2. **P5.5 child-start break** — a 10m close past the start of the bot's next wave (e.g. below the C end while W1 runs, below the A end
+   while B runs) merges the waves; it does not stop trades (owner 12:21 example "on a B UP, a close below the A end = C under way").
+3. **E7 rule 6 "only the Recorder changes cards"** — the bot changes the Submicro card itself.
+4. **The owner card's own Submicro lines are not on the published card:** its `mustHold` / `invalidation` / `readerInvalidation` (today a
+   10m close above 7434.50 ESH7, "alert; not a stop"), `parentMustHold` (6922.25) and its owner-removed stop line. The bot's kill line
+   takes their place. (The owner line is the bot's first kill line while the owner's own wave is the leading wave.)
+5. **Engine 3's reader line** (`readerInvalidation`) becomes the bot's kill line, which moves as the bot's count moves (tighter or looser
+   than the owner's).
+6. **P4 bear case first / owner confirm** — unchanged: the bot never confirms a wave end; it only labels the next wave on the 0.382 rule.
+Added blocks (not removals): the bot's kill line is a real stop (today the owner's Submicro stop line is removed, `ownerRemoved`), and
+a bot break kills the gate for at least one bar.
+
+## 10. Open questions for the owner (asked, not assumed)
+1. A flat B that closes past the A start (P1.4 allows it up to 161.8 %) is a **kill + recount** here (the count's own start broken). Keep?
+2. Recount leading candidate = A in the break direction (P14). Should a break of the owner's own start rank "the owner's prior wave
+   still extending" first instead?
+3. Replay 12/15–12/22 (closed 10m bars, synthetic store): 3–6 bot breaks a day, gate KILLED 10–50 min a day by the bot (today: 0 min,
+   the owner removed the stop line). Is that cost OK before the switch goes on?
+4. Engine 27 reads `currentWavelength.degrees.submicro.ownerSubmicroCDown` (`logic/engine27/v2/buildWorkingSevenDegrees.js:22`), not this
+   card, so it does not see the bot-driven count. Hand to the Engine 27 lead? (This PR does not touch Engine 27 code.)
+5. The A11 owner transition rules (`applyOwnerTransitionsV1`) still run on the owner cards; a pending A11 kill naming Submicro would
+   also count against the bot's card in the gate (`countGateV1.js`, A11 block). Keep, or should the bot's degree ignore A11 rules?
+
+6. **E6 alarm on every bot break.** In the break window the card says count void (`countVoid`) and the gate is KILLED, so the existing
+   E1 health (DEAD), the P16 stand-down and its E6 emergency reminder ("COUNT DEAD — your answer needed, tap Acknowledge") fire as for any
+   dead count, until the recount one bar later ends the episode. This PR does not change that (no safeguard removed). Replay: 0–6 times a
+   day. Keep, or should a bot break be AT RISK (no emergency alarm) because the bot answers it itself?
+
+## 11. Never
 - Never writes `owner-anchors.json`; never changes Micro / Minute / Minor; never confirms a wave end; never says buy or sell.
 - The switch off = the server output is byte-identical to today (test).

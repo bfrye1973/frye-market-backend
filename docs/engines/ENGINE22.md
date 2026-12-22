@@ -120,6 +120,14 @@ SHADOW, research only: describes, never says buy / sell / long / short / GO, cre
 | `ENGINE22_WAVE_READER_TIMEOUT_MS` / `_POLL_MS` / `_DIR` | 240000 / 30000 / disk | API timeout, event poll, log folder |
 | `ENGINE22_WAVE_READER_ALERT_COOLDOWN_MIN` | 60 | per-degree cooldown for CONFLICT / REACTION phone lines |
 
+## Bot drives the Submicro card (E8; owner 12/22 12:21–12:22 AZ) — DESIGN, switch OFF
+- Owner 12/22 12:22 AZ: "I want the bot to run the Submicro card on its own, on closed 10-minute candles, and recount by itself when a count breaks. Grade every call after the close, turn repeated misses into lessons, and send me one short daily note. Micro and above stay mine for now. My word still wins any time." (12:21: "yes he should kill line and stops".)
+- Switch `ENGINE22_BOT_DRIVES_CARDS` (Render env, owner sets it): `off` / unset = today's cards, byte-identical; `submicro` = the Submicro card is the bot's count. Other names are ignored (Micro / Minute stay owner-driven).
+- Code `services/core/logic/engine22/lanes/botDrivesCardsV1.js`, wired in `buildEngine22WaveStrategy.js` before the count gate. Rule sheet `docs/engine22/BOT_DRIVES_CARDS_RULE_SHEET.md`, WAVE_RULES E8.
+- Server disk (`<transition store dir>/engine22-bot-cards/` or `ENGINE22_BOT_CARDS_DIR`): `state-submicro.json` (recounts per owner card), `calls-YYYY-MM-DD.jsonl` (append-only calls), `grades-submicro-YYYY-MM-DD.json` (after 14:15 AZ). Phone: existing Engine 22 alert path (`ENGINE22_TRANSITION_ALERTS_ENABLED`).
+- The bot's kill line feeds the C1 gate: with the switch on a bot kill stops new trades, including the Strategy 1 Ironbeam mirror, until its recount on the next closed 10m bar.
+- Learner CLI: `node services/core/scripts/engine22BotCardsScorecard.js --dir <dir> --bars <bars.json>`.
+
 ## Team (owner decision 2026-11-30)
 Manager: Claude (`.claude/agents/engine22-manager.md`). Developers: **Wave Reader** (pivots, counts, rules, Fib, invalidation) **Scorer/Calibrator** (guideline score, forecast ledger, outcomes, calibration) and **Recorder** (one owner-anchor file, card + Sheet sync every 2 h in session and after the close). **Independent reviewer** checks every PR head. Status and queue: `docs/engine22/STATE.md`. Decisions: `docs/engine22/OWNER_DECISIONS.md`.
 

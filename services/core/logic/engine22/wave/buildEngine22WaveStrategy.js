@@ -67,6 +67,7 @@ import { buildMicroW2W3TransitionFibs } from "../microV2/buildMicroW2W3Transitio
 import { buildCurrentCardChartV1 } from "../chart/buildCurrentCardChartV1.js";
 import { buildTwoLaneCardsV1, withLanesOnCardsV1, botLaneAlertEventsV1 } from "../lanes/buildTwoLaneCardsV1.js";
 import { latestAiWaveReadV1 } from "../lanes/aiReadSourceV1.js";
+import { applyBotDrivesCardsV1, withBotDrivenLaneV1 } from "../lanes/botDrivesCardsV1.js";
 import {
   mergeEngine22MicroSequenceState,
   persistEngine22MicroWaveRuntimeState,
@@ -1995,6 +1996,7 @@ export function buildEngine22WaveStrategy(input = {}) {
   let standDown = null; // P16: set only for ES futures (owner layer evaluated)
   let countHealth = null; // E1 (owner 12/15): card health, separate from the gate
   let twoLaneCards = null; // owner 12/22: OWNER lane + BOT lane on the Micro / Submicro cards (evidence only; never the gate)
+  let botDrivenCards = null; // owner 12/22 12:22 AZ (WAVE_RULES E8): the bot drives the Submicro card; only when ENGINE22_BOT_DRIVES_CARDS is on
 
   // Owner-facing Fibonacci touch memory is independent from canonical wave
   // permission, lifecycle, execution and replay. ES quote and existing 10m
@@ -2040,6 +2042,19 @@ export function buildEngine22WaveStrategy(input = {}) {
     currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
     if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
+    // E8 (owner 12/22 12:21-12:22 AZ; docs/engine22/BOT_DRIVES_CARDS_RULE_SHEET.md): for the degrees in ENGINE22_BOT_DRIVES_CARDS the
+    // card the gate, health, stand-down and every reader see is the bot's count (its kill line stops new trades). Switch off = this
+    // returns the same object and does nothing (byte-identical). The owner cards stay the two-lane OWNER lane.
+    const ownerCardsForLanes = currentWavelength?.ownerNov29LowerDegree ?? null;
+    let botDriveAlertEvents = [];
+    {
+      const bd = applyBotDrivesCardsV1({currentWavelength, bars10m:ownerIn.bars10m, evaluationTimeMs:context.evaluationTimeMs,
+        barTranslation:ownerIn.barTranslation ?? null, contractsMatch:ownerIn.contractsMatch !== false, env:input?.env ?? process.env,
+        transitionStorePath, nowMs:input?.nowMs ?? Date.now(), symbol:context.symbol});
+      currentWavelength = bd.currentWavelength;
+      botDrivenCards = bd.summary;
+      botDriveAlertEvents = bd.alertEvents;
+    }
     // Rule C1 count gate (WAVE_RULES.md P10): OK / KILLED / UNKNOWN from the owner cards (kill lines), A11 kills, the
     // contract guard and the closed 10m bars. Kills persist per count; removes permission only. Never throws.
     countGate = applyCountGateV1({
@@ -2077,16 +2092,21 @@ export function buildEngine22WaveStrategy(input = {}) {
     // Two-lane cards (owner 12/22 ~10:00 AZ; docs/engine22/TWO_LANE_CARDS_RULE_SHEET.md): built after the gate, health and stand-down
     // from the same closed 10m bars (owner levels' contract); reads the cards, changes none of them, never feeds the gate.
     try {
-      twoLaneCards = buildTwoLaneCardsV1({cards:currentWavelength?.ownerNov29LowerDegree ?? null, bars10m:ownerIn.bars10m,
+      twoLaneCards = buildTwoLaneCardsV1({cards:ownerCardsForLanes, bars10m:ownerIn.bars10m,
         evaluationTimeMs:context.evaluationTimeMs, barTranslation:ownerIn.barTranslation ?? null, contractsMatch:ownerIn.contractsMatch !== false,
         aiWaveRead:input?.engine22AiWaveRead !== undefined ? input.engine22AiWaveRead : latestAiWaveReadV1(), symbol:context.symbol});
+      // E8: on a bot-driven degree the lane's bot side is the driven count (no disagreement flag; the card is the bot's).
+      if (botDrivenCards?.available && twoLaneCards?.available) for (const d of botDrivenCards.degrees ?? []) {
+        const dc = currentWavelength?.ownerNov29LowerDegree?.[d];
+        if (dc?.botDriven && twoLaneCards.degrees?.[d]) twoLaneCards = {...twoLaneCards, degrees:{...twoLaneCards.degrees, [d]:withBotDrivenLaneV1(twoLaneCards.degrees[d], dc, twoLaneCards.degrees[d].displayPlus)}};
+      }
     } catch (error) {
       twoLaneCards = {schema:"engine22.twoLaneCards.v1", available:false, reason:`TWO_LANE_ERROR: ${error?.message || error}`};
     }
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;
       dispatchTransitionAlertsV1({
-        laneEvents:botLaneAlertEventsV1(twoLaneCards),
+        laneEvents:botDriveAlertEvents.length ? [...botLaneAlertEventsV1(twoLaneCards), ...botDriveAlertEvents] : botLaneAlertEventsV1(twoLaneCards),
         ownerTransitions:cwForAlerts?.ownerTransitions ?? null,
         cards:cwForAlerts?.ownerNov29LowerDegree ?? null,
         countGate,
@@ -2470,6 +2490,8 @@ export function buildEngine22WaveStrategy(input = {}) {
     ...(twoLaneCards ? {twoLaneCards:{schema:twoLaneCards.schema, available:twoLaneCards.available === true, reason:twoLaneCards.reason ?? null,
       degreeOrder:twoLaneCards.degreeOrder ?? [], evaluatedAtUtc:twoLaneCards.evaluatedAtUtc ?? null, policy:twoLaneCards.policy ?? null,
       readPath:"currentWavelength.ownerNov29LowerDegree.<degree>.lanes", evidenceOnly:true, noExecution:true, noPermissionCreated:true}} : {}),
+    // E8 (owner 12/22): which cards the bot drives (only when ENGINE22_BOT_DRIVES_CARDS is on; absent = switch off).
+    ...(botDrivenCards ? {botDrivenCards} : {}),
     // Rule C1 count gate (owner 12/07): Engine 6 reads countGate.status; anything but OK (or missing) = no new trades.
     // Engine 22 removes permission only; it never creates it.
     countGate,

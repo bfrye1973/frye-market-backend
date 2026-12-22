@@ -912,6 +912,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       standDown,
       countHealth: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countHealth ?? null,
       twoLaneCards: twoLaneSection(cw),
+      botDrivenCards: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.botDrivenCards ?? null,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -1029,6 +1030,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         countHealth: state.countHealth ?? null,
         // Owner 12/22 two-lane cards (Micro / Submicro): reader blocks, evidence only (only when the snapshot has them).
         ...(state.twoLaneCards ? { twoLaneCards: twoLaneView(state.twoLaneCards, nowMs) } : {}),
+        // E8 (owner 12/22 12:22 AZ): which cards the bot drives (only when ENGINE22_BOT_DRIVES_CARDS is on).
+        ...(state.botDrivenCards ? { botDrivenCards: state.botDrivenCards } : {}),
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",
