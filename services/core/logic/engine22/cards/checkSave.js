@@ -7,7 +7,7 @@ import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
 import {azText, azTime, countInForce, validateFile} from "./countFile.js";
 import {knownPoints, namedPoints} from "./countPoints.js";
-import {closedPast} from "./lines.js";
+import {lineFindings} from "./proofLines.js";
 import {comparableFromMs, contractAt, convertPrice} from "./priceFrame.js";
 import {DEGREES, DEGREE_NAMES, money} from "./waveNames.js";
 
@@ -75,17 +75,6 @@ export function checkChange({doc, before, fresh, look, boxes, asIdea = false}) {
   return {reasons, notChecked, lookAgain, pack};
 }
 
-/** The prove and kill lines of one idea against price. */
-function lineFindings(idea, {contract, lastClose}, rolls) {
-  const out = [];
-  for (const k of ["prove", "kill"]) {
-    const l = idea[k];
-    if (!l || !["ABOVE", "BELOW"].includes(l.side) || typeof l.price !== "number" || !Number.isInteger(l.price * 4)) { out.push(`it has no usable ${k} line (price, contract, ABOVE or BELOW)`); continue; }
-    const price = convertPrice(l.price, l.contract, contract, rolls);
-    if (lastClose !== null && closedPast(lastClose, {side: l.side, price})) out.push(`the last candle already closed ${money(lastClose)} ${l.side.toLowerCase()} its ${k} line ${money(price)}`);
-  }
-  return out;
-}
 /** Is the old count really broken, and is no idea of it still alive? Returns the reasons and the memory after this moment's build. */
 function maySendIdeas(before, degrees, about, look) {
   const mem = trial(look.memory), now = buildWith(before, look, mem), reasons = []; // the build fills in what died up to now
@@ -98,8 +87,8 @@ function maySendIdeas(before, degrees, about, look) {
 /** Ideas (the Broken Count Rule): each one is checked as if it were the count, with every check a count gets. Then: are the prove and kill
  *  lines still ahead of price, and was this same idea already dead? */
 export function checkIdeas({ideas, doc, before, sets, about, revision, look}) {
-  const degrees = sets.map(s => s.degree), {reasons, deadIds} = maySendIdeas(before, degrees, about, look), notChecked = [], inForce = d => countInForce(before, d, look.nowMs).count;
-  if (reasons.length) return {reasons, notChecked};
+  const degrees = sets.map(s => s.degree), {reasons, deadIds} = maySendIdeas(before, degrees, about, look), notChecked = [], lookAgain = [], inForce = d => countInForce(before, d, look.nowMs).count;
+  if (reasons.length) return {reasons, notChecked, lookAgain};
   ideas.forEach((idea, i) => {
     const say = list => reasons.push(...list.map(x => `idea ${i + 1}: ${x}`));
     if (typeof idea.name !== "string" || !idea.name.trim()) say(["it has no name"]);
@@ -107,13 +96,16 @@ export function checkIdeas({ideas, doc, before, sets, about, revision, look}) {
     const seen = checkChange({doc: {...doc, ideas: before.ideas ?? [], counts: [...before.counts, ...counts]}, before, fresh: counts, look, boxes: idea.boxes, asIdea: true});
     say(seen.reasons); notChecked.push(...seen.notChecked);
     if (seen.reasons.length) return;
-    say(lineFindings(idea, look, doc.rolls));
+    lookAgain.push(...(seen.lookAgain ?? []));
+    const lines = lineFindings(idea, look, doc.rolls);
+    say(lines.bad);
+    if (about.madeBy === "bot") say(lines.notSwing); else lookAgain.push(...lines.notSwing.map(x => `idea ${i + 1}: ${x}`));
     for (const c of counts) for (const s of (before.ideas ?? []).filter(s => s.forCount === inForce(c.degree)?.id)) (s.list ?? []).forEach((x, n) => {
       if (deadIds.has(`${s.id}#${n + 1}`) && readingKey({...x.count, degree: c.degree}, doc.rolls) === readingKey(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
     });
   });
   if (!reasons.length) reasons.push(...ideasOnCards(doc, sets, look));
-  return {reasons: [...new Set(reasons)], notChecked};
+  return {reasons: [...new Set(reasons)], notChecked, lookAgain};
 }
 /** The real thing: every idea must also be usable on the card it will be shown on. */
 function ideasOnCards(doc, sets, look) {

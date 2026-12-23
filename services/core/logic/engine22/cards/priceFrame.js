@@ -35,6 +35,7 @@ export function convertPrice(price, from, to, rolls) {
   for (let i = a; i > b; i--) q -= quarter(s[i - 1].points);
   return q / 4;
 }
+export const knownContract = (name, rolls) => chain(rolls).includes(name);
 /** A converted price may only be compared with candles that started after the last contract change in between. */
 export function comparableFromMs(from, to, rolls) {
   if (from === to) return -Infinity;

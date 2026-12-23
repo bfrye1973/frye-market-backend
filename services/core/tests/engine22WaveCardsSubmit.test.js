@@ -169,7 +169,7 @@ test("bot counts that are nearly right are refused, and nothing changes", t => {
     ["no time", with_({points: [A0, A1, pt(B3, {at: "2026-12-23"})]}), /time is missing/],
     ["the December contract by mistake", with_({points: [A0, A1, pt(B3, {contract: "ESZ6"})]}), /./],
     ["prove line already passed", ideas([{...DOWN, prove: line(7390, "BELOW")}]), /already closed/],
-    ["lines the wrong way round", ideas([{...DOWN, prove: line(7300, "BELOW"), kill: line(7290, "BELOW")}]), /already closed|cross/],
+    ["lines the wrong way round", ideas([{...DOWN, prove: line(7353.75, "BELOW"), kill: line(7344.25, "BELOW")}]), /cross/],
     ["no kill line", ideas([{...DOWN, kill: undefined}]), /no usable kill line/],
     ["one good idea and one bad", ideas([DOWN, {...STILL, boxes: undefined}]), /idea 2: /],
     ["four ideas", ideas([DOWN, DOWN, STILL, STILL]), /1 to 3 ideas/],
@@ -404,4 +404,22 @@ test("a contract change goes in through the same door, from Brian only; the same
   const later = ms("2026-12-23 08:02"), june = all.map(b => (b.time * 1000 < ms("2026-12-23 07:30") ? b : {...b, open: b.open + 60.25, high: b.high + 60.25, low: b.low + 60.25, close: b.close + 60.25}));
   const c = show(later, june, {barContract: "ESM7"}).cards;
   for (const d of ["micro", "submicro"]) assert.deepEqual([prices(c[d]), c[d].wrongIf.price, c[d].status], [BOXES[d].map(p => p + 60.25), 7466.75, "RUNNING"]);
+});
+test("rule 22: the lines of a bot idea sit on the high or low of a finished swing that still stands; Brian's are only remarked on", t => {
+  const {send, storePath} = setup(t), not = /line .* is not the (high|low) of a finished swing that price has not closed past/;
+  const cases = [
+    ["a price near the last one, no swing there", {prove: line(7384, "BELOW")}, NOW, /proven-if line 7384\.00 is not the low/],
+    ["a tick off the real low", {prove: line(7353.5, "BELOW")}, NOW, /proven-if line 7353\.50 is not the low/],
+    ["a dead-if line that is no swing", {kill: line(7407, "ABOVE")}, NOW, /dead-if line 7407\.00 is not the high/],
+    ["a swing price already closed past", {kill: line(7398.75, "ABOVE")}, NOW, not],
+    ["7406.50 before the candle after it finished", {}, ms("2026-12-23 06:42"), /dead-if line 7406\.50 is not the high/],
+    ["a contract that is not on file", {kill: {...DOWN.kill, contract: "ESH9"}}, NOW, /its kill line names the contract ESH9, which is not on file; the cards are ESH7/],
+    ["no contract", {prove: {...DOWN.prove, contract: undefined}}, NOW, /its prove line names the contract \(none\)/],
+  ];
+  for (const [name, o, at, why] of cases) { const r = send(ideas([{...DOWN, ...o}]), at); assert.match(r.reasons?.join(" | ") ?? "accepted", why, name); assert.equal(readCounts({storePath}).revision, 1, name); }
+  const his = send({author: "owner", words: "try this", status: "NOT_PROVEN", replaces: FORCE, ideas: [{...DOWN, prove: line(7384, "BELOW")}]});
+  assert.equal(his.reasons, undefined);
+  assert.match(his.lookAgain.join(), /idea 1: its proven-if line 7384\.00 is not the low/);
+  const two = setup(t);
+  assert.equal(two.send(ideas([STILL, DOWN])).reasons, undefined, "7406.50 and 7353.75 are both real swings");
 });
