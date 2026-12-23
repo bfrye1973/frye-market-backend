@@ -14,8 +14,9 @@
 import fs from "node:fs";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
 import {buildWith, checkChange, checkIdeas, lookAt} from "./checkSave.js";
-import {countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
+import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
 import {brianPointsOf, keepsCount} from "./countPoints.js";
+import {CHANGE, COUNT, shapeProblems} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES, INTRADAY, isIntraday} from "./waveNames.js";
 
 export const DEFAULT_STORE_PATH = `${DEFAULT_DIR}/engine22-wave-counts.json`;
@@ -72,6 +73,7 @@ function refuseCaller(change) {
   if (!["owner", "bot"].includes(change?.by)) return no("the save does not say who made it");
   if (change.by === "owner") return change.words?.trim?.() ? null : no("the save does not carry Brian's words");
   if (!change.reason?.trim?.()) return no("the bot did not say why");
+  if (change.words || change.saidAz) return no("the bot cannot send words of Brian's");
   const notBots = (change.counts ?? []).filter(c => !INTRADAY.includes(c?.degree));
   if (notBots.length) return no(...notBots.map(c => `only Brian counts ${DEGREE_NAMES[c?.degree] ?? "that wave"}: the bot may only write Submicro and Micro`));
   return change.roll ? no("only Brian approves a contract change") : null;
@@ -117,8 +119,11 @@ export function saveCounts({storePath, change, basedOn, bars10m, barContract, me
   try {
     if (!storePath) return no("there is no disk to save counts on");
     if (!memory) return no("the memory of broken counts was not given");
+    const odd = shapeProblems(change, CHANGE, "the save");
+    if (odd.length) return no(...odd);
     const stop = refuseCaller(change) ?? refuseShape(change);
     if (stop) return stop;
+    if (change.roll) change = {...change, roll: {...change.roll, approvedBy: "owner", approvedOn: azText(nowMs).slice(0, 10)}}; // only his own save gets this far
     io.mkdirSync(storePath.slice(0, Math.max(1, storePath.lastIndexOf("/"))), {recursive: true});
     return withLock(io, storePath, () => {
       const now = readCounts({storePath, lastRevision: memory.data.countRevision ?? 0, io}), before = now.document;
@@ -153,8 +158,7 @@ export function undoLastCount({storePath, by, who = null, words = null, reason =
     const counts = h.changes.map(c => {
       const old = now.document.counts.find(x => x.id === c.oldCount);
       if (!old) return {degree: c.degree, blank: true};
-      const {id: _i, madeBy: _m, words: _w, saidAz: _s, reason: _r, savedBy: _b, publishFromUtc: _p, replaces: _q, brianPoints: _h, ...what} = old;
-      return what;
+      return Object.fromEntries(Object.entries(old).filter(([k]) => Object.hasOwn(COUNT, k)));
     });
     // An undo repeats counts that were already accepted, so there are no boxes from the caller to compare.
     const boxes = boxesOf({counts, words, reason, doc: now.document, bars10m, barContract, nowMs, memory});

@@ -86,7 +86,8 @@ export function countProblem(c, doc) {
     const bad = pointProblem(c.lastMove?.[k], `the ${n} of the move wave A is measured on`, doc, publishMs, {});
     if (bad) return bad;
   }
-  if (c.lastMove?.inside !== undefined) {
+  if (c.lastMove && !text(c.lastMove.label)) return problem(4, "the move wave A is measured on has no name");
+  if (c.lastMove?.inside !== undefined && c.lastMove?.inside !== null) {
     const need = c.lastMove.finished ? PATTERNS[c.lastMove.finished]?.length - 1 : null;
     if (!Array.isArray(c.lastMove.inside) || c.lastMove.inside.length !== need) return problem(12, "the last move does not have the right number of turns inside");
     for (const [i, p] of c.lastMove.inside.entries()) { const bad = pointProblem(p, `turn ${i + 1} inside the last move`, doc, publishMs, {}); if (bad) return bad; }

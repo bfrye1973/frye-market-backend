@@ -15,6 +15,8 @@
 //   counts: {micro?: COUNT, submicro?: COUNT, ...}                     for CURRENT and PROVEN
 //   ideas: [{name, prove: LINE, kill: LINE, counts: {micro?: COUNT, submicro?: COUNT}, boxes: {micro?: [6], submicro?: [6]}}]   1 to 3, for NOT_PROVEN
 //   pickIdea: 1 | 2 | 3                                                instead of counts: take that idea (Brian: any; the bot: only the proven one)
+//   roll: {from, to, points, feedSwitchUtc}                            instead of counts: a contract change (Brian only). Every price moves by
+//                                                                      `points` on the cards from the moment the feed switches
 //   boxes: {micro?: [6], submicro?: [6]}                               the six prices the bot worked out itself (needed from the bot)
 // }
 // COUNT = {pattern: "1-5" | "A-B-C", direction: "UP" | "DOWN" (of wave 1 or A), points: [POINT, ...], parent: {degree, wave}, lastMove?, correction?,
@@ -29,6 +31,7 @@ import {buildWaveCards} from "./buildWaveCards.js";
 import {defaultMemoryPath, openMemory} from "./cardMemory.js";
 import {countInForce} from "./countFile.js";
 import {boxesOf, defaultStorePath, lostMemory, readCounts, saveCounts} from "./countStore.js";
+import {shapeProblems, SUBMISSION} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES} from "./waveNames.js";
 import {ZONE_FILE} from "./zones.js";
 
@@ -41,6 +44,8 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
   try {
     const s = submission;
     if (!isObj(s)) return refuse("there is no submission");
+    const odd = shapeProblems(s, SUBMISSION, "the submission");
+    if (odd.length) return refuse(...odd);
     if (!["owner", "bot"].includes(s.author)) return refuse("the submission does not say who made it");
     if (!STATUSES.includes(s.status)) return refuse(`the status must be one of ${STATUSES.join(", ")}`);
     const memory = openMemory({file: memoryPath === undefined ? defaultMemoryPath(env) : memoryPath, io});
@@ -56,7 +61,10 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const before = build(now.document); // also takes any break up to this minute into the memory
 
     let counts = {}, boxes = s.boxes;
-    if (s.status === "NOT_PROVEN") {
+    if (s.roll) {
+      if (s.author !== "owner") return refuse("only Brian approves a contract change");
+      if (s.status !== "CURRENT" || s.counts || s.ideas || picked) return refuse("send a contract change on its own");
+    } else if (s.status === "NOT_PROVEN") {
       if (!Array.isArray(s.ideas) || !s.ideas.length || s.counts || picked) return refuse("NOT_PROVEN needs ideas, and nothing else");
     } else if (s.ideas) return refuse("ideas are always NOT_PROVEN");
     else if (picked) {
@@ -71,7 +79,7 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     }
     const cards = s.status === "NOT_PROVEN" ? [...new Set(s.ideas.flatMap(i => Object.keys(i?.counts ?? {})))] : Object.keys(counts);
     const strange = cards.filter(d => !DEGREES.includes(d));
-    if (!cards.length || strange.length) return refuse(strange.length ? `${strange.join(", ")} is not one of the six wave sizes` : "the submission names no card");
+    if ((!cards.length && !s.roll) || strange.length) return refuse(strange.length ? `${strange.join(", ")} is not one of the six wave sizes` : "the submission names no card");
     for (const d of cards) if ((s.replaces?.[d] ?? null) !== (inForce(d)?.id ?? null)) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${inForce(d)?.id ?? "none"}, not ${s.replaces?.[d] ?? "none"}. Look again and resend`);
     // The status must be true, so nobody downstream can be told a wrong one.
     if (s.status === "PROVEN" && s.author === "bot") {
@@ -85,14 +93,15 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const kept = memory.save(); // the breaks just seen must be on disk before the count they belong to is replaced
     if (!kept.saved && !kept.spareSaved) return refuse(`${memory.note}. Nothing was changed`);
     const saved = saveCounts({storePath: store, basedOn: now.revision, bars10m, barContract, memory, nowMs, io,
-      change: {by: s.author, who: s.who ?? null, words: s.words, saidAz: s.saidAz, reason: s.reason, boxes, ideas: s.ideas ?? [], counts: Object.entries(counts).map(([degree, c]) => ({...c, degree}))}});
+      change: {by: s.author, who: s.who ?? null, words: s.words, saidAz: s.saidAz, reason: s.reason, boxes, roll: s.roll, ideas: s.ideas ?? [], counts: Object.entries(counts).map(([degree, c]) => ({...c, degree}))}});
     if (!saved.ok) return refuse(...saved.reasons);
     const after = readCounts({storePath: store, io});
+    memory.rolls = after.document.rolls;
     const pack = build(after.document);
     memory.data.countRevision = Math.max(memory.data.countRevision ?? 0, saved.revision);
     memory.save();
     return {accepted: true, revision: saved.revision, startsAtUtc: saved.startsAtUtc, counts: saved.counts, ideas: saved.ideas, notChecked: saved.notChecked ?? [], lookAgain: saved.lookAgain ?? [], note: saved.note,
-      memory: {status: memory.status, note: memory.note ?? null}, cards: Object.fromEntries(cards.map(d => [d, pack.cards[d].text])), pack, tookMs: took()};
+      memory: {status: memory.status, note: memory.note ?? null}, cards: Object.fromEntries((s.roll ? DEGREES : cards).map(d => [d, pack.cards[d].text])), pack, tookMs: took()};
   } catch (err) { return refuse(`the count could not be submitted (${err?.message ?? err})`); }
 }
 function zones(io, file) { try { return io.readFileSync(file, "utf8"); } catch { return null; } }

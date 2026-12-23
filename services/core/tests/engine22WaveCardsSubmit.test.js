@@ -372,3 +372,36 @@ test("the starting counts use the Primary wave 1 top Brian confirmed (the owner 
   assert.deepEqual(counts.filter(c => c.degree === "primary").map(c => c.points[1].price), [top, top]);
   assert.equal(counts.find(c => c.id === "submicro-20261217").lastMove.from.at, "2026-12-17 06:50");
 });
+test("a submission may only hold what belongs there, and not more than it needs", t => {
+  const {send, storePath} = setup(t), micro = o => ideas([{...DOWN, counts: {...DOWN.counts, micro: {...MICRO, ...o}}}]);
+  const cases = [
+    ["a mark that says Brian counted it", micro({brianPoints: 3}), /does not belong there: brianPoints/],
+    ["a permission slipped in", micro({permission: "GO"}), /does not belong there: permission/],
+    ["a field on a point", micro({points: [A0, A1, {...B3, wick: true}]}), /does not belong there: wick/],
+    ["a field on a line", ideas([{...DOWN, prove: {...DOWN.prove, touch: true}}]), /does not belong there: touch/],
+    ["a field on the submission", ideas([DOWN], {live: true}), /does not belong there: live/],
+    ["a very long name", ideas([{...DOWN, name: "x".repeat(400)}]), /longer than 300 characters/],
+    ["a name that is not a text", ideas([{...DOWN, name: {a: 1}}]), /is not a text/],
+    ["a huge submission", ideas([DOWN], {reason: "x".repeat(50000)}), /too big/],
+    ["words of Brian's from the bot", ideas([DOWN], {words: "yes do it"}), /cannot send words of Brian's/],
+    ["a last move without a name", ideas([{...DOWN, counts: {micro: MICRO, submicro: {...SUB, lastMove: {...SUB.lastMove, label: undefined}}}}]), /the move wave A is measured on has no name/],
+  ];
+  for (const [name, s, why] of cases) { const r = send(s); assert.match(r.reasons?.join(" | ") ?? "accepted", why, name); assert.equal(readCounts({storePath}).revision, 1, name); }
+});
+test("a contract change goes in through the same door, from Brian only; the same boxes in the new contract", t => {
+  const {send, show, all, count} = setup(t), roll = {from: "ESH7", to: "ESM7", points: 60.25, feedSwitchUtc: "2026-12-23T14:30:00Z"}; // 07:30 AZ
+  assert.equal(send(owner()).reasons, undefined);
+  const change = o => ({author: "owner", words: "roll to June", status: "CURRENT", roll, ...o}), at = NOW + 60000;
+  assert.match(send(change({author: "bot", words: undefined, reason: "x"}), at).reasons.join(), /only Brian approves a contract change/);
+  assert.match(send(change({counts: {micro: MICRO}}), at).reasons.join(), /on its own/);
+  assert.match(send(change({roll: {...roll, from: "ESU7"}}), at).reasons.join(), /does not follow the one before it/);
+  assert.match(send(change({roll: {...roll, points: 60.1}}), at).reasons.join(), /quarter points/);
+  assert.match(send(change({roll: {...roll, feedSwitchUtc: "soon"}}), at).reasons.join(), /no switch time/);
+  const r = send(change(), at);
+  assert.equal(r.reasons, undefined);
+  assert.deepEqual([r.cards.micro.length > 0, prices(r.pack.cards.micro)], [true, BOXES.micro], "nothing moves before the switch");
+  assert.deepEqual([count().document.rolls.at(-1).approvedBy, count().document.rolls.at(-1).approvedOn, count().document.history.at(-1).words], ["owner", "2026-12-23", "roll to June"]);
+  const later = ms("2026-12-23 08:02"), june = all.map(b => (b.time * 1000 < ms("2026-12-23 07:30") ? b : {...b, open: b.open + 60.25, high: b.high + 60.25, low: b.low + 60.25, close: b.close + 60.25}));
+  const c = show(later, june, {barContract: "ESM7"}).cards;
+  for (const d of ["micro", "submicro"]) assert.deepEqual([prices(c[d]), c[d].wrongIf.price, c[d].status], [BOXES[d].map(p => p + 60.25), 7466.75, "RUNNING"]);
+});
