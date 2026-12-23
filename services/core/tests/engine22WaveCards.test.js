@@ -412,3 +412,8 @@ test("no typed prices, contracts or dates in the card code: a recount is data", 
     assert.doesNotMatch(code, /63\.75|ES[HMUZ]\d|\b[1-9]\d{3}\.\d{2}\b|20\d\d-\d\d-\d\d|Date\.parse\("\d/, name);
   }
 });
+test("a possible end that price went past is no longer shown as waiting to be confirmed", () => {
+  const c = C("submicro", {points: upTo(3), possibleEnd: P(1080, 25)});
+  assert.match(build(file([c]), bars(11, 59, 1060, {25: [1059, 1080, 1070]})).cards.submicro.text, /Possible end: 1080\.00.*Not confirmed/);
+  assert.match(build(file([c]), bars(11, 59, 1060, {25: [1059, 1080, 1070], 40: [1059, 1085, 1070]})).cards.submicro.text, /Price went past it, so the wave is still running/);
+});

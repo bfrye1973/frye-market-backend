@@ -9,7 +9,7 @@ function wavePart(c) {
   const out = [];
   if (c.status === "DONE" || c.end) out.push(`Went from ${money(c.start.price)} to ${money(c.end.price)}${at(c.end)}`);
   else out.push(`Started at ${money(c.start.price)}${at(c.start)}`);
-  if (c.possibleEnd) out.push(`Possible end: ${money(c.possibleEnd.price)}${at({...c.possibleEnd, exact: true})}. Not confirmed.`);
+  if (c.possibleEnd) out.push(`Possible end: ${money(c.possibleEnd.price)}${at({...c.possibleEnd, exact: true})}. ${c.possibleEnd.passed ? "Price went past it, so the wave is still running." : "Not confirmed."}`);
   if (c.levels.length) {
     out.push(`Boxes, measured on ${c.ruler.name}, ${money(c.ruler.points)} points (${money(c.ruler.from)} to ${money(c.ruler.to)}):`);
     for (const l of c.levels) out.push(`  ${l.ratio.toFixed(3)}  ${money(l.price)}${[l.touched ? `GREEN ${azHm(l.touch.atUtc)}` : null, l.notAllowed ? `NOT ALLOWED, ${l.notAllowedBecause}` : null, l.zone?.text ?? null, ...l.linesUpWith.map(x => x.text)].filter(Boolean).map(s => `  ${s}`).join("")}`);
