@@ -124,6 +124,13 @@ test("Brian's own small count that does not fit his new Minute is still refused 
   assert.equal(says(s.own(6, {micro: DOWN_A})), "accepted");
   assert.match(says(s.own(9, {minute: {...sent(minute()), points: [P(7300, -30), P(7430, 7)]}})), /would break the Micro card.*Micro starts before Minute wave 2/);
 }));
+test("rule 24 is about Micro and Submicro: Minute is still held against a broken Minor", () => both(turn => {
+  const build = o => buildWaveCards({document: document([minor({points: [P(7300, -30), P(START, 0)]}), minute({parent: {degree: "minor", wave: "2"}, direction: "DOWN", points: [P(START, 0)], ...o})], turn), bars10m: bars(PATH.slice(0, 5), turn), barContract: "BBB1", evaluationTimeMs: T0 + 5 * CANDLE + 90000, zonesText: null}).cards;
+  const fits = build({publishFromUtc: utc(4), pattern: "A-B-C", points: [P(7450, 1)], lastMove: {from: P(7380, -9), to: P(7450, 1), label: "x"}}), not = build({publishFromUtc: utc(4), points: [P(7450, 1)]});
+  assert.deepEqual([fits.minor.status, fits.minute.status, not.minute.status], ["BROKEN", "RUNNING", "PROBLEM"]);
+  assert.match(fits.minute.text, /Warning: Minor, the bigger wave, has a broken count\.(?! This)/);
+  assert.match(not.minute.text, /Minute is counted 1-5 inside Minor wave 2/);
+}));
 test("a Minute card with bad data: the bot may go on with Micro, which stays not settled", t => both(turn => {
   const s = server(t, turn, [minor(), minute({points: [P(7500, -30), P(START, 0)]})], PATH, 1);
   assert.equal(says(s.own(6, {micro: DOWN_A})), "accepted"); assert.equal(says(s.own(8, {submicro: B_UP})), "accepted");

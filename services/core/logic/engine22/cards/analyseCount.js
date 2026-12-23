@@ -5,7 +5,7 @@ import {azText, azTime, candleOf, utcMs} from "./countFile.js";
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
 import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumberInside, typeIsBrians, wavesInside} from "./shapeRules.js";
-import {DEGREES, DEGREE_NAMES, isPullback, money, rulerWave, startsCorrection, waveText} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, isIntraday, isPullback, money, rulerWave, startsCorrection, waveText} from "./waveNames.js";
 import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 
 const DAY = 24 * 3600000;
@@ -98,14 +98,14 @@ function wrongWay({degree, count, analysis}, wave, name) {
   return null;
 }
 /** Rules 5, 12 and 17: a card against the card of the wave it belongs to. Returns {problem}, {note}, {note, gone: true: a new look is needed}, or {}.
- *  bigger.broken (rule 24, Minute and up): that count was wrong, so its direction, shape and start say nothing about this one.
+ *  bigger.broken (rule 24, Minute and up): that count was wrong, so its direction, shape and start say nothing about a Micro or Submicro inside it.
  *  A bot count from before Brian counted the bigger wave again is no mistake when it does not fit the new one: it needs a new look. */
 export function familyProblem(small, bigger) {
   const p = small.count.parent;
   if (!p || !bigger?.analysis || bigger.count.blank) return {note: p ? `${DEGREE_NAMES[p.degree]} has no usable count to check against` : "the bigger wave it belongs to is not named"};
   const b = bigger.analysis.shape, mine = small.analysis, name = `${DEGREE_NAMES[p.degree]} ${waveText(p.wave)}`, a = mine.swing, c = bigger.analysis.swing;
   const ruler = a && c && a.from.price === c.from.price && a.to.price === c.to.price ? issue(5, `the boxes are measured on ${DEGREE_NAMES[p.degree]}'s move, not on ${DEGREE_NAMES[small.degree]}'s own`) : null;
-  if (bigger.broken) return ruler ? {problem: ruler} : {note: `${DEGREE_NAMES[p.degree]} has a broken count, so this count is not checked against it`};
+  if (bigger.broken && isIntraday(small.degree)) return ruler ? {problem: ruler} : {note: `${DEGREE_NAMES[p.degree]} has a broken count, so this count is not checked against it`};
   const older = small.count.madeBy === "bot" && utcMs(small.count.publishFromUtc) < utcMs(bigger.count.publishFromUtc);
   const misfit = problem => (older ? {note: `${DEGREE_NAMES[p.degree]} was counted again after this count, and now ${problem.text.replace(/^Problem: /, "")}`, gone: true} : {problem});
   const wave = b.running?.wave === p.wave ? b.running : b.waves.find(x => x.wave === p.wave);

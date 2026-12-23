@@ -159,7 +159,7 @@ function brokenAbove(count, items, cards) {
 function askAboutBiggerWaves(items, cards) {
   for (const degree of DEGREES.slice(1)) {
     const it = items[degree], card = cards[degree], p = it.count?.parent, up = p ? items[p.degree] : null, done = card.status === "DONE", broke = brokenAbove(it.count, items, cards);
-    const alone = broke && !isIntraday(broke) && (done || card.status === "RUNNING"); // rule 24
+    const alone = broke && isIntraday(degree) && !isIntraday(broke) && (done || card.status === "RUNNING"); // rule 24
     if (broke) card.warnings = [...card.warnings, `${DEGREE_NAMES[broke]}, the bigger wave, has a broken count.${alone ? " This count stands on its own." : ""}`];
     if (!done && card.status !== "RUNNING") continue;
     const running = up?.analysis?.shape.running;
