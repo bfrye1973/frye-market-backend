@@ -1107,7 +1107,7 @@
         "micro",
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-23T17:00:00Z",
+      "effectiveFromUtc": "2026-12-23T19:30:00Z",
       "effectiveFromUtcNote": "PROVISIONAL: the Engine 22 Recorder resets this to the merge time + about 5 minutes when the owner says merge (P3: never a past time). Before it the 12/22 Micro C DOWN / Submicro A DOWN cards from 7398.75 show (earlier views unchanged).",
       "publishFromUtc": "2026-12-23T14:59:00Z",
       "publishFromUtcNote": "Decision time (owner 07:59 AZ, relayed by the Engine 22 Manager); the cards' publishFromUtc / publishedAtUtc.",
