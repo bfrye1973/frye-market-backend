@@ -7,7 +7,7 @@
 //     {price: null, note}; a day without a time is "YYYY-MM-DD".
 //   lastMove: {from: point, to: point, label, finished?: "1-5" | "A-B-C"}   what wave A is measured on (needed when A runs),
 //   correction: "ZIGZAG" | "FLAT" | null, diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
-//   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id (bot only), words, saidAz (owner), publishFromUtc }
+//   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
 import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS} from "./waveNames.js";
 import {validateRolls} from "./priceFrame.js";
@@ -69,6 +69,7 @@ export function countProblem(c, doc) {
   if (publishMs === null) return problem(9, "this count has no publish time");
   if (c.madeBy !== "owner" && c.madeBy !== "bot") return problem(8, "this count does not say who made it");
   if (c.madeBy === "owner" && !text(c.words)) return problem(8, "this count does not carry Brian's words");
+  if (c.madeBy === "bot" && !text(c.reason)) return problem(8, "this bot count does not say why it was made");
   if (c.blank === true) return null;
   const names = PATTERNS[c.pattern];
   if (!names) return problem(2, "the pattern is not 1-5 or A-B-C", `${c.pattern}`);

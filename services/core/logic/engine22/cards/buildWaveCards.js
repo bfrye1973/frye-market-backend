@@ -166,7 +166,7 @@ function readIdeas({doc, count, evalMs, contract, memory, candles, missingBetwee
     const rank = i + 1, id = `${set.id}#${rank}`, out = {id, rank, name: idea?.name ?? null, state: "CANNOT_USE"};
     const no = why => { problems.push(`idea ${rank}: ${why}`); return out; };
     try {
-      const c = {...idea.count, degree: count.degree, id, madeBy: set.madeBy, words: set.words, publishFromUtc: set.publishFromUtc};
+      const c = {...idea.count, degree: count.degree, id, madeBy: set.madeBy, words: set.words, reason: set.reason, publishFromUtc: set.publishFromUtc};
       const shape = countProblem(c, doc);
       if (shape || c.blank) return no(shape?.text ?? "no count");
       const a = analyse(c, doc, contract);

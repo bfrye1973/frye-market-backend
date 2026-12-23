@@ -180,7 +180,7 @@ test("rule 7: a break is not shown before its candle closed (looking back at an 
 });
 
 test("rule 8: who made the count is stored; the bot may only recount Submicro and Micro; Brian's word wins", () => {
-  const mine = C("micro", {points: upTo(3)}), bot = o => C("micro", {id: "bot-1", madeBy: "bot", words: undefined, points: UP, replaces: "micro-1", publishFromUtc: new Date(T0 + 40 * CANDLE).toISOString(), ...o});
+  const mine = C("micro", {points: upTo(3)}), bot = o => C("micro", {id: "bot-1", madeBy: "bot", words: undefined, reason: "wave 5 started", points: UP, replaces: "micro-1", publishFromUtc: new Date(T0 + 40 * CANDLE).toISOString(), ...o});
   const p = build(file([mine, bot()]), bars(20, 60, 1210));
   assert.deepEqual([p.cards.micro.madeBy, p.cards.micro.countId], ["bot", "bot-1"]);
   const brian = C("micro", {id: "micro-2", points: upTo(3), publishFromUtc: new Date(T0 + 35 * CANDLE).toISOString()});
@@ -188,12 +188,13 @@ test("rule 8: who made the count is stored; the bot may only recount Submicro an
   assert.deepEqual([won.countId, won.refusedCounts[0].id], ["micro-2", "bot-1"]);
   const big = build(file([C("minute", {points: upTo(3)}), C("minute", {id: "bot-m", madeBy: "bot", replaces: "minute-1", points: UP, publishFromUtc: new Date(T0 + 40 * CANDLE).toISOString()})]), bars(10, 60, 1060)).cards.minute;
   assert.deepEqual([big.countId, big.refusedCounts[0].reason], ["minute-1", "only Brian counts Minute"]);
+  assert.match(build(file([mine, bot({reason: ""})]), bars(20, 60, 1210)).cards.micro.problem.text, /does not say why/);
   assert.match(build(file([C("micro", {points: UP, words: ""})]), bars(20, 60, 1210)).cards.micro.problem.text, /Brian's words/);
   assert.match(build(file([C("micro", {points: UP, madeBy: "x"})]), bars(20, 60, 1210)).cards.micro.problem.text, /who made it/);
 });
 
 const idea = (name, pts, prove, kill, o = {}) => ({name, prove: {contract: "BBB1", ...prove}, kill: {contract: "BBB1", ...kill}, count: {pattern: "A-B-C", direction: "DOWN", points: pts, ...o}});
-const brokenDoc = (list, degree = "submicro") => file([C(degree, {points: UP})], {ideas: [{id: "set-1", forCount: `${degree}-1`, madeBy: "bot", publishFromUtc: new Date(T0 + 45 * CANDLE).toISOString(), list}]});
+const brokenDoc = (list, degree = "submicro") => file([C(degree, {points: UP})], {ideas: [{id: "set-1", forCount: `${degree}-1`, madeBy: "bot", reason: "test", publishFromUtc: new Date(T0 + 45 * CANDLE).toISOString(), list}]});
 const I1 = idea("wave C down is running", [P(1250, 15), P(1200, 20), P(1230, 30)], {price: 1180, side: "BELOW"}, {price: 1225, side: "ABOVE"});
 const I2 = idea("still in wave B", [P(1250, 15), P(1195, 40)], {price: 1235, side: "ABOVE"}, {price: 1190, side: "BELOW"});
 const BREAK = {40: [1195, 1211, 1198]};
@@ -309,7 +310,7 @@ test("rule 13: the live zone file is readable and is only ever read", () => {
   assert.ok(parseZones(fs.readFileSync(f, "utf8"))?.length > 0);
   for (const name of fs.readdirSync(new URL("../logic/engine22/cards/", import.meta.url))) {
     const src = fs.readFileSync(new URL(`../logic/engine22/cards/${name}`, import.meta.url), "utf8");
-    if (name !== "cardMemory.js") assert.doesNotMatch(src, /writeFile|appendFile|renameSync|unlinkSync|writeSync/, name);
+    if (name !== "cardMemory.js") assert.doesNotMatch(src.replace(/io\.unlinkSync\(lock\)/g, ""), /writeFile|appendFile|renameSync|unlinkSync|writeSync/, name); // countStore.js only removes its own lock file
   }
 });
 test("rule 14: when the small count is finished the card asks about the bigger wave, and changes nothing", () => {

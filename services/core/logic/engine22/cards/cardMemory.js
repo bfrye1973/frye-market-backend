@@ -3,19 +3,25 @@
 // count again cannot clear it. Nothing here ever deletes a break.
 //
 // Where: ENGINE22_CARD_STATE_PATH, else DEFAULT_PATH when that disk is mounted, else this process only.
-// Restart: the file is read again.            Full disk / failed write: the data stays in this process, the write is retried on the next
-// run, and status says NOT_SAVED.             Main file gone or corrupt: the .bak copy is used. Both unreadable: status UNREADABLE, the
-// files are left as they are, and the builder shows a problem on every card (it cannot know what was broken).
+// - Restart: the file is read again.
+// - Full disk or failed write: the data goes to a spare file in the system temp folder (each snapshot is its own process, so keeping it in
+//   the process alone would lose it), the real write is tried again on the next run, and status says NOT_SAVED. A deploy loses the spare.
+// - Main file gone or corrupt: the .bak copy is used.
+// - Both unreadable: status UNREADABLE, the files are left as they are, and the builder shows a problem on every card (it cannot know what
+//   was broken).
 // Two processes writing at once: every save merges with what is on disk; entries are only ever added, first one kept.
 // Never throws.
+import {createHash} from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const MEMORY_SCHEMA = "engine22.waveCardMemory.v1";
 export const DEFAULT_DIR = "/var/data/replay";
 export const DEFAULT_PATH = `${DEFAULT_DIR}/engine22-wave-card-memory.json`;
 const inProcess = new Map(); // path -> data; survives a failed write, not a restart
-const empty = () => ({schema: MEMORY_SCHEMA, breaks: {}, waves: {}, ideas: {}});
+const empty = () => ({schema: MEMORY_SCHEMA, countRevision: 0, breaks: {}, waves: {}, ideas: {}});
+export const spareFile = file => path.join(os.tmpdir(), `spare-${createHash("sha256").update(path.resolve(file)).digest("hex").slice(0, 16)}-wave-card-memory.json`);
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const valid = d => isObj(d) && d.schema === MEMORY_SCHEMA && ["breaks", "waves", "ideas"].every(k => isObj(d[k]) && Object.values(d[k]).every(isObj));
 
@@ -35,6 +41,7 @@ function mergeWave(a, b) {
 }
 export function mergeMemory(a, b) {
   const out = empty();
+  out.countRevision = Math.max(a.countRevision ?? 0, b.countRevision ?? 0); // newest saved count list ever seen (countStore.js)
   for (const k of new Set([...Object.keys(a.breaks), ...Object.keys(b.breaks)])) out.breaks[k] = earlier(a.breaks[k], b.breaks[k]);
   for (const k of new Set([...Object.keys(a.waves), ...Object.keys(b.waves)])) out.waves[k] = mergeWave(a.waves[k], b.waves[k]);
   for (const k of new Set([...Object.keys(a.ideas), ...Object.keys(b.ideas)])) out.ideas[k] = earlier(a.ideas[k], b.ideas[k]);
@@ -53,6 +60,17 @@ function readDisk(io, file) {
   if (main.state === "MISSING" && bak.state === "MISSING") return {status: "SAVED", data: empty(), note: "no memory file yet: started empty"};
   return {status: "UNREADABLE", data: empty(), note: `memory file: ${main.error ?? "missing"}; backup: ${bak.error ?? "missing"}`};
 }
+/** All or nothing: write a temp file, flush it, read it back, then rename it over the target. A reader sees the old file or the new one. */
+export function writeWhole(io, target, out) {
+  io.mkdirSync(path.dirname(target), {recursive: true});
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    const fd = io.openSync(tmp, "w");
+    try { io.writeSync(fd, out); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+    if (io.readFileSync(tmp, "utf8") !== out) throw new Error("the write came back short");
+    io.renameSync(tmp, target);
+  } catch (err) { try { io.unlinkSync(tmp); } catch { /* nothing to clean */ } throw err; }
+}
 /** Opens the memory for a live run. `path` null = process only. Replay callers use replayMemory(). */
 export function openMemory({file = null, io = fs} = {}) {
   if (!file) {
@@ -62,33 +80,26 @@ export function openMemory({file = null, io = fs} = {}) {
   }
   const disk = readDisk(io, file);
   if (disk.status === "UNREADABLE") return {...disk, save: () => ({saved: false})};
-  const mem = {status: "SAVED", note: disk.note, data: inProcess.has(file) ? mergeMemory(disk.data, inProcess.get(file)) : disk.data};
+  const spare = readOne(io, spareFile(file)), held = [inProcess.get(file), spare.state === "OK" ? spare.data : null].filter(Boolean);
+  const mem = {status: "SAVED", note: disk.note, data: held.reduce(mergeMemory, disk.data)};
+  const settled = () => { inProcess.delete(file); if (spare.state !== "MISSING") try { io.unlinkSync(spareFile(file)); } catch { /* read again next run; merging it twice is harmless */ } };
   mem.save = () => {
     inProcess.set(file, mem.data);
     try {
       const now = readDisk(io, file);
       if (now.status === "UNREADABLE") throw new Error(now.note);
       const data = mergeMemory(now.data, mem.data), out = JSON.stringify(data);
-      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data))) { inProcess.delete(file); return {saved: true, changed: false}; }
-      io.mkdirSync(path.dirname(file), {recursive: true});
-      const write = target => {
-        const tmp = `${target}.${process.pid}.tmp`;
-        try {
-          const fd = io.openSync(tmp, "w");
-          try { io.writeSync(fd, out); io.fsyncSync(fd); } finally { io.closeSync(fd); }
-          if (io.readFileSync(tmp, "utf8") !== out) throw new Error("the write came back short");
-          io.renameSync(tmp, target);
-        } catch (err) { try { io.unlinkSync(tmp); } catch { /* nothing to clean */ } throw err; }
-      };
+      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data))) { settled(); return {saved: true, changed: false}; }
       if (now.mainBad) { try { io.renameSync(file, `${file}.corrupt`); } catch { /* kept in place; the rename below replaces it */ } }
-      write(file);
-      write(`${file}.bak`);
-      inProcess.delete(file);
+      writeWhole(io, file, out);
+      writeWhole(io, `${file}.bak`, out);
+      settled();
       mem.data = data;
       return {saved: true, changed: true};
     } catch (err) {
       mem.status = "NOT_SAVED";
-      mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}); kept in this process and tried again next run`;
+      mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}); kept in a spare file and tried again next run`;
+      try { writeWhole(io, spareFile(file), JSON.stringify(mem.data)); } catch { mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}), and neither could the spare: only this process has it`; }
       return {saved: false};
     }
   };

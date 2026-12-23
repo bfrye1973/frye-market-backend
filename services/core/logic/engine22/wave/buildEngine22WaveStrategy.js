@@ -2085,9 +2085,6 @@ export function buildEngine22WaveStrategy(input = {}) {
     } catch (error) {
       twoLaneCards = {schema:"engine22.twoLaneCards.v1", available:false, reason:`TWO_LANE_ERROR: ${error?.message || error}`};
     }
-    if (cardShadowOn(input?.env ?? process.env)) waveCardsShadow = runWaveCardsShadow({env:input?.env ?? process.env, bars10m:context.barsByTf?.["10m"] ?? [],
-      barContract:contractGuard?.barContract ?? null, currentPrice:context.currentPrice, evaluationTimeMs:rollEvaluationMs, nowMs:input?.nowMs ?? Date.now(),
-      aiWaveRead:input?.engine22AiWaveRead !== undefined ? input.engine22AiWaveRead : latestAiWaveReadV1()});
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;
       dispatchTransitionAlertsV1({
@@ -2104,6 +2101,10 @@ export function buildEngine22WaveStrategy(input = {}) {
         ...(contractGuard?.barTranslation ? {send:msg => sendPushover({...msg, message:`${msg?.message ?? ""}\nPrices: ${contractGuard.barTranslation.to} basis. On the ${contractGuard.barTranslation.from} chart add +${Number(contractGuard.barTranslation.subtract).toFixed(2)}.`})} : {}),
       }).catch(() => {});
     }
+    // The new cards take the raw candles and their contract and do their own price conversion; nothing above reads them.
+    if (cardShadowOn(input?.env ?? process.env)) waveCardsShadow = runWaveCardsShadow({env:input?.env ?? process.env, bars10m:context.barsByTf?.["10m"] ?? [],
+      barContract:contractGuard?.barContract ?? null, currentPrice:context.currentPrice, evaluationTimeMs:rollEvaluationMs, nowMs:input?.nowMs ?? Date.now(),
+      aiWaveRead:input?.engine22AiWaveRead !== undefined ? input.engine22AiWaveRead : latestAiWaveReadV1()});
   }
 
   if (
