@@ -173,6 +173,15 @@ test("a proven idea that then closes past its kill line is dead, and all ideas d
   assert.deepEqual(p.alertsNeeded.map(a => a.kind), ["ALL_IDEAS_DEAD"], "one, not two");
   assert.match(send(ideas([DOWN]), ms("2026-12-23 11:12"), swing).reasons.join(), /already (broken|an idea and died)/);
 });
+test("an idea that died does not come back under another name for the same points; Brian may still say it", t => {
+  const {all, send, show} = setup(t), alone = ({counts, boxes, ...i}, o = {}) => ({...i, counts: {micro: {...counts.micro, ...o}}, boxes: {micro: boxes.micro}}), only = {replaces: {micro: FORCE.micro}};
+  assert.equal(send(ideas([alone(STILL)], only)).reasons, undefined);
+  const fell = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7348, "2026-12-23 08:00"), P(7390, "2026-12-23 09:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))], now = ms("2026-12-23 09:12");
+  assert.deepEqual(show(now, fell).cards.micro.ideas.list.map(i => i.state), ["DEAD"]);
+  const again = alone({...STILL, kill: line(7344.25, "BELOW")}, {correction: "FLAT"});
+  assert.match(send(ideas([again], only), now, fell).reasons.join(), /this same count was already an idea and died/);
+  assert.equal(send({...ideas([again], only), author: "owner", words: "I still like it", reason: undefined}, now, fell).reasons, undefined);
+});
 test("after a break the bot cannot slip a plain count past the rule; Brian can pick any idea", t => {
   const {send, show} = setup(t);
   const plain = {author: "bot", reason: "x", status: "CURRENT", replaces: FORCE, counts: {micro: MICRO, submicro: SUB}, boxes: BOXES};

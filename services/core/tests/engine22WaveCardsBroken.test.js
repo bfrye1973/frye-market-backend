@@ -7,13 +7,16 @@ import {spawn} from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {analyse} from "../logic/engine22/cards/analyseCount.js";
+import {breakOnFile, rememberBreak} from "../logic/engine22/cards/breakRecord.js";
 import {buildWaveCards} from "../logic/engine22/cards/buildWaveCards.js";
-import {forgetProcessMemory, replayMemory} from "../logic/engine22/cards/cardMemory.js";
+import {forgetProcessMemory, mergeMemory, openMemory, replayMemory} from "../logic/engine22/cards/cardMemory.js";
+import {countProblem} from "../logic/engine22/cards/countFile.js";
 import {readCounts, saveCounts, undoLastCount} from "../logic/engine22/cards/countStore.js";
-import {openMemory} from "../logic/engine22/cards/cardMemory.js";
 import {runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
 import {startCounts} from "../logic/engine22/cards/startCounts.js";
 import {submitCount} from "../logic/engine22/cards/submitCount.js";
+import {emptyWave, waveInContract} from "../logic/engine22/cards/waveProgress.js";
 
 const T0 = Date.parse("2027-01-12T15:00:00Z"), CANDLE = 600000, BOTH = [x => x, x => 15000 - x], START = 7434.5, A = 7344.25;
 const at = n => new Date(T0 + n * CANDLE - 7 * 3600000).toISOString().slice(0, 16).replace("T", " "), utc = n => new Date(T0 + n * CANDLE + 60000).toISOString(), P = (price, n) => ({price, contract: "BBB1", at: at(n)});
@@ -127,7 +130,7 @@ test("a Micro count Brian brought back stays back when the bot takes it further,
   assert.equal(s.doc().counts.at(-1).broughtBackUtc, undefined, "another reading starts afresh, and its own line judges the old close");
 }));
 test("giving Micro another name does not break a Minute that was good when price closed: alive, not settled, told why; new closes count", t => both(turn => {
-  const run = [...DOWN, 7380, 7410, 7433, 7442, 7420, 7380, 7340, {c: 7322, w: 7320}, 7350, 7370, ...CALM], flat = micro({points: [...M2, P(7442, 8), P(7320, 12)], correction: "EXPANDING_FLAT"});
+  const run = [...DOWN, 7380, 7410, 7441, 7442, 7420, 7380, 7340, {c: 7322, w: 7320}, 7350, 7370, ...CALM], flat = micro({points: [...M2, P(7442, 8), P(7320, 12)], correction: "EXPANDING_FLAT"});
   for (const again of [micro({pattern: "W-X-Y", points: [P(START, 0), P(7320, 12)]}), {blank: true}, micro({points: [P(START, 0), P(7320, 12)]})]) {
     const s = server(t, turn, [minute(), micro()], [...run, 7436, 7400], 5);
     s.live(6, 13);
@@ -156,6 +159,9 @@ test("the same, but the inside A turns out to have five waves: then it never was
     assert.deepEqual([c.minute.status, c.minute.broken?.close], ["BROKEN", turn(7440)], c.minute.text);
     memory.data = kept;
   }
+  // The same close, forgiven by Brian: it does not come up again.
+  const back = [minute(), micro(), sub, minute({id: "back", publishFromUtc: utc(25), broughtBackUtc: utc(25)})];
+  assert.equal(build(back, 30).minute.status, "RUNNING");
 }));
 test("a Micro that is a problem gives Minute no room, and a wave inside a problem card is not settled", () => both(turn => {
   const run = [...DOWN, 7400, 7442, 7420, {c: 7322, w: 7320}, 7350], build = (counts, n = run.length) => buildWaveCards({document: document(counts, turn), bars10m: bars(run.slice(0, n), turn), barContract: "BBB1", evaluationTimeMs: T0 + n * CANDLE + 90000, zonesText: null}).cards;
@@ -212,6 +218,40 @@ test("a count in the file that goes against its bigger wave: a problem for a bot
   const bot = build(up({madeBy: "bot", reason: "x"})), his = build(up());
   assert.equal(bot.status, "PROBLEM"); assert.match(bot.text, says);
   assert.equal(his.status, "RUNNING"); assert.match(his.warnings.join(), says);
+  // Going the wrong way it is not the inside of that wave, so it gives no room either.
+  const away = micro({direction: "UP", points: [P(START, 0), P(7450, 2)], publishFromUtc: utc(2)}), rose = bars([FIRST, 7430, {c: 7434, w: 7450}, 7436], turn);
+  assert.equal(buildWaveCards({document: document([minute(), away], turn), bars10m: rose, barContract: "BBB1", evaluationTimeMs: T0 + rose.length * CANDLE + 90000, zonesText: null}).cards.minute.status, "BROKEN");
+}));
+test("the break record itself: which counts a break belongs to", () => {
+  const doc = document([minute()], BOTH[0]), look = c => ({count: c, analysis: analyse(c, doc, "BBB1"), evalMs: Date.parse(utc(30))}), memory = replayMemory();
+  const zig = micro({correction: "ZIGZAG"}), fact = n => ({line: "B_LIMIT", what: "x", price: START, side: "ABOVE", contract: "BBB1", close: 7440 + n, closeAtUtc: utc(n), startMs: T0 + (n - 1) * CANDLE});
+  rememberBreak({...look(zig), memory}, fact(7)); rememberBreak({...look(zig), memory}, fact(9));
+  const found = c => breakOnFile({...look(c), memory})?.close ?? null, later = {publishFromUtc: utc(10)}, bot = {madeBy: "bot", reason: "x"};
+  assert.equal(found(zig), 7447, "the first one stays");
+  for (const [c, close, why] of [[{...zig, ...later}, 7447, "Brian sends the same again"], [micro(), 7447, "his other reading is from before the break"], [micro(later), null, "his other reading, after it"], [micro({...later, ...bot, correction: "FLAT"}), 7447, "a bot's other name"],
+    [micro({...later, ...bot, pattern: "W-X-Y"}), 7447, "a bot's other shape"], [micro({...later, ...bot, correction: "FLAT", brianPart: {points: 2, correction: "FLAT"}, brianSaidUtc: utc(8)}), null, "the bot carries what Brian said after it"],
+    [{...zig, ...later, broughtBackUtc: utc(10)}, null, "brought back"], [micro({points: [P(START, 0), P(A - 1, 4)]}), null, "other points"]]) assert.equal(found(c), close, why);
+  assert.equal(breakOnFile({...look(zig), memory, evalMs: Date.parse(utc(6))}), null, "not before it happened");
+  const gone = replayMemory(); rememberBreak({...look(zig), memory: gone}, {...fact(7), line: "BIGGER_WAVE"});
+  assert.equal(breakOnFile({...look(micro(later)), memory: gone})?.close, 7447, "it went with its bigger wave: another reading of its own shape does not matter");
+});
+test("only a count of Brian's may carry his marks; and what was allowed moves with a contract change and is kept when two records are joined", () => {
+  const doc = document([minute()], BOTH[0]), bot = {madeBy: "bot", reason: "x"};
+  for (const [o, bad] of [[{broughtBackUtc: utc(3)}, false], [{...bot, broughtBackUtc: utc(3)}, true], [{...bot, brianSaidUtc: utc(3)}, true], [{...bot, brianPart: {points: 1, correction: null}, broughtBackUtc: utc(3)}, false], [{broughtBackUtc: utc(5)}, true], [{broughtBackUtc: "yes"}, true]])
+    assert.equal(/mark that Brian brought/.test(countProblem(micro(o), doc)?.text), bad, JSON.stringify(o));
+  const rec = (first, lastMs, contract = "AAA1") => ({...emptyWave(true, contract), room: {first: {close: 7440, closeAtUtc: utc(first), startMs: first}, lastMs, as: "a flat", inside: {}}}), one = w => ({schema: "x", breaks: {}, ideas: {}, waves: {w}});
+  assert.deepEqual([waveInContract(rec(1, 2), "BBB1", doc.rolls).room.first.close, waveInContract(rec(1, 2), "BBB1", doc.rolls).room.lastMs], [7490, 2]);
+  for (const [a, b] of [[rec(3, 4), rec(1, 9)], [rec(1, 9), rec(3, 4)]]) { const {room} = mergeMemory(one(a), one(b)).waves.w; assert.deepEqual([room.first.startMs, room.lastMs], [1, 9]); }
+  assert.ok(mergeMemory(one(rec(1, 2)), one({...emptyWave(true, "BBB1"), seen: [[5, 6]]})).waves.w.room, "also without the contract list");
+});
+test("a Submicro idea is held against the Micro idea price proved, not against the Micro count that broke", () => both(turn => {
+  const closes = [...DOWN, {c: 7398, w: 7398.75}, 7390, {c: 7400, w: 7402}, 7395, 7384, 7380], all = bars(closes, turn), line = (price, side) => ({price, contract: "BBB1", side});
+  const old = {madeBy: "owner", words: "t", publishFromUtc: utc(5)}, C = micro({...old, points: [...M2, P(7398.75, 5)]}), sub = {id: "sub", degree: "submicro", ...old, pattern: "A-B-C", direction: "DOWN", parent: {degree: "micro", wave: "C"}, points: [P(7398.75, 5)], lastMove: {from: P(A, 4), to: P(7398.75, 5), label: "x"}};
+  const idea = (degree, forCount, count, o) => ({id: `i-${degree}`, degree, forCount, madeBy: "bot", reason: "x", publishFromUtc: utc(8), list: [{name: "x", prove: line(7385, "BELOW"), kill: line(7403, "ABOVE"), count, ...o}]});
+  const doc = {...document([minute(), C, sub], turn), ideas: turned([idea("micro", "micro", {pattern: "A-B-C", correction: "ZIGZAG", direction: "UP", parent: null, points: [P(A, 4), P(7402, 7)]}),
+    idea("submicro", "sub", {pattern: "A-B-C", direction: "DOWN", parent: {degree: "micro", wave: "B"}, points: [P(7402, 7)], lastMove: {from: P(7390, 6), to: P(7402, 7), label: "the last leg up"}}, {prove: line(7383, "BELOW")})], turn)};
+  const c = buildWaveCards({document: doc, bars10m: all, barContract: "BBB1", evaluationTimeMs: T0 + all.length * CANDLE + 90000, zonesText: null}).cards;
+  assert.deepEqual([c.micro.status, c.micro.provenByPrice?.rank, c.submicro.ideas.problems, c.submicro.status, c.submicro.provenByPrice?.rank], ["RUNNING", 1, [], "RUNNING", 1], c.micro.text + c.submicro.text);
 }));
 test("a save based on an older look is refused by the store itself", t => {
   const s = server(t, BOTH[0], [minute(), micro()], [...DOWN, 7400, 7410], 6), l = s.look(7);
