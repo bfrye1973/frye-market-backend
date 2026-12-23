@@ -114,3 +114,21 @@ test("the switch is off unless it says on, and off means nothing is built or wri
   assert.equal(fs.existsSync(memoryPath), false);
   assert.equal(cardShadowOn({ENGINE22_CARD_BUILDER_SHADOW: " ON "}), true);
 });
+
+test("a contract change with the memory kept: the furthest price is converted once, on up and down waves", t => {
+  const SW = Date.parse("2027-01-13T15:00:00Z"), from = SW - 30 * CANDLE, rolls = [{from: "ESZ6", to: "ESH7", points: 63.75, feedSwitchUtc: new Date(SW).toISOString(), approvedBy: "owner"}];
+  const time = n => new Date(from + n * CANDLE - 7 * 3600000).toISOString().slice(0, 16).replace("T", " "), pt = (price, n) => ({price, contract: "ESZ6", at: time(n)});
+  const bar = (ms, low, high, close) => ({time: ms / 1000, open: close, low, high, close});
+  for (const [direction, prices, base] of [["UP", [7000, 7100, 7050], 7080], ["DOWN", [7300, 7200, 7250], 7220]]) {
+    const {dir, run} = setup(t), countFile = path.join(dir, "roll.json"), memoryPath = path.join(dir, "roll-memory.json"), up = direction === "UP";
+    fs.writeFileSync(countFile, JSON.stringify({...doc, rolls, counts: [{...count, id: "m", degree: "minute", direction, publishFromUtc: new Date(from + 11 * CANDLE).toISOString(), points: [pt(prices[0], 0), pt(prices[1], 5), pt(prices[2], 10)]}]}));
+    const far = up ? base + 11 : base - 11, look = (b, now, barContract) => run(b, 0, {countFile, memoryPath, barContract, evaluationTimeMs: now, nowMs: now}).cards.minute;
+    const before = Array.from({length: 30}, (_, i) => bar(from + i * CANDLE, i === 20 && !up ? far : base - 1, i === 20 && up ? far : base + 1, base));
+    assert.equal(look(before, SW - 1000, "ESZ6").furthest.price, far);
+    for (let k = 1; k <= 5; k++) { // a restart before every build, and none of the old candles left
+      forgetProcessMemory();
+      const after = Array.from({length: k + 1}, (_, i) => bar(SW + i * CANDLE, base + 62.75, base + 64.75, base + 63.75));
+      assert.equal(look(after, SW + (k + 1) * CANDLE + 60000, "ESH7").furthest.price, far + 63.75, `${direction}, build ${k} after the change`);
+    }
+  }
+});

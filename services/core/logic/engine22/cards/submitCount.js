@@ -49,6 +49,7 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const store = storePath === undefined ? defaultStorePath(env) : storePath;
     const now = readCounts({storePath: store, seedPath, lastRevision: memory.data.countRevision ?? 0, io});
     if (!now.document) return refuse(now.error);
+    memory.rolls = now.document.rolls;
     const inForce = d => countInForce(now.document, d, nowMs).count, picked = s.pickIdea !== undefined;
     const build = document => buildWaveCards({document, bars10m, barContract, evaluationTimeMs: nowMs, zonesText: zones(io, zoneFile), memory});
     const before = build(now.document); // also takes any break up to this minute into the memory

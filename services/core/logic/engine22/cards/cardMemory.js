@@ -15,6 +15,7 @@ import {createHash} from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {waveInContract} from "./waveProgress.js";
 
 export const MEMORY_SCHEMA = "engine22.waveCardMemory.v1";
 export const DEFAULT_DIR = "/var/data/replay";
@@ -30,20 +31,30 @@ export function defaultMemoryPath(env = process.env, exists = fs.existsSync) {
   return exists(DEFAULT_DIR) ? DEFAULT_PATH : null;
 }
 const earlier = (a, b) => (!a ? b : !b ? a : (a.closeAtUtc ?? a.atUtc) <= (b.closeAtUtc ?? b.atUtc) ? a : b);
-function mergeWave(a, b) {
-  if (!a) return b;
-  if (!b) return a;
+const lastLook = w => w.checkedToUtc ?? "";
+/** Two records of one wave, both in the contract of the later one: prices from before and after a contract change must never be compared as
+ *  they are. Without the contract list the later record stands, and only the fact that a box was touched is taken from the other. */
+function sameContract(a, b, rolls) {
+  if (a.contract === b.contract) return [a, b];
+  const [older, newer] = lastLook(a) <= lastLook(b) ? [a, b] : [b, a];
+  if (rolls) return [waveInContract(older, newer.contract, rolls), newer];
+  return [newer, {...newer, touches: Object.fromEntries(Object.entries(older.touches ?? {}).map(([k, v]) => [k, {...v, price: null}]))}];
+}
+function mergeWave(x, y, rolls) {
+  if (!x) return y;
+  if (!y) return x;
+  const [a, b] = sameContract(x, y, rolls);
   const touches = {...a.touches};
   for (const [k, v] of Object.entries(b.touches ?? {})) touches[k] = earlier(touches[k], v);
   const further = !a.furthest ? b.furthest : !b.furthest ? a.furthest : (a.up ? a.furthest.price >= b.furthest.price : a.furthest.price <= b.furthest.price) ? a.furthest : b.furthest;
   return {...a, touches, furthest: further ?? null, wholeWave: a.wholeWave === true || b.wholeWave === true, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
     checkedFromUtc: [a.checkedFromUtc, b.checkedFromUtc].filter(Boolean).sort()[0] ?? null, checkedToUtc: [a.checkedToUtc, b.checkedToUtc].filter(Boolean).sort().at(-1) ?? null};
 }
-export function mergeMemory(a, b) {
+export function mergeMemory(a, b, rolls = null) {
   const out = empty();
   out.countRevision = Math.max(a.countRevision ?? 0, b.countRevision ?? 0); // newest saved count list ever seen (countStore.js)
   for (const k of new Set([...Object.keys(a.breaks), ...Object.keys(b.breaks)])) out.breaks[k] = earlier(a.breaks[k], b.breaks[k]);
-  for (const k of new Set([...Object.keys(a.waves), ...Object.keys(b.waves)])) out.waves[k] = mergeWave(a.waves[k], b.waves[k]);
+  for (const k of new Set([...Object.keys(a.waves), ...Object.keys(b.waves)])) out.waves[k] = mergeWave(a.waves[k], b.waves[k], rolls);
   for (const k of new Set([...Object.keys(a.ideas), ...Object.keys(b.ideas)])) out.ideas[k] = earlier(a.ideas[k], b.ideas[k]);
   return out;
 }
@@ -71,7 +82,8 @@ export function writeWhole(io, target, out) {
     io.renameSync(tmp, target);
   } catch (err) { try { io.unlinkSync(tmp); } catch { /* nothing to clean */ } throw err; }
 }
-/** Opens the memory for a live run. `path` null = process only. Replay callers use replayMemory(). */
+/** Opens the memory for a live run. `path` null = process only. Replay callers use replayMemory(). The caller sets `rolls` (the contract
+ *  changes of the count file) before save(), so records from before and after a contract change can be merged. */
 export function openMemory({file = null, io = fs} = {}) {
   if (!file) {
     const data = inProcess.get("(process)") ?? empty();
@@ -81,15 +93,15 @@ export function openMemory({file = null, io = fs} = {}) {
   const disk = readDisk(io, file);
   if (disk.status === "UNREADABLE") return {...disk, save: () => ({saved: false})};
   const spare = readOne(io, spareFile(file)), held = [inProcess.get(file), spare.state === "OK" ? spare.data : null].filter(Boolean);
-  const mem = {status: "SAVED", note: disk.note, data: held.reduce(mergeMemory, disk.data)};
+  const mem = {status: "SAVED", note: disk.note, data: held.reduce((x, y) => mergeMemory(x, y), disk.data)};
   const settled = () => { inProcess.delete(file); if (spare.state !== "MISSING") try { io.unlinkSync(spareFile(file)); } catch { /* read again next run; merging it twice is harmless */ } };
   mem.save = () => {
     inProcess.set(file, mem.data);
     try {
       const now = readDisk(io, file);
       if (now.status === "UNREADABLE") throw new Error(now.note);
-      const data = mergeMemory(now.data, mem.data), out = JSON.stringify(data);
-      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data))) { settled(); return {saved: true, changed: false}; }
+      const data = mergeMemory(now.data, mem.data, mem.rolls), out = JSON.stringify(data);
+      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data, mem.rolls))) { settled(); return {saved: true, changed: false}; }
       if (now.mainBad) { try { io.renameSync(file, `${file}.corrupt`); } catch { /* kept in place; the rename below replaces it */ } }
       writeWhole(io, file, out);
       writeWhole(io, `${file}.bak`, out);

@@ -24,6 +24,7 @@ export function runWaveCardsShadow({env = process.env, bars10m = [], barContract
     const memory = live ? openMemory({file: memoryPath === undefined ? defaultMemoryPath(env) : memoryPath, io}) : replayMemory();
     // Read once per build, so every reader of this snapshot sees the same counts. The repo file is only the seed (countStore.js).
     const counts = readCounts({storePath: storePath === undefined ? defaultStorePath(env) : storePath, seedPath: countFile, lastRevision: memory.data.countRevision ?? 0, io}), {document} = counts;
+    memory.rolls = document?.rolls ?? null;
     const pack = buildWaveCards({document, bars10m, barContract, currentPrice, evaluationTimeMs, zonesText: read(io, zoneFile), memory});
     pack.counts = {source: counts.source, revision: counts.revision, error: counts.error};
     if (counts.revision > (memory.data.countRevision ?? 0)) memory.data.countRevision = counts.revision;
