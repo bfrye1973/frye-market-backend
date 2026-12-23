@@ -1709,3 +1709,24 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-18 — Engine 1 Learner (scheduled daily run)
+- Up day (7218.5–7383.75). Visits: 7186–7226 +17.3 (top edge, from above), 7268–7308 −8.3 (from below, A2), 7335.25–7373.25 −0.4 on the way up / +8.4 from above. Avg 8.6 today, running 11.2 over 39 visits (target ≤ 3).
+- New auto lesson A5 (runs stop 4–14 pts short of the next zone's facing edge; today 7383.75 vs 7390). No trades; no Analyst runs; zones file unchanged.
+- Waits on owner: review A1–A5; lesson 7 vs file (7188.75–7230 vs 7186–7226); approach-side (rule 3) and gap-parking (rule 7) notes.
+
+## 2026-12-21 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 21 (up, 7354.5–7434.5) and Dec 18 late (no Dec 18 note was saved). Today: 7335.25–7373.25 turned on its midline (low 7354.5), fight +7.7; 7390–7428 first visits — fight on the 7400 overnight (−6.3, A4), RTH −2.3 with edge pokes 3–7 both sides, reclaimed. Day avg 6.7 (5.4 full visits); running 11.0 over 42.
+- No Strategy 1 trades Dec 18–21. No Analyst runs; zones file unchanged. No new auto lesson.
+- For the owner: A3 (close-bar poke) did not repeat on the last 3 up days; 7335.25–7373.25 upper-half watch (2 visits). Still open: lesson 7 vs file (7186–7226), gap parking (rule 7), approach side (rule 3).
+
+## 2026-12-22 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 22 (−29). 7390–7428: overnight on the midline (+3.6), then parked on 7400 from above (−11.2, A4 +1). 7335.25–7373.25: RTH fight +4.4, two partial visits +16.1 / +12.3. Day avg 9.5 (4.0 for the two full fights); running 11.3 over 40 visits. Dec 18 and Dec 21 not graded (no saved note).
+- PAPER short at the 7409 midline: T1 edge reached, +$385 — zone helped. Late T1 booking (~65 min) and profit-lock exit for Coach / Engine 8. No Analyst runs; zones file unchanged.
+- No new auto lesson. Still for the owner: gap parking (rule 7; 7373.25–7390 today), lesson 7 vs file, shallow-edge-turn scoring.
+
+## 2026-12-23 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 23 (up, +59; close 7446 over 7428). 7390–7428 from below: overnight −16.9 and pre-market −14.2 (both on the bottom edge, under 7400), RTH +3.8 (fight on both edges). 7335.25–7373.25 from above: wick on the midline (7353.75), closes above, +9.9; RTH-open wick +12.3. Day avg 11.4; running 10.7 over 53 visits.
+- New auto lesson A6 (7335.25–7373.25 from above: midline = turn, closes 5–10 above; rule-3 count met) — pending owner review. No trades today; no Analyst runs; zones file unchanged.
+- Housekeeping: the Dec 18 / 21 / 22 Learner PRs (#977, #1037, #1064) were never merged (held for price in a zone) and conflicted with each other; their notes, A5 and handoff entries are folded into this PR as written; the old PRs are closed as superseded.
+- Still for the owner: review A1–A6; 7390–7428 rule-3 count met (lower side, mixed with 3 midline fights); gap parking (rule 7, 7373.25–7390); lesson 7 vs file (7186–7226).
