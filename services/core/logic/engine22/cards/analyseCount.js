@@ -72,7 +72,7 @@ export function familyProblem(small, bigger) {
   if (nextUp && patternInside(p.wave) !== small.count.pattern) return {problem: issue(12, `${DEGREE_NAMES[small.degree]} is counted ${small.count.pattern} inside ${name}, which is always ${patternInside(p.wave)}`)};
   const a = mine.swing, c = bigger.analysis.swing;
   if (a && c && a.from.price === c.from.price && a.to.price === c.to.price) return {problem: issue(5, `the boxes are measured on ${DEGREE_NAMES[p.degree]}'s move, not on ${DEGREE_NAMES[small.degree]}'s own`)};
-  if (!wave) return {note: `the ${DEGREE_NAMES[p.degree]} card no longer has a wave ${p.wave}`};
+  if (!wave) return {note: `the ${DEGREE_NAMES[p.degree]} card no longer has a wave ${p.wave}`, gone: true};
   const start = mine.pts[0];
   if (start.afterMs === null || wave.from.ms === null) return {note: `the start times of this count and ${name} are not both on file`};
   if (start.afterMs < wave.from.ms) return {problem: issue(17, `${DEGREE_NAMES[small.degree]} starts before ${name}, the wave it belongs to`, `${azText(start.ms)} and ${azText(wave.from.ms)} Arizona time`)};

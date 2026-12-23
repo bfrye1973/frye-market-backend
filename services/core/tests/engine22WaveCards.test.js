@@ -436,3 +436,20 @@ test("a zigzag B that closed past the A start may be recounted as a flat, but no
   assert.deepEqual([run(1004).status, run(1004).limit.price], ["RUNNING", 1061.75]);
   assert.deepEqual([run(1070).status, run(1070).broken.close], ["BROKEN", 1070]);
 });
+
+// Fixes after the independent review (12/23).
+test("rule 16: a not proven or broken card marks no line-up, and no card lines up with it", () => {
+  const near = [P(1250, 15), P(1200, 20), P(1230, 30)], minute = C("minute", {pattern: "A-B-C", direction: "DOWN", points: near});
+  const doc = brokenDoc([I1]), p = build({...doc, counts: [...doc.counts, minute]}, bars(15, 60, 1210, BREAK));
+  assert.equal(p.cards.submicro.status, "NOT_PROVEN");
+  assert.ok(p.cards.submicro.levels.some(x => p.cards.minute.levels.some(y => Math.abs(x.price - y.price) <= 3)), "the boxes are close enough to mark");
+  for (const d of ["minute", "submicro"]) assert.ok(p.cards[d].levels.every(l => l.linesUpWith.length === 0), d);
+});
+test("rule 17: a small count whose bigger wave is gone after a recount is not settled, and says why", () => {
+  const micro = pts => C("micro", {pattern: "A-B-C", direction: "DOWN", points: pts}), sub = C("submicro", {pattern: "A-B-C", points: [P(1100, 5), P(1140, 10), P(1120, 15)], parent: {degree: "micro", wave: "B"}});
+  const go = m => build(file([m, sub]), bars(5, 60, 1150)).cards.submicro;
+  assert.equal(go(micro([P(1200, 0), P(1100, 5)])).settled, true);
+  const gone = go({...micro([P(1160, 4)]), lastMove: {from: P(1000, 1), to: P(1160, 4), label: "x"}});
+  assert.deepEqual([gone.status, gone.settled], ["RUNNING", false]);
+  assert.match(gone.notSettledBecause.join(), /the Micro card no longer has a wave B/);
+});

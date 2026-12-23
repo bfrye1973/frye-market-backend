@@ -61,7 +61,7 @@ function readCountsInForce({doc, evalMs, contract}) {
     const it = items[degree];
     if (!it.analysis) continue;
     const f = familyProblem(it, it.count.parent ? items[it.count.parent.degree] : null);
-    if (f.problem) { it.problem = f.problem; it.analysis = null; } else if (f.note) it.familyNote = f.note;
+    if (f.problem) { it.problem = f.problem; it.analysis = null; } else if (f.note) Object.assign(it, {familyNote: f.note, parentGone: f.gone === true});
   }
   return items;
 }
@@ -109,15 +109,16 @@ function oneCard(it, {items, cards, ideas, market}) {
 }
 /** Why this card may not be read as THE count, or []. A broken, not proven or problem card never may; nor may one whose lines are not being
  *  checked, because a close past them could be hiding. */
-function notSettledBecause(card, candleNote, memory) {
+function notSettledBecause(card, {parentGone, familyNote}, candleNote, memory) {
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
-  return [...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []), ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
+  return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []), ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []), ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
 }
 /** Who made the count, when it was looked at, and whether it is settled. */
-function label(card, {count, familyNote, refused}, {now, contract, last, candleNote, zones, memory}) {
+function label(card, it, {now, contract, last, candleNote, zones, memory}) {
+  const {count, familyNote, refused} = it;
   const about = count ? {countId: count.id ?? null, madeBy: count.madeBy ?? null, publishFromUtc: count.publishFromUtc ?? null, parent: count.parent ?? null, words: count.words ?? null, saidAz: count.saidAz ?? null} : {};
-  const why = notSettledBecause(card, candleNote, memory);
+  const why = notSettledBecause(card, it, candleNote, memory);
   return {...card, ...about, settled: why.length === 0, notSettledBecause: why, asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote},
     zonesAvailable: Boolean(zones), ...(familyNote ? {notChecked: [...(card.notChecked ?? []), familyNote]} : {}), ...(refused.length ? {refusedCounts: refused} : {}), ...SAFE};
 }
@@ -161,7 +162,7 @@ export function buildWaveCards({document: doc = null, documentError = null, bars
     if (bad) return every(bad);
     const market = lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalMs, memory}), items = readCountsInForce(market), ideas = readAllIdeas(items, market), cards = {};
     for (const degree of DEGREES) cards[degree] = label(oneCard(items[degree], {items, cards, ideas: ideas[degree], market}), items[degree], market);
-    markLineUps(DEGREES.map(d => cards[d]).filter(c => c.levels.length));
+    markLineUps(DEGREES.map(d => cards[d]).filter(c => c.status === "RUNNING" || c.status === "DONE")); // a broken or not proven card marks nothing
     askAboutBiggerWaves(items, cards);
     const {contract, zones, candles, dropped, last, missingBetween, candleNote} = market;
     return finish(cards, market, {contract, zones: {available: Boolean(zones), note: zones ? null : "zones not available"},
