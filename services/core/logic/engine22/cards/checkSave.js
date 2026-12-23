@@ -63,7 +63,7 @@ function checkOne(c, {doc, before, pack, old, look, boxes, asIdea}) {
 
 /** The candles a save is checked with. {why} when they cannot be used. */
 export function lookAt({bars10m, barContract, nowMs, memory}, rolls) {
-  if (memory.status === "UNREADABLE") return {why: "the memory of broken counts cannot be read, so a new count cannot be checked"};
+  if (memory.status === "UNREADABLE" || memory.status === "LOST") return {why: "the memory of broken counts cannot be read, so a new count cannot be checked"};
   const contract = contractAt(rolls, nowMs), finished = (bars10m ?? []).filter(b => candleStartMs(b) !== null && candleStartMs(b) + CANDLE_MS <= nowMs);
   if (barContract !== contract) return {why: `the candles are ${barContract ?? "an unknown contract"} and the cards are ${contract}, so a new count cannot be checked`};
   if (!finished.length) return {why: "there are no candles to check the new count with"};

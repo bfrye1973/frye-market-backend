@@ -7,6 +7,7 @@
 // - Full disk or failed write: the data goes to a spare file in the system temp folder (each snapshot is its own process, so keeping it in
 //   the process alone would lose it), the real write is tried again on the next run, and status says NOT_SAVED. A deploy loses the spare.
 // - Main file gone or corrupt: the .bak copy is used.
+// - Both gone: status NEW. Fine once, when the counts are started (startCounts.js). With saved counts there it means LOST: a problem on every card.
 // - Both unreadable: status UNREADABLE, the files are left as they are, and the builder shows a problem on every card (it cannot know what
 //   was broken).
 // Two processes writing at once: every save merges with what is on disk; entries are only ever added, first one kept.
@@ -69,7 +70,7 @@ function readDisk(io, file) {
   if (main.state === "OK") return {status: "SAVED", data: main.data, note: null};
   const bak = readOne(io, `${file}.bak`);
   if (bak.state === "OK") return {status: "SAVED", data: bak.data, note: `main file ${main.state === "MISSING" ? "missing" : "corrupt"}, backup copy used`, mainBad: main.state === "BAD"};
-  if (main.state === "MISSING" && bak.state === "MISSING") return {status: "SAVED", data: empty(), note: "no memory file yet: started empty"};
+  if (main.state === "MISSING" && bak.state === "MISSING") return {status: "SAVED", isNew: true, data: empty(), note: "there is no memory file"};
   return {status: "UNREADABLE", data: empty(), note: `memory file: ${main.error ?? "missing"}; backup: ${bak.error ?? "missing"}`};
 }
 /** All or nothing: write a temp file, flush it, read it back, then rename it over the target. A reader sees the old file or the new one. */
@@ -94,7 +95,7 @@ export function openMemory({file = null, io = fs} = {}) {
   const disk = readDisk(io, file);
   if (disk.status === "UNREADABLE") return {...disk, save: () => ({saved: false})};
   const spare = readOne(io, spareFile(file)), held = [inProcess.get(file), spare.state === "OK" ? spare.data : null].filter(Boolean);
-  const mem = {status: "SAVED", note: disk.note, data: held.reduce((x, y) => mergeMemory(x, y), disk.data)};
+  const isNew = disk.isNew && !held.length, mem = {status: isNew ? "NEW" : "SAVED", note: disk.note, data: held.reduce((x, y) => mergeMemory(x, y), disk.data)};
   const settled = () => { inProcess.delete(file); if (spare.state !== "MISSING") try { io.unlinkSync(spareFile(file)); } catch { /* read again next run; merging it twice is harmless */ } };
   mem.save = () => {
     inProcess.set(file, mem.data);
@@ -102,18 +103,19 @@ export function openMemory({file = null, io = fs} = {}) {
       const now = readDisk(io, file);
       if (now.status === "UNREADABLE") throw new Error(now.note);
       const data = mergeMemory(now.data, mem.data, mem.rolls), out = JSON.stringify(data);
-      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data, mem.rolls))) { settled(); return {saved: true, changed: false}; }
+      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data, mem.rolls))) { settled(); mem.status = "SAVED"; return {saved: true, changed: false}; }
       if (now.mainBad) { try { io.renameSync(file, `${file}.corrupt`); } catch { /* kept in place; the rename below replaces it */ } }
       writeWhole(io, file, out);
       writeWhole(io, `${file}.bak`, out);
       settled();
-      mem.data = data;
+      Object.assign(mem, {data, status: "SAVED", note: isNew ? null : mem.note});
       return {saved: true, changed: true};
     } catch (err) {
       mem.status = "NOT_SAVED";
       mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}); kept in a spare file and tried again next run`;
-      try { writeWhole(io, spareFile(file), JSON.stringify(mem.data)); } catch { mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}), and neither could the spare: only this process has it`; }
-      return {saved: false};
+      let spareSaved = true;
+      try { writeWhole(io, spareFile(file), JSON.stringify(mem.data)); } catch { spareSaved = false; mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}), and neither could the spare: only this process has it`; }
+      return {saved: false, spareSaved};
     }
   };
   return mem;

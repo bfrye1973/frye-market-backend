@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {defaultMemoryPath, forgetProcessMemory, mergeMemory, openMemory, replayMemory} from "../logic/engine22/cards/cardMemory.js";
+import {startCounts} from "../logic/engine22/cards/startCounts.js";
 import {cardShadowOn, runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
 
 const T0 = Date.parse("2027-01-12T15:00:00Z"), CANDLE = 600000;
@@ -17,7 +18,7 @@ const bars = (from, to, special = {}) => { const out = []; for (let n = from; n 
 const setup = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22cards-")); t.after(() => fs.rmSync(dir, {recursive: true, force: true})); forgetProcessMemory();
   const countFile = path.join(dir, "counts.json"), zoneFile = path.join(dir, "zones.txt"), memoryPath = path.join(dir, "deep", "memory.json");
   fs.writeFileSync(countFile, JSON.stringify(doc)); fs.writeFileSync(zoneFile, "NEG 1190.00-1210.00");
-  const run = (b, n, o = {}) => runWaveCardsShadow({env: {ENGINE22_CARD_BUILDER_SHADOW: "on"}, bars10m: b, barContract: "ESH7", evaluationTimeMs: T0 + n * CANDLE + 60000, nowMs: T0 + n * CANDLE + 60000, countFile, zoneFile, memoryPath, ...o});
+  const run = (b, n, o = {}) => runWaveCardsShadow({env: {ENGINE22_CARD_BUILDER_SHADOW: "on"}, bars10m: b, barContract: "ESH7", evaluationTimeMs: T0 + n * CANDLE + 60000, nowMs: T0 + n * CANDLE + 60000, countFile, zoneFile, memoryPath, storePath: null, ...o});
   return {dir, countFile, memoryPath, run}; };
 const BREAK = bars(20, 40, {30: 1198});
 
@@ -80,6 +81,9 @@ test("no disk: works from this process and says a restart forgets", t => {
   const {run} = setup(t);
   const p = run(BREAK, 41, {memoryPath: null});
   assert.deepEqual([p.cards.submicro.status, p.memory.status], ["BROKEN", "PROCESS_ONLY"]);
+  forgetProcessMemory();
+  const good = run(bars(20, 40), 41, {memoryPath: null}).cards.submicro;
+  assert.deepEqual([good.status, good.settled], ["RUNNING", false], "without a kept memory no card may be read as settled");
   assert.equal(defaultMemoryPath({}, () => false), null);
   assert.equal(defaultMemoryPath({}, () => true), "/var/data/replay/engine22-wave-card-memory.json");
   assert.equal(defaultMemoryPath({ENGINE22_CARD_STATE_PATH: "/x/y.json"}, () => true), "/x/y.json");
@@ -156,4 +160,31 @@ test("a feed outage longer than the candle window, and candles that stopped or a
   run2(bars(20, 30), 31);
   assert.equal(run2(bars(20, 30), 36).cards.submicro.settled, false, "no new candle for 50 minutes");
   assert.equal(run2(bars(20, 40), 41, {barContract: "ESZ6"}).cards.submicro.settled, false);
+});
+
+test("lost files: every card is a problem with an alert until Brian starts the counts again; the repo file is never used by itself", t => {
+  const {dir, countFile, memoryPath, run} = setup(t), storePath = path.join(dir, "store.json"), o = {storePath};
+  const start = (n, words, b) => startCounts({storePath, memoryPath, seedPath: countFile, words, bars10m: b, barContract: "ESH7", nowMs: T0 + n * CANDLE + 60000});
+  const allProblems = p => { assert.equal(p.alertsNeeded.length, 6); assert.deepEqual(new Set(Object.values(p.cards).map(c => c.settled)), new Set([false])); return p.cards.submicro.text; };
+  assert.match(allProblems(run(bars(20, 30), 31, o)), /no counts were started on this server yet/);
+  assert.equal(fs.existsSync(memoryPath), false, "looking does not create a memory");
+  assert.match(start(31, " ", bars(20, 30)).reasons.join(), /Brian's words/);
+  const s = start(31, "start the cards", bars(20, 30));
+  assert.deepEqual([s.ok, s.revision, s.from], [true, 1, "the repo file"]);
+  assert.match(start(32, "again", bars(20, 31)).reasons.join(), /already started/);
+  assert.equal(run(bars(20, 30), 31, o).cards.submicro.settled, true);
+  assert.equal(run(BREAK, 41, o).cards.submicro.status, "BROKEN");
+  const lose = (...files) => { for (const f of files) for (const x of [f, `${f}.bak`]) fs.rmSync(x, {force: true}); forgetProcessMemory(); };
+  lose(memoryPath); // the counts are there, the memory is gone
+  for (let i = 0; i < 2; i++) assert.match(allProblems(run(bars(300, 324), 325, o)), /list of broken counts is gone/);
+  assert.deepEqual([start(325, "I looked, start again", bars(300, 324)).revision, run(bars(300, 324), 325, o).cards.submicro.status], [2, "RUNNING"]);
+  lose(storePath); // the memory is there, the counts are gone
+  assert.match(allProblems(run(bars(300, 325), 326, o)), /saved counts are gone \(last seen: revision 2\)/);
+  assert.equal(start(326, "start again", bars(300, 325)).revision, 3);
+  lose(storePath, memoryPath); // the whole disk
+  assert.match(allProblems(run(bars(300, 326), 327, o)), /no counts were started/);
+});
+test("a memory that cannot be saved asks for an alert", t => {
+  const {run} = setup(t), full = {...fs, writeSync: () => { throw Object.assign(new Error("no space"), {code: "ENOSPC"}); }};
+  assert.deepEqual(run(BREAK, 41, {io: full}).alertsNeeded.map(a => a.kind), ["MEMORY_NOT_SAVED"]);
 });

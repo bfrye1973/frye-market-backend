@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import {submitCount} from "../logic/engine22/cards/submitCount.js";
 import {readCounts, saveCounts, undoLastCount} from "../logic/engine22/cards/countStore.js";
+import {startCounts} from "../logic/engine22/cards/startCounts.js";
 import {forgetProcessMemory, openMemory} from "../logic/engine22/cards/cardMemory.js";
 import {COUNT_FILE, runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
 import {globexOpenAtV1} from "../logic/engine22/gate/countGateV1.js";
@@ -54,9 +55,12 @@ function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22submit-")), storePath = path.join(dir, "counts.json"), memoryPath = path.join(dir, "memory.json");
   t.after(() => fs.rmSync(dir, {recursive: true, force: true})); forgetProcessMemory();
   const all = candles();
+  // The counts are started once, just after last night's count went in. Every test begins on a server that is already running.
+  const START = ms("2026-12-23 05:00"), begun = startCounts({storePath, memoryPath, words: "start", bars10m: upTo(all, START), barContract: "ESH7", nowMs: START});
+  assert.equal(begun.reasons, undefined);
   const send = (submission, now = NOW, bars = all, o = {}) => submitCount({submission, bars10m: upTo(bars, now), barContract: "ESH7", nowMs: now, storePath, memoryPath, ...o});
   const show = (now = NOW, bars = all, o = {}) => runWaveCardsShadow({env: {ENGINE22_CARD_BUILDER_SHADOW: "on"}, bars10m: upTo(bars, now), barContract: "ESH7", evaluationTimeMs: now, nowMs: now, storePath, memoryPath, ...o});
-  return {dir, storePath, memoryPath, all, send, show, count: () => readCounts({storePath, seedPath: COUNT_FILE})};
+  return {dir, storePath, memoryPath, all, send, show, count: () => readCounts({storePath})};
 }
 const prices = c => c.levels.map(l => l.price);
 
@@ -76,7 +80,7 @@ test("the morning of 12/23: the old count breaks on both cards; Brian's pick goe
     assert.deepEqual(prices(live.cards[d]), BOXES[d]);
   }
   assert.deepEqual(live.cards.submicro.levels.slice(0, 3).map(l => l.touched), [true, true, false], "06:40 low 7380.75 reached 7391.75 and 7382.75");
-  assert.deepEqual(live.counts, {source: "STORE", revision: 1, error: null});
+  assert.deepEqual(live.counts, {source: "STORE", revision: 2, error: null});
   assert.ok(r.tookMs < 60000);
 });
 
@@ -89,7 +93,7 @@ test("Broken Count Rule: the bot sends ideas; both cards show the best one as NO
     assert.deepEqual([c.status, c.settled, c.idea.rank, c.idea.proveLine.price, c.idea.killLine.price, c.ideas.list.length], ["NOT_PROVEN", false, 1, 7406.5, 7353.75, 2]);
     assert.match(c.text, /NOT PROVEN/);
   }
-  assert.deepEqual(p.notSettled.filter(d => p.cards[d].status !== "RUNNING"), ["micro", "submicro"]);
+  assert.deepEqual(p.notSettled, ["micro", "submicro"]);
   assert.deepEqual([p.cards.micro.wave, p.cards.submicro.wave], ["B", "C"]);
 });
 test("a NOT PROVEN card gives today's readers no usable count and no box", t => {
@@ -136,7 +140,7 @@ test("after a break the bot cannot slip a plain count past the rule; Brian can p
   assert.match(send({...plain, status: "PROVEN"}).reasons.join(), /price has not proved/);
   // and the same through the saving module itself, for a caller that skips submitCount
   const {storePath, memoryPath, all} = setup(t), memory = openMemory({file: memoryPath});
-  const direct = saveCounts({storePath, seedPath: COUNT_FILE, basedOn: 0, change: {by: "bot", reason: "x", counts: [{...MICRO, degree: "micro"}, {...SUB, degree: "submicro"}], boxes: BOXES}, bars10m: upTo(all, NOW), barContract: "ESH7", memory, nowMs: NOW});
+  const direct = saveCounts({storePath, basedOn: 1, change: {by: "bot", reason: "x", counts: [{...MICRO, degree: "micro"}, {...SUB, degree: "submicro"}], boxes: BOXES}, bars10m: upTo(all, NOW), barContract: "ESH7", memory, nowMs: NOW});
   assert.match(direct.reasons.join(), /may write up to 3 ideas/);
   const two = setup(t);
   two.send(ideas([STILL, DOWN]));
@@ -179,7 +183,7 @@ test("bot counts that are nearly right are refused, and nothing changes", t => {
     const r = send(s);
     assert.equal(r.accepted, false, name);
     assert.match(r.reasons.join(" | "), why, name);
-    assert.equal(fs.existsSync(storePath), false, name);
+    assert.equal(readCounts({storePath}).revision, 1, name);
   }
 });
 test("a candle missing since the first new point: a bot count is refused, Brian's goes in and says what was not checked", t => {
@@ -212,18 +216,18 @@ test("Brian wins: the bot may carry his count on, not change it; it may never bl
 test("undo: one step back for both cards at once; it never revives a broken count; the bot cannot undo Brian", t => {
   const {all, send, show, storePath, memoryPath, count} = setup(t);
   send(owner());
-  const undo = o => undoLastCount({storePath, seedPath: COUNT_FILE, by: "owner", words: "undo that", bars10m: upTo(all, NOW + 60000), barContract: "ESH7", memory: openMemory({file: memoryPath}), nowMs: NOW + 60000, ...o});
+  const undo = o => undoLastCount({storePath, by: "owner", words: "undo that", bars10m: upTo(all, NOW + 60000), barContract: "ESH7", memory: openMemory({file: memoryPath}), nowMs: NOW + 60000, ...o});
   assert.match(undo().reasons.join(), /already broken/, "the count before it broke at 06:20");
   assert.match(undo({by: "bot", reason: "x"}).reasons.join(), /cannot undo Brian/);
-  assert.equal(count().revision, 1);
+  assert.equal(count().revision, 2);
   const c = show(NOW).cards, r = send(owner({words: "wave A ended", replaces: {submicro: c.submicro.countId}, counts: {submicro: {...SUB, points: [B3, P(7380.75, "2026-12-23 06:40")]}}}), NOW + 60000);
   assert.equal(r.reasons, undefined);
   const back = undo({nowMs: NOW + 120000});
   assert.equal(back.reasons, undefined);
   assert.equal(show(NOW + 120000).cards.submicro.wave, "A");
   const h = count().document.history;
-  assert.deepEqual(h.map(x => x.action), ["SAVE", "SAVE", "UNDO"]);
-  assert.deepEqual([h[0].words, h[0].changes[0].oldCount, h[0].by], ["iam liking idea 2", "micro-20261222c", "owner"], "who, why, old and new are kept");
+  assert.deepEqual(h.map(x => x.action), ["START", "SAVE", "SAVE", "UNDO"]);
+  assert.deepEqual([h[1].words, h[1].changes[0].oldCount, h[1].by], ["iam liking idea 2", "micro-20261222c", "owner"], "who, why, old and new are kept");
 });
 
 test("saved counts: a deploy, a restart, a lost file or a full disk never brings older counts back", t => {
@@ -241,7 +245,7 @@ test("saved counts: a deploy, a restart, a lost file or a full disk never brings
   assert.match(gone.counts.error, /saved counts are gone/);
   const two = setup(t), full = {...fs, writeSync: () => { throw Object.assign(new Error("no space"), {code: "ENOSPC"}); }};
   assert.match(two.send(owner(), NOW, undefined, {io: full}).reasons.join(), /ENOSPC/);
-  assert.deepEqual(fs.readdirSync(two.dir).filter(f => /counts|tmp|lock/.test(f)), [], "no half file and no lock left behind");
+  assert.deepEqual(fs.readdirSync(two.dir).filter(f => /tmp|lock/.test(f)), [], "no half file and no lock left behind");
   assert.match(two.send(owner(), NOW, undefined, {storePath: null}).reasons.join(), /no disk/);
   void memoryPath;
 });
@@ -251,7 +255,7 @@ test("two saves at once: one goes in, the other is told to look again; a stuck l
   assert.match(send(owner()).reasons.join(), /another save is running/);
   fs.utimesSync(`${storePath}.lock`, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
   assert.equal(send(owner()).accepted, true);
-  assert.match(send(owner(), NOW + 60000).reasons.join(), /the count in force is micro-r1/);
+  assert.match(send(owner(), NOW + 60000).reasons.join(), /the count in force is micro-r2/);
 });
 test("Micro breaking takes the Submicro count inside it along, and a Micro recount alone does not revive it", t => {
   const {send, show, all} = setup(t);
@@ -284,7 +288,7 @@ test("a bot Micro wave end needs the finished Submicro waves inside it (rule 12)
     ["a different move", ideas([{...DOWN, counts: {micro: MICRO, submicro: {...SUB, lastMove: {from: B2, to: B3, label: "x", finished: "A-B-C", inside: [P(7390, "2026-12-23 01:00"), P(7380, "2026-12-23 02:00")]}}}}]), /does not show the A-B-C inside it/],
   ];
   for (const [name, s, why] of no) { const r = send(s); assert.equal(r.accepted, false, name); assert.match(r.reasons.join(" | "), why, name); }
-  assert.equal(fs.existsSync(storePath), false);
+  assert.equal(readCounts({storePath}).revision, 1);
   assert.equal(send(owner({replaces: {micro: FORCE.micro}, counts: {micro: MICRO}})).accepted, true, "Brian may");
 });
 test("the bot cannot swap its ideas while one is still open; Brian can", t => {

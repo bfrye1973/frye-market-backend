@@ -4,14 +4,14 @@
 import fs from "node:fs";
 import {fileURLToPath} from "node:url";
 import {buildWaveCards} from "./buildWaveCards.js";
-import {defaultStorePath, readCounts} from "./countStore.js";
+import {defaultStorePath, lostMemory, readCounts} from "./countStore.js";
 import {defaultMemoryPath, openMemory, replayMemory} from "./cardMemory.js";
 import {ZONE_FILE} from "./zones.js";
 import {legacyPacks} from "./legacyShapes.js";
 import {buildTwoLaneCardsV1, withLanesOnCardsV1} from "../lanes/buildTwoLaneCardsV1.js";
 
 export const CARD_SWITCH = "ENGINE22_CARD_BUILDER_SHADOW";
-/** The seed in the repo. Read only while nothing was ever saved on the server. */
+/** The seed in the repo: taken over once by startCounts.js, and read here only when there is no disk or when looking back. */
 export const COUNT_FILE = fileURLToPath(new URL("../../../data/engine22/wave-counts.json", import.meta.url));
 const LIVE_WINDOW_MS = 30 * 60000; // same as the live touch, gate and alert layers
 export const cardShadowOn = (env = process.env) => String(env?.[CARD_SWITCH] ?? "").trim().toLowerCase() === "on";
@@ -23,12 +23,18 @@ export function runWaveCardsShadow({env = process.env, bars10m = [], barContract
     const live = Number.isFinite(evaluationTimeMs) && Math.abs(nowMs - evaluationTimeMs) <= LIVE_WINDOW_MS;
     const memory = live ? openMemory({file: memoryPath === undefined ? defaultMemoryPath(env) : memoryPath, io}) : replayMemory();
     // Read once per build, so every reader of this snapshot sees the same counts. The repo file is only the seed (countStore.js).
-    const counts = readCounts({storePath: storePath === undefined ? defaultStorePath(env) : storePath, seedPath: countFile, lastRevision: memory.data.countRevision ?? 0, io}), {document} = counts;
+    const store = storePath === undefined ? defaultStorePath(env) : storePath;
+    let counts = readCounts({storePath: store, seedPath: countFile, lastRevision: memory.data.countRevision ?? 0, io});
+    if (!live && !counts.document) counts = readCounts({seedPath: countFile, io}); // only looking back; never for the live cards
+    if (live) lostMemory(memory, counts);
+    const {document} = counts;
     memory.rolls = document?.rolls ?? null;
-    const pack = buildWaveCards({document, bars10m, barContract, currentPrice, evaluationTimeMs, zonesText: read(io, zoneFile), memory});
+    const pack = buildWaveCards({document, documentError: counts.error, bars10m, barContract, currentPrice, evaluationTimeMs, zonesText: read(io, zoneFile), memory});
     pack.counts = {source: counts.source, revision: counts.revision, error: counts.error};
     if (counts.revision > (memory.data.countRevision ?? 0)) memory.data.countRevision = counts.revision;
-    if (memory.status !== "UNREADABLE") { memory.save(); pack.memory = {status: memory.status, note: memory.note ?? null}; }
+    if (document && !["UNREADABLE", "LOST"].includes(memory.status)) memory.save(); // never a fresh memory beside counts it knows nothing about
+    pack.memory = {status: memory.status, note: memory.note ?? null};
+    if (memory.status === "NOT_SAVED") pack.alertsNeeded.push({kind: "MEMORY_NOT_SAVED", degree: null, key: "memory-not-saved", text: `Broken counts are not being saved: ${memory.note}`});
     const today = legacyPacks(pack, {stopLine: document?.stopNewTradesLine ?? null});
     // Rule 10: Submicro and Micro also carry lane 2, from the existing two-lane module, unchanged.
     let lanes = null;

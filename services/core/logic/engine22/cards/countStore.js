@@ -9,7 +9,7 @@
 //   math, small fits in big, and the memory of broken counts). A rejected save changes nothing and returns every reason.
 // - A count starts at the moment it is saved. Nothing is dated back.
 // - Entries and history are only ever added. Undo is a new entry that repeats the count before, through the same checks.
-// - The repo file is only a first seed, used while nothing was ever saved. The newest revision seen is remembered with the breaks, so a lost
+// - The repo file is only a first seed, taken over once by startCounts.js. The newest revision seen is remembered with the breaks, so a lost
 //   file, an old copy or a deploy cannot bring older counts back: the cards then show a problem.
 import fs from "node:fs";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
@@ -31,20 +31,24 @@ function readOne(io, file) {
     return Number.isInteger(doc?.revision) && doc.revision > 0 && Array.isArray(doc.history) && doc.history.at(-1)?.revision === doc.revision && !validateFile(doc).length ? {state: "OK", doc} : {state: "BAD"};
   } catch { return {state: "BAD"}; }
 }
-/** {document, revision, source, error}. document null = unusable, and the builder shows a problem on every card. */
+/** {document, revision, source, error, state}. document null = unusable, and the builder shows a problem on every card.
+ *  With a storePath only the saved counts are read. The repo file is never used in their place: starting from it is startCounts.js, once, by
+ *  Brian's word. With only a seedPath (looking back, or a machine without a disk) the repo file is read. */
 export function readCounts({storePath = null, seedPath = null, lastRevision = 0, io = fs} = {}) {
-  const none = error => ({document: null, revision: null, source: null, error});
-  if (storePath) {
-    const main = readOne(io, storePath), bak = readOne(io, `${storePath}.bak`), best = main.state === "OK" ? main : bak.state === "OK" ? bak : null;
-    if (best) return best.doc.revision < lastRevision ? none(`the saved counts went back from revision ${lastRevision} to ${best.doc.revision}`)
-      : {document: best.doc, revision: best.doc.revision, source: best === main ? "STORE" : "STORE_BACKUP", error: null};
-    if (main.state === "BAD" || bak.state === "BAD") return none("the saved counts cannot be read");
+  const none = (error, state = "BAD") => ({document: null, revision: null, source: null, error, state});
+  if (!storePath) {
+    try { return {document: JSON.parse(io.readFileSync(seedPath, "utf8")), revision: 0, source: "SEED", error: null, state: "OK"}; } catch { return none("the count file is missing or unreadable"); }
   }
-  if (lastRevision > 0) return none(`the saved counts are gone (last seen: revision ${lastRevision})`);
-  try { return {document: JSON.parse(io.readFileSync(seedPath, "utf8")), revision: 0, source: "SEED", error: null}; } catch { return none("the count file is missing or unreadable"); }
+  const main = readOne(io, storePath), bak = readOne(io, `${storePath}.bak`), best = main.state === "OK" ? main : bak.state === "OK" ? bak : null;
+  if (best) return best.doc.revision < lastRevision ? none(`the saved counts went back from revision ${lastRevision} to ${best.doc.revision}`)
+    : {document: best.doc, revision: best.doc.revision, source: best === main ? "STORE" : "STORE_BACKUP", error: null, state: "OK"};
+  if (main.state === "BAD" || bak.state === "BAD") return none("the saved counts cannot be read");
+  return none(lastRevision > 0 ? `the saved counts are gone (last seen: revision ${lastRevision})` : "no counts were started on this server yet", "MISSING");
 }
+/** The memory next to saved counts must exist too. Gone = a count that broke earlier would look good again, so it is a problem. */
+export const lostMemory = (memory, counts) => (memory.status === "NEW" && counts.revision > 0 ? Object.assign(memory, {status: "LOST", note: "the memory files are gone"}) : memory);
 
-function withLock(io, storePath, fn) {
+export function withLock(io, storePath, fn) {
   const lock = `${storePath}.lock`;
   for (let i = 0; ; i++) {
     try { io.closeSync(io.openSync(lock, "wx")); break; } catch (err) {
@@ -93,7 +97,7 @@ function nextDocument({change, before, revision, nowMs, undoOf, restored}) {
   return {about, fresh, ideas, doc: {...before, revision, rolls: roll ? [...before.rolls, roll] : before.rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas], history: [...(before.history ?? []), line]}};
 }
 /** Writes the file and its backup. Returns a note when only the backup failed. */
-function writeStore(io, storePath, doc) {
+export function writeStore(io, storePath, doc) {
   const out = JSON.stringify(doc);
   writeWhole(io, storePath, out);
   try { writeWhole(io, `${storePath}.bak`, out); return null; } catch (err) { return `saved, but the backup copy failed (${err?.code ?? err})`; }
@@ -105,7 +109,7 @@ function writeStore(io, storePath, doc) {
  *           roll: a contract change (owner), boxes: {degree: [six prices]} (needed from the bot)}
  *  Counts or ideas, never both in one save.
  *  basedOn: the revision the caller was looking at. Returns {ok, revision, startsAtUtc, notChecked} or {ok: false, reasons}. Never throws. */
-export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barContract, memory, nowMs = Date.now(), io = fs, undoOf = null, restored = new Set()}) {
+export function saveCounts({storePath, change, basedOn, bars10m, barContract, memory, nowMs = Date.now(), io = fs, undoOf = null, restored = new Set()}) {
   try {
     if (!storePath) return no("there is no disk to save counts on");
     if (!memory) return no("the memory of broken counts was not given");
@@ -113,7 +117,7 @@ export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barCo
     if (stop) return stop;
     io.mkdirSync(storePath.slice(0, Math.max(1, storePath.lastIndexOf("/"))), {recursive: true});
     return withLock(io, storePath, () => {
-      const now = readCounts({storePath, seedPath, lastRevision: memory.data.countRevision ?? 0, io}), before = now.document;
+      const now = readCounts({storePath, lastRevision: memory.data.countRevision ?? 0, io}), before = now.document;
       if (!before) return no(now.error);
       if (basedOn !== now.revision) return no(`the counts changed since you looked (you had revision ${basedOn}, it is now ${now.revision})`);
       if (nowMs <= Math.max(0, ...before.counts.map(c => utcMs(c.publishFromUtc) ?? 0))) return no("the clock is behind the last saved count");
@@ -131,10 +135,10 @@ export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barCo
 
 /** One step back: the counts before the last save become the counts again, from now on, through the same checks. A broken count stays
  *  broken, so it is refused. The bot may only undo its own save. An undo cannot be undone with this. */
-export function undoLastCount({storePath, seedPath, by, who = null, words = null, reason = null, bars10m, barContract, memory, nowMs = Date.now(), io = fs}) {
+export function undoLastCount({storePath, by, who = null, words = null, reason = null, bars10m, barContract, memory, nowMs = Date.now(), io = fs}) {
   try {
     if (!memory) return no("the memory of broken counts was not given");
-    const now = readCounts({storePath, seedPath, lastRevision: memory.data.countRevision ?? 0, io});
+    const now = readCounts({storePath, lastRevision: memory.data.countRevision ?? 0, io});
     if (!now.document) return no(now.error);
     const h = (now.document.history ?? []).filter(x => x.changes.length).at(-1);
     if (!h) return no("nothing was saved yet, so there is nothing to undo");
@@ -150,6 +154,6 @@ export function undoLastCount({storePath, seedPath, by, who = null, words = null
     });
     // An undo repeats counts that were already accepted, so there are no boxes from the caller to compare.
     const boxes = boxesOf({counts, words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
-    return saveCounts({storePath, seedPath, basedOn: now.revision, change: {by, who, words, reason, counts, boxes}, bars10m, barContract, memory, nowMs, io, undoOf: h.revision, restored});
+    return saveCounts({storePath, basedOn: now.revision, change: {by, who, words, reason, counts, boxes}, bars10m, barContract, memory, nowMs, io, undoOf: h.revision, restored});
   } catch (err) { return no(`the undo failed (${err?.message ?? err})`); }
 }

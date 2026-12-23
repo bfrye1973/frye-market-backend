@@ -22,7 +22,7 @@ const SAFE = Object.freeze({researchOnly: true, noExecution: true, noPermissionC
 const STALE_MS = 20 * 60000; // the live gate's own "two missed candles"
 const iso = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 
-const problemCard = (degree, problem, count) => ({degree, status: "PROBLEM", wave: null, direction: null, levels: [], waves: [], running: null, problem, alertNeeded: true,
+const problemCard = (degree, problem, count) => ({degree, status: "PROBLEM", wave: null, direction: null, levels: [], waves: [], running: null, problem, alertNeeded: true, settled: false,
   alertKey: `${degree}:${count?.id ?? "file"}:${sha([problem.rule, problem.text, problem.detail ?? null])}`, warnings: [], lookFor: [], notChecked: []});
 
 /** One message when every idea is dead, also when Micro and Submicro share the ideas. */
@@ -109,15 +109,15 @@ function oneCard(it, {items, cards, ideas, market}) {
 }
 /** Why this card may not be read as THE count, or []. A broken, not proven or problem card never may; nor may one whose lines are not being
  *  checked, because a close past them could be hiding. */
-function notSettledBecause(card, candleNote) {
+function notSettledBecause(card, candleNote, memory) {
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
-  return [...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : [])];
+  return [...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []), ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
 }
 /** Who made the count, when it was looked at, and whether it is settled. */
-function label(card, {count, familyNote, refused}, {now, contract, last, candleNote, zones}) {
+function label(card, {count, familyNote, refused}, {now, contract, last, candleNote, zones, memory}) {
   const about = count ? {countId: count.id ?? null, madeBy: count.madeBy ?? null, publishFromUtc: count.publishFromUtc ?? null, parent: count.parent ?? null, words: count.words ?? null, saidAz: count.saidAz ?? null} : {};
-  const why = notSettledBecause(card, candleNote);
+  const why = notSettledBecause(card, candleNote, memory);
   return {...card, ...about, settled: why.length === 0, notSettledBecause: why, asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote},
     zonesAvailable: Boolean(zones), ...(familyNote ? {notChecked: [...(card.notChecked ?? []), familyNote]} : {}), ...(refused.length ? {refusedCounts: refused} : {}), ...SAFE};
 }
@@ -145,17 +145,19 @@ function finish(cards, {evalMs, memory}, extra = {}) {
     notSettled: DEGREES.filter(d => !cards[d].settled && cards[d].status !== "NO_COUNT"), memory: {status: memory.status, note: memory.note ?? null}, ...extra};
 }
 /** Something that makes every card unusable, or null. */
-function wholeProblem(doc, evaluationTimeMs, evalMs, memory) {
+function wholeProblem(doc, documentError, evaluationTimeMs, evalMs, memory) {
   if (evaluationTimeMs === null || !Number.isFinite(evalMs)) return issue(9, "there is no time to build the cards for");
+  if (!doc && documentError) return issue(9, documentError);
   const errors = validateFile(doc);
   if (errors.length) return issue(9, "the count file cannot be used", errors.join("; "));
-  return memory.status === "UNREADABLE" ? issue(7, "the saved list of broken counts cannot be read", memory.note) : null;
+  if (memory.status === "UNREADABLE") return issue(7, "the saved list of broken counts cannot be read", memory.note);
+  return memory.status === "LOST" ? issue(7, "the saved list of broken counts is gone", "a count that broke earlier could look good again") : null;
 }
 
-export function buildWaveCards({document: doc = null, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, zonesText = null, memory = replayMemory()} = {}) {
+export function buildWaveCards({document: doc = null, documentError = null, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, zonesText = null, memory = replayMemory()} = {}) {
   const evalMs = Number(evaluationTimeMs), every = p => finish(Object.fromEntries(DEGREES.map(d => [d, problemCard(d, p, null)])), {evalMs, memory});
   try {
-    const bad = wholeProblem(doc, evaluationTimeMs, evalMs, memory);
+    const bad = wholeProblem(doc, documentError, evaluationTimeMs, evalMs, memory);
     if (bad) return every(bad);
     const market = lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalMs, memory}), items = readCountsInForce(market), ideas = readAllIdeas(items, market), cards = {};
     for (const degree of DEGREES) cards[degree] = label(oneCard(items[degree], {items, cards, ideas: ideas[degree], market}), items[degree], market);

@@ -28,15 +28,14 @@ import fs from "node:fs";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {defaultMemoryPath, openMemory} from "./cardMemory.js";
 import {countInForce} from "./countFile.js";
-import {boxesOf, defaultStorePath, readCounts, saveCounts} from "./countStore.js";
-import {COUNT_FILE} from "./runWaveCardsShadow.js";
+import {boxesOf, defaultStorePath, lostMemory, readCounts, saveCounts} from "./countStore.js";
 import {DEGREES, DEGREE_NAMES} from "./waveNames.js";
 import {ZONE_FILE} from "./zones.js";
 
 const STATUSES = ["CURRENT", "NOT_PROVEN", "PROVEN"];
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 
-export function submitCount({submission, bars10m = [], barContract = null, env = process.env, nowMs = Date.now(), storePath = undefined, seedPath = COUNT_FILE, memoryPath = undefined, zoneFile = ZONE_FILE, io = fs} = {}) {
+export function submitCount({submission, bars10m = [], barContract = null, env = process.env, nowMs = Date.now(), storePath = undefined, memoryPath = undefined, zoneFile = ZONE_FILE, io = fs} = {}) {
   const began = performance.now(), took = () => Math.round((performance.now() - began) * 10) / 10;
   const refuse = (...reasons) => ({accepted: false, reasons, tookMs: took()});
   try {
@@ -47,8 +46,10 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const memory = openMemory({file: memoryPath === undefined ? defaultMemoryPath(env) : memoryPath, io});
     if (memory.status === "UNREADABLE") return refuse("the memory of broken counts cannot be read, so a new count cannot be checked");
     const store = storePath === undefined ? defaultStorePath(env) : storePath;
-    const now = readCounts({storePath: store, seedPath, lastRevision: memory.data.countRevision ?? 0, io});
+    if (!store) return refuse("there is no disk to save counts on");
+    const now = readCounts({storePath: store, lastRevision: memory.data.countRevision ?? 0, io});
     if (!now.document) return refuse(now.error);
+    if (lostMemory(memory, now).status === "LOST") return refuse("the memory of broken counts is gone, so a new count cannot be checked");
     memory.rolls = now.document.rolls;
     const inForce = d => countInForce(now.document, d, nowMs).count, picked = s.pickIdea !== undefined;
     const build = document => buildWaveCards({document, bars10m, barContract, evaluationTimeMs: nowMs, zonesText: zones(io, zoneFile), memory});
@@ -81,11 +82,12 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
       const broke = cards.filter(d => before.cards[d].broken);
       if (broke.length) return refuse(...broke.map(d => `${DEGREE_NAMES[d]}: the count in force is broken. Send ideas (NOT_PROVEN), or the proven one (PROVEN)`));
     }
-    memory.save(); // the breaks just seen must be on disk before the count they belong to is replaced
-    const saved = saveCounts({storePath: store, seedPath, basedOn: now.revision, bars10m, barContract, memory, nowMs, io,
+    const kept = memory.save(); // the breaks just seen must be on disk before the count they belong to is replaced
+    if (!kept.saved && !kept.spareSaved) return refuse(`${memory.note}. Nothing was changed`);
+    const saved = saveCounts({storePath: store, basedOn: now.revision, bars10m, barContract, memory, nowMs, io,
       change: {by: s.author, who: s.who ?? null, words: s.words, saidAz: s.saidAz, reason: s.reason, boxes, ideas: s.ideas ?? [], counts: Object.entries(counts).map(([degree, c]) => ({...c, degree}))}});
     if (!saved.ok) return refuse(...saved.reasons);
-    const after = readCounts({storePath: store, seedPath, io});
+    const after = readCounts({storePath: store, io});
     const pack = build(after.document);
     memory.data.countRevision = Math.max(memory.data.countRevision ?? 0, saved.revision);
     memory.save();
