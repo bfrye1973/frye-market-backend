@@ -13,6 +13,15 @@ const byTime = (x, y) => Date.parse(x.atUtc) - Date.parse(y.atUtc);
 const setFor = (doc, count, evalMs) => (doc.ideas ?? []).filter(s => s?.forCount === count.id && utcMs(s.publishFromUtc) !== null && utcMs(s.publishFromUtc) <= evalMs)
   .sort((x, y) => utcMs(y.publishFromUtc) - utcMs(x.publishFromUtc))[0] ?? null;
 
+/** The count of one idea, as a count entry. id = the idea's own id, "set#1". */
+const entryOf = (set, idea, degree, id) => ({...idea.count, degree, id, madeBy: set.madeBy, words: set.words, reason: set.reason, saidAz: set.saidAz ?? null, publishFromUtc: set.publishFromUtc});
+export function ideaCount(doc, id) {
+  const [setId, n] = String(id).split("#"), set = (doc.ideas ?? []).find(s => s.id === setId), idea = set?.list?.[Number(n) - 1];
+  return idea ? entryOf(set, idea, set.degree, id) : null;
+}
+/** Were the ideas for these two cards written together? */
+export const writtenTogether = (doc, a, b, evalMs) => { const x = a && setFor(doc, a, evalMs), y = b && setFor(doc, b, evalMs); return Boolean(x?.joint && x.joint === y?.joint); };
+
 /** The prove and kill lines in today's contract. {problem} when one is missing or they cross. */
 function linesOf(idea, rank, fromMs, {contract, rolls}) {
   const lines = {};
@@ -36,7 +45,7 @@ function decidedBy({idea, id, analysis, lines, state, publishFromUtc}, {contract
 }
 /** One idea, checked like a count. {why} when it cannot be used. */
 function readIdea({idea, rank, id, set, degree, bigger}, item, market) {
-  const {doc, contract, rolls} = market, c = {...idea.count, degree, id, madeBy: set.madeBy, words: set.words, reason: set.reason, publishFromUtc: set.publishFromUtc};
+  const {doc, contract, rolls} = market, c = entryOf(set, idea, degree, id);
   const shape = countProblem(c, doc);
   if (shape || c.blank) return {why: shape?.text ?? "no count"};
   const a = analyse(c, doc, contract);
@@ -54,7 +63,7 @@ function readIdea({idea, rank, id, set, degree, bigger}, item, market) {
 
 /** Up to three ideas for a broken Submicro or Micro count (the Broken Count Rule). Prices decide each idea's state, on finished candles that
  *  close after the ideas were written: past the kill line, or past a line of the idea's own count = DEAD for good; past the prove line =
- *  PROVEN. Both are remembered. bigger(degree, joint, index) = the bigger wave's half of the same idea, or its count in force. */
+ *  PROVEN, and from then on it is the count on the card (set.live). Both are remembered. bigger(degree, joint, index) = the bigger wave's half of the same idea, or its count in force. */
 export function readIdeas({degree, count, bigger, ...market}) {
   const set = isIntraday(degree) && count && !count.blank ? setFor(market.doc, count, market.evalMs) : null;
   if (!set) return null;
@@ -79,10 +88,12 @@ export function settleIdeas(byDegree, {memory, now, contract, rolls}) {
     for (const k of ["proven", "dead"]) a.found[k] = b.found[k] = [a.found[k], b.found[k]].filter(Boolean).sort(byTime)[0] ?? null;
   }
   for (const set of sets) {
-    set.list = set.list.map(({count: _c, analysis: _a, key, found, lines, cardOf, ...idea}) => {
+    set.live = null;
+    set.list = set.list.map(({count, analysis, key, found, lines, cardOf, ...idea}) => {
       if (!found) return idea;
       const {dead} = found, proven = found.proven && !(dead && Date.parse(dead.atUtc) <= Date.parse(found.proven.atUtc)) ? found.proven : null;
       for (const [k, f] of [["proven", proven], ["dead", dead]]) if (f && !memory.data.ideas[`${key}:${k}`]) memory.data.ideas[`${key}:${k}`] = {...f, id: idea.id};
+      if (proven && !dead) set.live ??= {id: idea.id, count, analysis};
       const fact = dead ?? proven, shown = l => ({price: l.price, side: l.side, pointsAway: away(l.price, now)});
       return {...idea, state: dead ? "DEAD" : proven ? "PROVEN" : "OPEN", provenAtUtc: proven?.atUtc ?? null, deadAtUtc: dead?.atUtc ?? null, decidedAtUtc: fact?.atUtc ?? null,
         decidedByClose: fact ? convertPrice(fact.close, fact.contract, contract, rolls) : null, proveLine: shown(lines.prove), killLine: shown(lines.kill), card: cardOf()};

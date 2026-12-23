@@ -209,7 +209,8 @@ test("rule 8, broken count: the best idea shows as NOT PROVEN with its prove and
   const second = run({50: [1210, 1230, 1226]});
   assert.deepEqual([second.idea.rank, second.ideas.list[0].state], [2, "DEAD"]);
   const proven = run({50: [1175, 1210, 1179]});
-  assert.deepEqual([proven.status, proven.ideas.list[0].state], ["PROVEN_BY_PRICE", "PROVEN"]);
+  assert.deepEqual([proven.status, proven.settled, proven.ideas.list[0].state, proven.countId, proven.wave], ["RUNNING", true, "PROVEN", "set-1#1", "C"], "it is the count now, by itself");
+  assert.match(proven.text, /Price proved this count: idea 1, 10-minute close 1179\.00 below 1180\.00/);
   const dead = run({50: [1210, 1230, 1226], 52: [1185, 1210, 1189]});
   assert.deepEqual([dead.status, dead.ideas.allDead, dead.levels.length], ["BROKEN", true, 0]);
   assert.equal(run({44: [1170, 1210, 1179]}).idea.state, "OPEN", "a close before the ideas were written does not count");

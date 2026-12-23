@@ -13,9 +13,11 @@
 //   file, an old copy or a deploy cannot bring older counts back: the cards then show a problem.
 import fs from "node:fs";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
-import {buildWith, checkChange, checkIdeas, lookAt} from "./checkSave.js";
+import {buildWith, checkChange, checkIdeas, countOnCard, lookAt} from "./checkSave.js";
 import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
 import {brianPartOf, keepsCount} from "./countPoints.js";
+import {validateRolls} from "./priceFrame.js";
+import {ideaCount} from "./readIdeas.js";
 import {CHANGE, COUNT, shapeProblems} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES, INTRADAY, isIntraday} from "./waveNames.js";
 
@@ -89,18 +91,18 @@ function refuseShape({counts = [], ideas = [], roll}) {
   return null;
 }
 /** The next file: everything before, plus the new entries and one history line. */
-function nextDocument({change, before, revision, nowMs, undoOf, restored}) {
+function nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored}) {
   const publishFromUtc = new Date(nowMs).toISOString(), {by, who = null, words = null, saidAz = null, reason = null, counts = [], ideas: given = [], roll} = change, inForce = d => countInForce(before, d, nowMs).count;
   const about = {madeBy: by, words, saidAz, reason, savedBy: who, publishFromUtc};
   // The mark on Brian's points stays when the bot takes his count further, and comes back when the bot steps back to it.
-  const his = c => { const old = inForce(c.degree), part = brianPartOf(old); return restored.get(c.degree) ?? (part && !c.blank && keepsCount(c, old, part) ? part : null); };
+  const his = c => { const was = countOnCard(before, old.cards[c.degree], nowMs), part = brianPartOf(was); return restored.get(c.degree) ?? (part && !c.blank && keepsCount(c, was, part) ? part : null); };
   const fresh = counts.map(({brianPart: _x, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`,
     ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null, ...(his(c) ? {brianPart: his(c)} : {})} : {})}));
   const ideas = Object.keys(given[0]?.counts ?? {}).sort().map(d => ({id: `${d}-ideas-r${revision}`, degree: d, joint: `ideas-r${revision}`, forCount: inForce(d)?.id ?? null,
     list: given.map(({name, prove, kill, counts: c}) => ({name, prove, kill, count: c[d]})), ...about}));
-  const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id}));
+  const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id, ...(old.cards[c.degree].provenByPrice ? {provenIdea: old.cards[c.degree].provenByPrice.id} : {})}));
   const line = {revision, atUtc: publishFromUtc, action: undoOf ? "UNDO" : "SAVE", ...(undoOf ? {undoOf} : {}), by, who, words, reason, changes, ideas: ideas.map(i => i.id), ...(roll ? {roll} : {})};
-  return {about, fresh, ideas, doc: {...before, revision, rolls: roll ? [...before.rolls, roll] : before.rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas], history: [...(before.history ?? []), line]}};
+  return {about, fresh, ideas, doc: {...before, revision, rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas], history: [...(before.history ?? []), line]}};
 }
 /** Writes the file and its backup. Returns a note when only the backup failed. */
 export function writeStore(io, storePath, doc) {
@@ -130,11 +132,13 @@ export function saveCounts({storePath, change, basedOn, bars10m, barContract, me
       if (!before) return no(now.error);
       if (basedOn !== now.revision) return no(`the counts changed since you looked (you had revision ${basedOn}, it is now ${now.revision})`);
       if (nowMs <= Math.max(0, ...before.counts.map(c => utcMs(c.publishFromUtc) ?? 0))) return no("the clock is behind the last saved count");
-      const revision = now.revision + 1, {about, fresh, ideas, doc} = nextDocument({change, before, revision, nowMs, undoOf, restored});
-      if (ideas.some(i => !i.forCount)) return no("ideas are only for a Submicro or Micro count in force");
-      const look = lookAt({bars10m, barContract, nowMs, memory}, doc.rolls);
+      const rolls = change.roll ? [...before.rolls, change.roll] : before.rolls, wrong = validateRolls(rolls);
+      if (wrong.length) return no(...wrong);
+      const look = lookAt({bars10m, barContract, nowMs, memory}, rolls);
       if (look.why) return no(look.why);
-      const check = ideas.length ? checkIdeas({ideas: change.ideas, doc, before, sets: ideas, about, revision, look}) : checkChange({doc, before, fresh, look, boxes: change.boxes});
+      const old = buildWith(before, look), revision = now.revision + 1, {about, fresh, ideas, doc} = nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored});
+      if (ideas.some(i => !i.forCount)) return no("ideas are only for a Submicro or Micro count in force");
+      const check = ideas.length ? checkIdeas({ideas: change.ideas, doc, before, old, sets: ideas, about, revision, look}) : checkChange({doc, before, old, fresh, look, boxes: change.boxes});
       if (check.reasons.length) return no(...check.reasons);
       const note = writeStore(io, storePath, doc);
       return {ok: true, revision, startsAtUtc: about.publishFromUtc, counts: fresh.map(c => c.id), ideas: ideas.map(i => i.id), notChecked: check.notChecked, lookAgain: check.lookAgain, note};
@@ -154,9 +158,10 @@ export function undoLastCount({storePath, by, who = null, words = null, reason =
     if (h.action === "UNDO") return no("the last change was already an undo");
     if (by === "bot" && h.by !== "bot") return no("the bot cannot undo Brian's count");
     // A count Brian made stays his when the bot steps back to it.
-    const restored = new Map(h.changes.map(c => [c.degree, brianPartOf(now.document.counts.find(x => x.id === c.oldCount))]));
+    const was = c => (c.provenIdea ? ideaCount(now.document, c.provenIdea) : now.document.counts.find(x => x.id === c.oldCount));
+    const restored = new Map(h.changes.map(c => [c.degree, brianPartOf(was(c))]));
     const counts = h.changes.map(c => {
-      const old = now.document.counts.find(x => x.id === c.oldCount);
+      const old = was(c);
       if (!old) return {degree: c.degree, blank: true};
       return Object.fromEntries(Object.entries(old).filter(([k]) => Object.hasOwn(COUNT, k)));
     });

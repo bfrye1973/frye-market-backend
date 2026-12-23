@@ -10,11 +10,11 @@
 //   author: "bot" | "owner", who: text, reason: text (bot), words: Brian's words (owner), saidAz: "YYYY-MM-DD HH:MM" (owner),
 //   status: "CURRENT"     the count goes on (a wave ended), or Brian's own count
 //           "NOT_PROVEN"  a count broke and these are the ideas, best first
-//           "PROVEN"      price proved an idea; this is that count, live again
-//   replaces: {micro: id, submicro: id}   the counts now in force on the cards being changed, as the caller saw them
-//   counts: {micro?: COUNT, submicro?: COUNT, ...}                     for CURRENT and PROVEN
+//   An idea that price proves needs no submission: from that close on it is the count on the card, by itself.
+//   replaces: {micro: id, submicro: id}   the countId now on each card being changed, as the caller saw it
+//   counts: {micro?: COUNT, submicro?: COUNT, ...}                     for CURRENT
 //   ideas: [{name, prove: LINE, kill: LINE, counts: {micro?: COUNT, submicro?: COUNT}, boxes: {micro?: [6], submicro?: [6]}}]   1 to 3, for NOT_PROVEN
-//   pickIdea: 1 | 2 | 3                                                instead of counts: take that idea (Brian: any; the bot: only the proven one)
+//   pickIdea: 1 | 2 | 3                                                instead of counts: Brian takes that idea before price decides
 //   roll: {from, to, points, feedSwitchUtc}                            instead of counts: a contract change (Brian only). Every price moves by
 //                                                                      `points` on the cards from the moment the feed switches
 //   boxes: {micro?: [6], submicro?: [6]}                               the six prices the bot worked out itself (needed from the bot)
@@ -29,13 +29,12 @@
 import fs from "node:fs";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {defaultMemoryPath, openMemory} from "./cardMemory.js";
-import {countInForce} from "./countFile.js";
 import {boxesOf, defaultStorePath, lostMemory, readCounts, saveCounts} from "./countStore.js";
 import {shapeProblems, SUBMISSION} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES} from "./waveNames.js";
 import {ZONE_FILE} from "./zones.js";
 
-const STATUSES = ["CURRENT", "NOT_PROVEN", "PROVEN"];
+const STATUSES = ["CURRENT", "NOT_PROVEN"];
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export function submitCount({submission, bars10m = [], barContract = null, env = process.env, nowMs = Date.now(), storePath = undefined, memoryPath = undefined, zoneFile = ZONE_FILE, io = fs} = {}) {
@@ -56,7 +55,7 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     if (!now.document) return refuse(now.error);
     if (lostMemory(memory, now).status === "LOST") return refuse("the memory of broken counts is gone, so a new count cannot be checked");
     memory.rolls = now.document.rolls;
-    const inForce = d => countInForce(now.document, d, nowMs).count, picked = s.pickIdea !== undefined;
+    const picked = s.pickIdea !== undefined;
     const build = document => buildWaveCards({document, bars10m, barContract, evaluationTimeMs: nowMs, zonesText: zones(io, zoneFile), memory});
     const before = build(now.document); // also takes any break up to this minute into the memory
 
@@ -68,6 +67,7 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
       if (!Array.isArray(s.ideas) || !s.ideas.length || s.counts || picked) return refuse("NOT_PROVEN needs ideas, and nothing else");
     } else if (s.ideas) return refuse("ideas are always NOT_PROVEN");
     else if (picked) {
+      if (s.author !== "owner") return refuse("only Brian picks an idea. One that price proves is the count by itself");
       if (s.counts) return refuse("send counts or pick an idea, not both");
       const cards = DEGREES.filter(d => before.cards[d].ideas?.list.some(i => i.rank === s.pickIdea && i.state !== "CANNOT_USE"));
       if (!cards.length) return refuse(`there is no usable idea ${s.pickIdea} on the cards`);
@@ -80,15 +80,10 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const cards = s.status === "NOT_PROVEN" ? [...new Set(s.ideas.flatMap(i => Object.keys(i?.counts ?? {})))] : Object.keys(counts);
     const strange = cards.filter(d => !DEGREES.includes(d));
     if ((!cards.length && !s.roll) || strange.length) return refuse(strange.length ? `${strange.join(", ")} is not one of the six wave sizes` : "the submission names no card");
-    for (const d of cards) if ((s.replaces?.[d] ?? null) !== (inForce(d)?.id ?? null)) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${inForce(d)?.id ?? "none"}, not ${s.replaces?.[d] ?? "none"}. Look again and resend`);
-    // The status must be true, so nobody downstream can be told a wrong one.
-    if (s.status === "PROVEN" && s.author === "bot") {
-      const not = cards.filter(d => !before.cards[d].ideas?.list.some(i => i.state === "PROVEN"));
-      if (not.length) return refuse(...not.map(d => `${DEGREE_NAMES[d]}: price has not proved an idea, so this is not PROVEN`));
-    }
+    for (const d of cards) if ((s.replaces?.[d] ?? null) !== (before.cards[d].countId ?? null)) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${before.cards[d].countId ?? "none"}, not ${s.replaces?.[d] ?? "none"}. Look again and resend`);
     if (s.status === "CURRENT" && s.author === "bot") {
       const broke = cards.filter(d => before.cards[d].broken);
-      if (broke.length) return refuse(...broke.map(d => `${DEGREE_NAMES[d]}: the count in force is broken. Send ideas (NOT_PROVEN), or the proven one (PROVEN)`));
+      if (broke.length) return refuse(...broke.map(d => `${DEGREE_NAMES[d]}: the count in force is broken. Send ideas (NOT_PROVEN)`));
     }
     const kept = memory.save(); // the breaks just seen must be on disk before the count they belong to is replaced
     if (!kept.saved && !kept.spareSaved) return refuse(`${memory.note}. Nothing was changed`);

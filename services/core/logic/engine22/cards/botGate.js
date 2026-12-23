@@ -45,13 +45,10 @@ function startsAfter(count, old) {
   if (end === null || start === null) return false;
   return old.points.length === waves ? start > end : old.points.length === waves + 1 && start >= end;
 }
-/** The Broken Count Rule: after a break the bot may only write ideas. A plain count goes live again when price proved that idea. */
-function afterBreak({count, before, ideaCounts, name}) {
-  if (!before.broken) return null;
-  const proven = (before.ideas?.list ?? []).find(i => i.state === "PROVEN"), was = proven ? ideaCounts[proven.id] : null;
-  if (was && goesOnFrom(count, was)) return null;
-  return proven ? `${name}: this count does not go on from idea ${proven.rank}, the one price proved`
-    : `${name}: the count in force is broken. The bot may write up to 3 ideas (NOT PROVEN); a count goes live again when price proves one or Brian picks one`;
+/** The Broken Count Rule: after a break the bot may only write ideas. An idea that price proved is the count, and the next one goes on from it. */
+function afterBreak({count, old, before, name}) {
+  if (before.broken) return `${name}: the count in force is broken. The bot may write up to 3 ideas (NOT PROVEN); a count goes live again when price proves one or Brian picks one`;
+  return before.provenByPrice && !goesOnFrom(count, old) ? `${name}: this count does not go on from idea ${before.provenByPrice.rank}, the one price proved` : null;
 }
 
 /** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it, or how it is read (its
@@ -82,7 +79,7 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   const r = [], before = oldPack.cards[count.degree];
   if (count.blank) return old && !old.blank ? [`${name}: the bot cannot take a count off a card. A broken one needs ideas, and only Brian can blank it`] : [];
   if (!asIdea) {
-    const wait = afterBreak({count, before, name, ideaCounts: Object.fromEntries((doc.ideas ?? []).flatMap(s => (s.list ?? []).map((x, i) => [`${s.id}#${i + 1}`, x.count])))});
+    const wait = afterBreak({count, old, before, name});
     if (wait) return [wait];
   }
   if (!asIdea && old && !old.blank && sameCount(count, old)) return [`${name}: this is the same count again, it changes nothing`];

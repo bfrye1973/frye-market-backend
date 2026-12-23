@@ -27,10 +27,11 @@ export function renderCardText(c) {
   const out = [];
   if (c.status === "PROBLEM") out.push(name, c.problem.text + (c.problem.detail ? ` (${c.problem.detail})` : ""), "No boxes until this is fixed.");
   else if (c.status === "NO_COUNT") out.push(name, "No count yet. No boxes.");
-  else if (c.status === "RUNNING" || c.status === "DONE") out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}${c.status === "DONE" ? " DONE" : ""}`, `${belongs}${by}`, ...wavePart(c));
+  else if (c.status === "RUNNING" || c.status === "DONE") out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}${c.status === "DONE" ? " DONE" : ""}`, `${belongs}${by}`,
+    ...(c.provenByPrice ? [`Price proved this count: idea ${c.provenByPrice.rank}, 10-minute close ${money(c.provenByPrice.close)} ${c.provenByPrice.line.side.toLowerCase()} ${money(c.provenByPrice.line.price)} at ${azHm(c.provenByPrice.atUtc)} AZ.`] : []), ...wavePart(c));
   else {
     const b = c.broken;
-    if (c.idea) out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}: ${c.idea.state === "PROVEN" ? "PROVEN BY PRICE, waiting for the new count" : "NOT PROVEN"}`,
+    if (c.idea) out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}: NOT PROVEN`,
       `Idea ${c.idea.rank}: ${c.idea.name}`, `Proven if: ${close(c.idea.proveLine)}`, `Dead if: ${close(c.idea.killLine)}`, ...wavePart(c));
     else out.push(`${name}: COUNT BROKEN`);
     if (b.line === "BIGGER_WAVE") out.push(`The old count went with Micro, the bigger wave, which broke: 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ.`);

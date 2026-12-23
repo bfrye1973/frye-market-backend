@@ -108,25 +108,47 @@ test("a NOT PROVEN card gives today's readers no usable count and no box", t => 
   assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now: NOW, barsContract: "ESH7"}).levelCount, 0);
   for (const d of ["micro", "submicro"]) { assert.equal(cardHealthV1(m[d]).state, "DEAD"); assert.equal(m[d].settled, false); assert.equal(m[d].levels.length, 6, "the boxes are still there to look at"); }
 });
-test("price proves the second idea: the first dies, the second is proven, the bot puts it live again with one call", t => {
-  const {all, send, show} = setup(t);
+/** After 07:00 price drops to 7340.00 at 08:00, past 7353.75. */
+const dropTo7340 = all => [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7340, "2026-12-23 08:00"), P(7345, "2026-12-23 09:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))];
+test("price proves the second idea: it is the settled count on both cards by itself, for every reader, and the bot goes on from it", t => {
+  const {all, send, show, count} = setup(t), drop = dropTo7340(all);
   assert.equal(send(ideas([STILL, DOWN])).accepted, true);
-  const drop = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7340, "2026-12-23 08:00"), P(7345, "2026-12-23 09:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))];
-  assert.match(send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 2}, ms("2026-12-23 07:02"), drop).reasons.join(), /price has not proved an idea/);
-  const now = ms("2026-12-23 08:02"), p = show(now, drop);
-  for (const d of ["micro", "submicro"]) assert.deepEqual([p.cards[d].status, p.cards[d].idea.rank, p.cards[d].ideas.list[0].state, p.cards[d].settled], ["PROVEN_BY_PRICE", 2, "DEAD", false]);
-  const wrong = send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 1}, now, drop);
-  assert.equal(wrong.accepted, false, "not the one price proved");
-  const r = send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 2}, now, drop);
-  assert.equal(r.reasons, undefined);
-  const live = show(now, drop);
-  assert.deepEqual([live.cards.micro.status, live.cards.micro.settled, live.cards.micro.madeBy, live.cards.submicro.status], ["RUNNING", true, "bot", "RUNNING"]);
+  assert.equal(show(ms("2026-12-23 07:02"), drop).cards.micro.status, "NOT_PROVEN");
+  const now = ms("2026-12-23 08:02"), p = show(now, drop), rev = count().revision;
+  for (const [d, w] of [["micro", "C"], ["submicro", "A"]]) {
+    const c = p.cards[d];
+    assert.deepEqual([c.status, c.settled, c.wave, c.direction, c.wrongIf.price, c.provenByPrice.rank, c.ideas.list[0].state, c.madeBy, c.broken], ["RUNNING", true, w, "DOWN", 7406.5, 2, "DEAD", "bot", undefined], d);
+    assert.deepEqual(prices(c), BOXES[d]);
+    assert.match(c.text, /Price proved this count: idea 2, 10-minute close .* below 7353\.75/);
+    const m = p.todayShapes.ownerNov29LowerDegree[d];
+    assert.deepEqual([m.settled, m.ownerCountStatus, m.levels.length, p.todayShapes.ownerWaveRoadmap[d].activeWave !== null], [true, "CURRENT", 6, true]);
+  }
+  assert.deepEqual([p.notSettled, p.alertsNeeded, rev], [[], [], 2], "nothing had to be saved or sent");
+  assert.match(send({author: "bot", reason: "x", status: "CURRENT", replaces: {}, pickIdea: 2}, now, drop).reasons.join(), /only Brian picks an idea/);
+  const at = ms("2026-12-23 08:22"), low = P(7340, "2026-12-23 08:00"), id = p.cards.submicro.countId;
+  const bot = (c, boxes, replaces = {submicro: id}) => send({author: "bot", reason: "x", status: "CURRENT", replaces, counts: {submicro: c}, boxes: {submicro: boxes}}, at, drop);
+  assert.match(bot(SUB, BOXES.submicro, {submicro: FORCE.submicro}).reasons.join(), /the count in force is submicro-ideas-r2#2/);
+  assert.match(bot(SUB, BOXES.submicro).reasons.join(), /changes nothing/);
+  assert.match(bot({...SUB, direction: "UP", points: [low], lastMove: {from: B3, to: low, label: "x"}}, []).reasons.join(), /does not go on from idea 2, the one price proved/);
+  assert.equal(bot({...SUB, correction: "ZIGZAG", points: [B3, low]}, [7355.75, 7365.5, 7373.25, 7381, 7392.25, 7406.5]).reasons, undefined);
+  const next = show(at, drop).cards;
+  assert.deepEqual([next.submicro.wave, next.submicro.settled, next.micro.wave, next.micro.settled, next.micro.provenByPrice.rank], ["B", true, "C", true, 2]);
+  assert.equal(count().document.history.at(-1).changes[0].provenIdea, id);
+});
+test("undo after a proven idea goes back to that idea, not to the count that broke before it", t => {
+  const {all, send, show, storePath, memoryPath} = setup(t), drop = dropTo7340(all), at = ms("2026-12-23 08:22");
+  send(ideas([DOWN]));
+  const id = show(at, drop).cards.submicro.countId;
+  assert.equal(send({author: "bot", reason: "x", status: "CURRENT", replaces: {submicro: id}, counts: {submicro: {...SUB, correction: "ZIGZAG", points: [B3, P(7340, "2026-12-23 08:00")]}}, boxes: {submicro: [7355.75, 7365.5, 7373.25, 7381, 7392.25, 7406.5]}}, at, drop).reasons, undefined);
+  const back = undoLastCount({storePath, by: "bot", reason: "too early", bars10m: upTo(drop, at + 60000), barContract: "ESH7", memory: openMemory({file: memoryPath}), nowMs: at + 60000});
+  assert.equal(back.reasons, undefined);
+  assert.deepEqual([show(at + 60000, drop).cards.submicro.wave, show(at + 60000, drop).cards.submicro.settled], ["A", true]);
 });
 test("a proven idea that then closes past its kill line is dead, and all ideas dead asks for one alert for both cards", t => {
   const {all, send, show} = setup(t);
   send(ideas([DOWN]));
   const swing = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7340, "2026-12-23 08:00"), P(7420, "2026-12-23 11:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))];
-  assert.equal(show(ms("2026-12-23 08:02"), swing).cards.micro.status, "PROVEN_BY_PRICE");
+  assert.equal(show(ms("2026-12-23 08:02"), swing).cards.micro.provenByPrice.rank, 1);
   const p = show(ms("2026-12-23 11:12"), swing);
   assert.deepEqual([p.cards.micro.status, p.cards.micro.ideas.list[0].state, p.cards.micro.ideas.allDead], ["BROKEN", "DEAD", true]);
   assert.ok(p.cards.micro.ideas.list[0].provenAtUtc);
@@ -137,7 +159,7 @@ test("after a break the bot cannot slip a plain count past the rule; Brian can p
   const {send, show} = setup(t);
   const plain = {author: "bot", reason: "x", status: "CURRENT", replaces: FORCE, counts: {micro: MICRO, submicro: SUB}, boxes: BOXES};
   assert.match(send(plain).reasons.join(), /the count in force is broken\. Send ideas/);
-  assert.match(send({...plain, status: "PROVEN"}).reasons.join(), /price has not proved/);
+  assert.match(send({...plain, status: "PROVEN"}).reasons.join(), /status must be one of/, "the bot cannot call an idea proven");
   // and the same through the saving module itself, for a caller that skips submitCount
   const {storePath, memoryPath, all} = setup(t), memory = openMemory({file: memoryPath});
   const direct = saveCounts({storePath, basedOn: 1, change: {by: "bot", reason: "x", counts: [{...MICRO, degree: "micro"}, {...SUB, degree: "submicro"}], boxes: BOXES}, bars10m: upTo(all, NOW), barContract: "ESH7", memory, nowMs: NOW});

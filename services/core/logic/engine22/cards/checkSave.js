@@ -8,6 +8,7 @@ import {replayMemory} from "./cardMemory.js";
 import {azText, azTime, countInForce, validateFile} from "./countFile.js";
 import {knownPoints, namedPoints} from "./countPoints.js";
 import {lineFindings} from "./proofLines.js";
+import {ideaCount} from "./readIdeas.js";
 import {comparableFromMs, contractAt, convertPrice} from "./priceFrame.js";
 import {DEGREES, DEGREE_NAMES, money} from "./waveNames.js";
 
@@ -39,14 +40,16 @@ function boxFindings(name, card, sent) {
   return out;
 }
 /** One new count. Returns {reasons, notChecked, lookAgain}. */
+/** The count a card shows: the idea price proved, or the newest saved one. */
+export const countOnCard = (document, card, nowMs) => (card.provenByPrice ? ideaCount(document, card.provenByPrice.id) : countInForce(document, card.degree, nowMs).count);
 function checkOne(c, {doc, before, pack, old, look, boxes, asIdea}) {
   const {nowMs, contract, finished} = look, name = DEGREE_NAMES[c.degree], card = pack.cards[c.degree], stop = why => ({reasons: [`${name}: ${why}`]});
-  const refused = countInForce(doc, c.degree, nowMs).refused.find(r => r.id === c.id), inForce = countInForce(before, c.degree, nowMs).count;
+  const refused = countInForce(doc, c.degree, nowMs).refused.find(r => r.id === c.id), inForce = countOnCard(before, old.cards[c.degree], nowMs);
   if (refused) return stop(refused.reason);
   if (card.status === "PROBLEM") return stop(`${card.problem.text.replace(/^Problem: /, "")}${card.problem.detail ? ` (${card.problem.detail})` : ""}`);
   if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}`);
   if (c.blank) return {reasons: c.madeBy === "bot" ? botFindings({count: c, name, old: inForce, oldPack: old}) : []};
-  const known = knownPoints(before.counts, c.degree), w = wickCheck({count: c, name, doc, known, look}), bot = c.madeBy === "bot";
+  const known = knownPoints([...before.counts, inForce].filter(Boolean), c.degree), w = wickCheck({count: c, name, doc, known, look}), bot = c.madeBy === "bot";
   const gate = {count: c, name, doc, known, bars: barsForGate(finished), contract, rolls: doc.rolls};
   const reasons = [...w.wrong, ...(bot ? w.notSeen.map(s => `${s}: no candle on hand to check it, and a bot count must be checked`) : []),
     ...(bot ? botFindings({...gate, old: inForce, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs, asIdea, small: countInForce(doc, "submicro", nowMs).count}) : []), ...boxFindings(name, card, boxes?.[c.degree])];
@@ -63,10 +66,10 @@ export function lookAt({bars10m, barContract, nowMs, memory}, rolls) {
     lastClose: finishedCandles(bars10m, nowMs).candles.at(-1)?.close ?? null};
 }
 /** Checks a finished candidate document. Returns {reasons, notChecked, lookAgain, pack}. */
-export function checkChange({doc, before, fresh, look, boxes, asIdea = false}) {
+export function checkChange({doc, before, old, fresh, look, boxes, asIdea = false}) {
   const errors = validateFile(doc), reasons = [], notChecked = [], lookAgain = [];
   if (errors.length) return {reasons: errors, notChecked};
-  const pack = buildWith(doc, look), old = buildWith(before, look), mine = new Set(fresh.map(c => c.degree));
+  const pack = buildWith(doc, look), mine = new Set(fresh.map(c => c.degree));
   for (const c of fresh) {
     const r = checkOne(c, {doc, before, pack, old, look, boxes, asIdea});
     reasons.push(...r.reasons); notChecked.push(...(r.notChecked ?? [])); lookAgain.push(...(r.lookAgain ?? []));
@@ -80,20 +83,20 @@ function maySendIdeas(before, degrees, about, look) {
   const mem = trial(look.memory), now = buildWith(before, look, mem), reasons = []; // the build fills in what died up to now
   for (const d of degrees) if (!now.cards[d].broken) reasons.push(`${DEGREE_NAMES[d]}: that count is not broken, so it needs no ideas`);
   // New ideas come when the old ones are dead. Otherwise the bot could keep moving its own prove and kill lines ahead of price.
-  if (!reasons.length && about.madeBy === "bot") for (const d of degrees) { const live = now.cards[d].ideas?.list.find(i => i.state === "OPEN" || i.state === "PROVEN");
-    if (live) reasons.push(`${DEGREE_NAMES[d]}: idea ${live.rank} is still ${live.state === "OPEN" ? "open" : "the one price proved"}. The bot writes new ideas when all of them are dead; Brian can change them any time`); }
+  if (!reasons.length && about.madeBy === "bot") for (const d of degrees) { const live = now.cards[d].idea; // the one shown: not dead, and not taken along by a broken Micro
+    if (live) reasons.push(`${DEGREE_NAMES[d]}: idea ${live.rank} is still open. The bot writes new ideas when all of them are dead; Brian can change them any time`); }
   return {reasons, deadIds: new Set(Object.entries(mem.data.ideas).filter(([k]) => k.endsWith(":dead")).map(([, f]) => f.id))};
 }
 /** Ideas (the Broken Count Rule): each one is checked as if it were the count, with every check a count gets. Then: are the prove and kill
  *  lines still ahead of price, and was this same idea already dead? */
-export function checkIdeas({ideas, doc, before, sets, about, revision, look}) {
+export function checkIdeas({ideas, doc, before, old, sets, about, revision, look}) {
   const degrees = sets.map(s => s.degree), {reasons, deadIds} = maySendIdeas(before, degrees, about, look), notChecked = [], lookAgain = [], inForce = d => countInForce(before, d, look.nowMs).count;
   if (reasons.length) return {reasons, notChecked, lookAgain};
   ideas.forEach((idea, i) => {
     const say = list => reasons.push(...list.map(x => `idea ${i + 1}: ${x}`));
     if (typeof idea.name !== "string" || !idea.name.trim()) say(["it has no name"]);
     const counts = degrees.map(d => ({...idea.counts[d], ...about, degree: d, id: `${d}-idea-r${revision}`, ...(about.madeBy === "bot" ? {replaces: inForce(d)?.id ?? null} : {})}));
-    const seen = checkChange({doc: {...doc, ideas: before.ideas ?? [], counts: [...before.counts, ...counts]}, before, fresh: counts, look, boxes: idea.boxes, asIdea: true});
+    const seen = checkChange({doc: {...doc, ideas: before.ideas ?? [], counts: [...before.counts, ...counts]}, before, old, fresh: counts, look, boxes: idea.boxes, asIdea: true});
     say(seen.reasons); notChecked.push(...seen.notChecked);
     if (seen.reasons.length) return;
     lookAgain.push(...(seen.lookAgain ?? []));

@@ -59,7 +59,8 @@ export function analyse(count, doc, contract) {
     ruler = {from: swing.from.price, to: swing.to.price, points: length, name: swing.name, contract};
   }
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
-  return {pts, shape, lines, ruler, swing, boxes, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  const possibleEnd = count.possibleEnd ? place(count.possibleEnd, contract, doc.rolls) : null;
+  return {pts, shape, lines, ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rules 5, 12 and 17: a card against the card of the wave it belongs to. */
