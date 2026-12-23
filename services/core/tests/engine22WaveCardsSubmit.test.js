@@ -315,3 +315,18 @@ test("three counts in a row: 7398.75 breaks, 7406.50 breaks on the 07:40 close 7
   assert.match(c.submicro.text, /7442\.00 {2}NOT ALLOWED, past the start of wave A \(zigzag\), the limit of Micro wave B/);
   assert.deepEqual([c.micro.settled, c.submicro.settled], [true, true]);
 });
+
+// Fixes after the independent review (12/23).
+test("a price another card already knows is still new here: a new Micro wave end gets every check", t => {
+  const {send, storePath} = setup(t);
+  // Brian's Submicro count names 7406.50 as the end of its last move, without the turns inside it.
+  assert.equal(send(owner({replaces: {submicro: FORCE.submicro}, counts: {submicro: {...SUB, lastMove: {from: A1, to: B3, label: "the move up"}}}})).accepted, true);
+  const r = send(ideas([{...DOWN, counts: {micro: MICRO}, boxes: {micro: BOXES.micro}}], {replaces: {micro: FORCE.micro}}), NOW + 60000);
+  assert.match(r.reasons?.join() ?? "accepted", /does not show the A-B-C inside it/);
+  assert.equal(readCounts({storePath}).revision, 2);
+});
+test("known means the same job too: an old possible end is new when it is called the real end", async () => {
+  const {knownPoints} = await import("../logic/engine22/cards/countPoints.js");
+  const known = knownPoints([{...MICRO, degree: "micro", points: [A0, A1], possibleEnd: B3}, {...SUB, degree: "submicro"}], "micro");
+  assert.deepEqual([known(A1, "end of A bottom"), known(B3, "possible end of B top"), known(B3, "end of B top"), known(B3, "start of A top"), known(B2, "last move turn 2 of 2 bottom")], [true, true, false, false, false]);
+});

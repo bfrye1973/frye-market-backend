@@ -1,11 +1,12 @@
 // Engine 22 wave cards: every check a new count or idea must pass before it is saved. A candidate file is checked by building the cards with
 // it, so the saved count and the shown card can never follow different rules. Nothing here writes.
 import {readingKey} from "./analyseCount.js";
-import {barsForGate, botFindings, extremeFindings, pointsOf, samePoint} from "./botGate.js";
+import {barsForGate, botFindings, extremeFindings} from "./botGate.js";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
 import {azText, azTime, countInForce, validateFile} from "./countFile.js";
+import {knownPoints, namedPoints} from "./countPoints.js";
 import {closedPast} from "./lines.js";
 import {comparableFromMs, contractAt, convertPrice} from "./priceFrame.js";
 import {DEGREES, DEGREE_NAMES, money} from "./waveNames.js";
@@ -14,20 +15,11 @@ import {DEGREES, DEGREE_NAMES, money} from "./waveNames.js";
 const trial = memory => ({...replayMemory(), data: structuredClone(memory.data)});
 export const buildWith = (document, {bars10m, barContract, nowMs, memory}, mem = trial(memory)) => buildWaveCards({document, bars10m, barContract, evaluationTimeMs: nowMs, memory: mem});
 
-/** The points of a count with their names, and whether each is a top. */
-function namedPoints(count) {
-  const up = count.direction === "UP", first = count.pattern === "1-5" ? 1 : "A", move = count.lastMove;
-  const list = count.points.map((p, i) => [p, i === 0 ? `the start of wave ${first}` : `the end of wave ${count.pattern === "1-5" ? i : "ABC"[i - 1]}`, (i % 2 === 1) === up]);
-  const last = list.at(-1)[2], began = list[0][2]; // began: is the start of the first wave a top?
-  if (move) list.push([move.from, "the start of the last move", !began], ...(move.inside ?? []).map((p, i) => [p, `turn ${i + 1} inside the last move`, (i % 2 === 0) === began]), [move.to, "the end of the last move", began]);
-  if (count.possibleEnd) list.push([count.possibleEnd, "the possible end", !last]);
-  return list;
-}
 /** Every new price against the wick its candle printed. A price that was already saved is not asked again. */
-function wickCheck({count, name, doc, before, look}) {
-  const wrong = [], notSeen = [], known = before.counts.filter(c => !c.blank).flatMap(pointsOf), {byStart, first, finished, contract} = look;
-  for (const [p, what, top] of namedPoints(count)) {
-    if (p.price === null || known.some(k => samePoint(k, p))) continue;
+function wickCheck({count, name, doc, known, look}) {
+  const wrong = [], notSeen = [], {byStart, first, finished, contract} = look;
+  for (const {point: p, role, what, top} of namedPoints(count)) {
+    if (p.price === null || known(p, role)) continue;
     const at = azTime(p.at), t = at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null, price = convertPrice(p.price, p.contract, contract, doc.rolls);
     const label = `${name}, ${what} ${money(p.price)} (${p.at ?? "no time"})`;
     if (t === null || t < first || t < comparableFromMs(p.contract, contract, doc.rolls)) { notSeen.push(label); continue; }
@@ -54,7 +46,7 @@ function checkOne(c, {doc, before, pack, old, look, boxes, asIdea}) {
   if (card.status === "PROBLEM") return stop(`${card.problem.text.replace(/^Problem: /, "")}${card.problem.detail ? ` (${card.problem.detail})` : ""}`);
   if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}`);
   if (c.blank) return {reasons: c.madeBy === "bot" ? botFindings({count: c, name, old: inForce, oldPack: old}) : []};
-  const w = wickCheck({count: c, name, doc, before, look}), known = before.counts.filter(x => !x.blank).flatMap(pointsOf), bot = c.madeBy === "bot";
+  const known = knownPoints(before.counts, c.degree), w = wickCheck({count: c, name, doc, known, look}), bot = c.madeBy === "bot";
   const gate = {count: c, name, doc, known, bars: barsForGate(finished), contract, rolls: doc.rolls};
   const reasons = [...w.wrong, ...(bot ? w.notSeen.map(s => `${s}: no candle on hand to check it, and a bot count must be checked`) : []),
     ...(bot ? botFindings({...gate, old: inForce, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs, asIdea, small: countInForce(doc, "submicro", nowMs).count}) : []), ...boxFindings(name, card, boxes?.[c.degree])];

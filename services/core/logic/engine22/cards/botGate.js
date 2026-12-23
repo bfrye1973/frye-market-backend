@@ -6,23 +6,19 @@ import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper on
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {DEGREES, DEGREE_NAMES, money, patternInside, waveDirection, PATTERNS} from "./waveNames.js";
 import {azText, azTime} from "./countFile.js";
+import {namedPoints, samePoint} from "./countPoints.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
 
-export const samePoint = (a, b) => Boolean(a && b && a.price === b.price && a.contract === b.contract && a.at === b.at);
-export const pointsOf = c => [...(c?.points ?? []), c?.lastMove?.from, ...(c?.lastMove?.inside ?? []), c?.lastMove?.to, c?.possibleEnd].filter(Boolean);
 const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null; };
 
 /** Is every wave's start and end really the lowest and highest price of that wave? A new point must be the exact extreme. A point that was
  *  already on file may have been wicked past (rule 18: a wick only warns), but a finished wave may not hold a close past its own start. */
 export function extremeFindings({count, name, known, bars, contract, rolls}) {
-  const out = [], first = count.direction, names = PATTERNS[count.pattern], legs = [];
-  if (count.lastMove) legs.push({from: count.lastMove.from, to: count.lastMove.to, up: waveDirection(names[0], first) === "DOWN", what: "the last move"});
-  if (count.lastMove?.inside) { const t = [count.lastMove.from, ...count.lastMove.inside, count.lastMove.to]; // the move goes the other way from the first wave
-    t.slice(1).forEach((p, i) => legs.push({from: t[i], to: p, up: (waveDirection(names[0], first) === "DOWN") === (i % 2 === 0), what: `turn ${i + 1} inside the last move`})); }
-  count.points.forEach((p, i) => { if (names[i]) legs.push({from: p, to: count.points[i + 1] ?? null, up: waveDirection(names[i], first) === "UP", what: `wave ${names[i]}`}); });
-  if (count.points.length === names.length + 1) legs.push({from: count.points.at(-1), to: null, up: waveDirection(names.at(-1), first) === "DOWN", what: `the move after wave ${names.at(-1)}`});
-  const isKnown = p => known.some(k => samePoint(k, p));
-  for (const {from, to, up, what} of legs) {
+  const out = [], legs = [], all = namedPoints(count), named = p => all.filter(x => x.role.startsWith(p)), move = named("last move"), pts = all.filter(x => /^(start|end) of/.test(x.role));
+  const names = PATTERNS[count.pattern], leg = (from, to, what) => legs.push({from: from.point, to: to?.point ?? null, up: !from.top, what, fresh: x => !known(x.point, x.role), a: from, b: to});
+  if (move.length) { leg(move[0], move.at(-1), "the last move"); if (move.length > 2) move.slice(1).forEach((x, i) => leg(move[i], x, `turn ${i + 1} inside the last move`)); }
+  pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? `wave ${names[i]}` : `the move after wave ${names.at(-1)}`));
+  for (const {from, to, up, what, fresh, a: first, b: last} of legs) {
     if (from.price === null || to?.price === null) continue;
     const a = slot(from), b = to ? slot(to) : Infinity;
     if (a === null || b === null) continue; // the wick check already said this time cannot be checked
@@ -31,9 +27,9 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
     // The candle that prints the end may have dipped after it, so its other side is not asked about.
     const past = inside.filter(x => x.t < b && (up ? x.low < start : x.high > start)), closes = inside.filter(x => x.t < b && (up ? x.close < start : x.close > start));
     const worst = list => list.reduce((m, x) => (up ? x.low < m.low : x.high > m.high) ? x : m);
-    if (!isKnown(from) && past.length) { const w = worst(past); out.push(`${name}: ${what} starts at ${money(start)} but price went to ${money(up ? w.low : w.high)} at ${azText(w.t)}, so that is not where it started`); }
+    if (fresh(first) && past.length) { const w = worst(past); out.push(`${name}: ${what} starts at ${money(start)} but price went to ${money(up ? w.low : w.high)} at ${azText(w.t)}, so that is not where it started`); }
     else if (to && closes.length) out.push(`${name}: ${what} holds a 10-minute close ${money(closes[0].close)} at ${azText(closes[0].t)}, past its own start ${money(start)}`);
-    if (to && !isKnown(to)) {
+    if (to && fresh(last)) {
       const more = inside.filter(x => (up ? x.high > end : x.low < end));
       if (more.length) { const w = more.reduce((m, x) => (up ? x.high > m.high : x.low < m.low) ? x : m); out.push(`${name}: ${what} ends at ${money(end)} but price already went to ${money(up ? w.high : w.low)} at ${azText(w.t)}, so that is not where it ended`); }
     }
@@ -69,8 +65,8 @@ function overBrian({count, old, oldCard, name}) {
  *  A, B and C). So a Micro wave end that is new needs a Submicro count that shows them: either finished, or as the last move it starts from. */
 export function smallerWavesMissing({count, name, known, small}) {
   const names = PATTERNS[count.pattern], out = [];
-  count.points.slice(1).forEach((to, i) => {
-    if (known.some(k => samePoint(k, to))) return;
+  namedPoints(count).filter(x => x.role.startsWith("end of")).forEach(({point: to, role}, i) => {
+    if (known(to, role)) return;
     const from = count.points[i], need = patternInside(names[i]), turns = PATTERNS[need].length - 1;
     const asLast = small?.lastMove && samePoint(small.lastMove.from, from) && samePoint(small.lastMove.to, to) && small.lastMove.finished === need && small.lastMove.inside?.length === turns;
     const asCount = small?.points && small.pattern === need && small.points.length === turns + 2 && samePoint(small.points[0], from) && samePoint(small.points.at(-1), to);
@@ -89,7 +85,8 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   const over = overBrian({count, old, oldCard: before, name});
   if (over) r.push(over);
   if (count.diagonal) r.push(`${name}: only Brian can say yes to a diagonal`);
-  for (const p of pointsOf(count)) if (p.price === null && !known.some(k => samePoint(k, p))) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
+  const fresh = namedPoints(count).filter(x => !known(x.point, x.role)).map(x => x.point);
+  for (const p of fresh) if (p.price === null) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
   if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where wave ${PATTERNS[count.pattern][0]} starts`);
   if (count.lastMove && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small}));
@@ -106,8 +103,8 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   } else if (p) r.push(`${name}: it names a bigger wave that has no usable count`);
   r.push(...extremeFindings({count, name, known, bars, contract, rolls: doc.rolls}));
   // Every candle from the first new price to now must be on hand, or a break could be hiding in the gap.
-  const fresh = pointsOf(count).filter(x => !known.some(k => samePoint(k, x))).map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive
-  const from = fresh.length ? Math.min(...fresh) : slot(count.points.at(-1)), have = new Set(bars.map(x => x.t));
+  const times = fresh.map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive
+  const from = times.length ? Math.min(...times) : slot(count.points.at(-1)), have = new Set(bars.map(x => x.t));
   let gone = 0;
   if (from !== null) for (let t = from; t <= last; t += CANDLE_MS) if (!have.has(t) && globexOpenAtV1(t)) gone++;
   if (gone) r.push(`${name}: ${gone} candle${gone === 1 ? " is" : "s are"} missing since ${azText(from)}, so a bot count cannot be checked`);
