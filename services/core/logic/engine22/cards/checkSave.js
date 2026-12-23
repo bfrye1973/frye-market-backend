@@ -22,7 +22,7 @@ function wickCheck({count, name, doc, known, look}) {
   for (const {point: p, role, what, top} of namedPoints(count)) {
     if (p.price === null || known(p, role)) continue;
     const at = azTime(p.at), t = at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null, price = convertPrice(p.price, p.contract, contract, doc.rolls);
-    const label = `${name}, ${what} ${money(p.price)} (${p.at ?? "no time"})`;
+    const label = `${name}, ${what} ${money(p.price)}${p.contract === contract ? "" : ` ${p.contract}, which is ${money(price)} ${contract}`} (${p.at ?? "no time"})`;
     if (t === null || t < first || t < comparableFromMs(p.contract, contract, doc.rolls)) { notSeen.push(label); continue; }
     const c = byStart.get(t);
     if (!c) { wrong.push(`${label}: no finished candle printed at that time`); continue; }

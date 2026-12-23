@@ -189,7 +189,7 @@ test("bot counts that are nearly right are refused, and nothing changes", t => {
     ["no boxes sent", with_({}, {}, {boxes: undefined}), /must send the six boxes/],
     ["a diagonal", with_({diagonal: {ownerYes: true, words: "yes", zigzagLegs: true}}), /diagonal/],
     ["no time", with_({points: [A0, A1, pt(B3, {at: "2026-12-23"})]}), /time is missing/],
-    ["the December contract by mistake", with_({points: [A0, A1, pt(B3, {contract: "ESZ6"})]}), /./],
+    ["the December contract by mistake", with_({points: [A0, A1, pt(B3, {contract: "ESZ6"})]}), /7406\.50 ESZ6, which is 7470\.25 ESH7/],
     ["prove line already passed", ideas([{...DOWN, prove: line(7390, "BELOW")}]), /already closed/],
     ["lines the wrong way round", ideas([{...DOWN, prove: line(7353.75, "BELOW"), kill: line(7344.25, "BELOW")}]), /cross/],
     ["no kill line", ideas([{...DOWN, kill: undefined}]), /no usable kill line/],
