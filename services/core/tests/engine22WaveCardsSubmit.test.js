@@ -99,6 +99,8 @@ test("a NOT PROVEN card gives today's readers no usable count and no box", t => 
   const s = readSubmicroCard({engine22WaveStrategy: strat, now: NOW, r6: true});
   assert.deepEqual([s.expectation.state, s.expectedSide, s.levels.length], ["CANCELLED", null, 0]);
   assert.equal(readMicroCard({engine22WaveStrategy: strat, now: NOW}).broken, true);
+  const road = strat.currentWavelength.ownerWaveRoadmap; // read by Trader View and Engine 6's advice without a status check
+  for (const d of ["micro", "submicro"]) assert.deepEqual([road[d].activeWave, road[d].direction, road[d].stage, road[d].levels.length], [null, null, "COUNT_NOT_PROVEN", 0]);
   assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now: NOW, barsContract: "ESH7"}).levelCount, 0);
   for (const d of ["micro", "submicro"]) { assert.equal(cardHealthV1(m[d]).state, "DEAD"); assert.equal(m[d].settled, false); assert.equal(m[d].levels.length, 6, "the boxes are still there to look at"); }
 });

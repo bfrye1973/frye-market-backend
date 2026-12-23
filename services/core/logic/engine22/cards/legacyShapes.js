@@ -49,9 +49,12 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
 export function legacyPacks(pack, {stopLine = null} = {}) {
   const o = {stopLine, evaluatedAtUtc: pack.evaluatedAtUtc}, flags = {researchOnly: true, noExecution: true, noPermissionCreated: true};
   const card = d => legacyCard(pack.cards[d], o);
+  // Trader View and Engine 6's advice read wave and direction from this pack without looking at ownerCountStatus, so a count that is broken or
+  // not proven gives them no wave at all.
+  const road = d => { const c = card(d); return c.settled || !c.activeWave ? c : {...c, activeWave: null, direction: null, stage: pack.cards[d].status === "BROKEN" ? "COUNT_BROKEN" : "COUNT_NOT_PROVEN", levels: []}; };
   return {
     ownerNov29LowerDegree: {schema: "engine22.ownerNov29LowerDegreeResearch.v1", source: "engine22.waveCards.v1", anchorSource: "OWNER_ANCHORS_FILE", anchorSourceErrors: [], ...Object.fromEntries(LOWER.map(d => [d, card(d)])),
       contractGuard: {status: "OK", anchorContract: pack.contract ?? null, barContract: pack.contract ?? null}, ...flags},
-    ownerWaveRoadmap: {schema: "engine22.ownerWaveRoadmap.v1", source: "engine22.waveCards.v1", publicationType: "WAVE_CARDS", effectiveAtUtc: pack.evaluatedAtUtc, primary: card("primary"), intermediate: card("intermediate"), micro: card("micro"), submicro: card("submicro"), ...flags},
+    ownerWaveRoadmap: {schema: "engine22.ownerWaveRoadmap.v1", source: "engine22.waveCards.v1", publicationType: "WAVE_CARDS", effectiveAtUtc: pack.evaluatedAtUtc, primary: road("primary"), intermediate: road("intermediate"), micro: road("micro"), submicro: road("submicro"), ...flags},
   };
 }
