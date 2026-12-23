@@ -31,7 +31,10 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
     else if (to && closes.length) out.push(`${name}: ${what} holds a 10-minute close ${money(closes[0].close)} at ${azText(closes[0].t)}, past its own start ${money(start)}`);
     if (to && fresh(last)) {
       const more = inside.filter(x => (up ? x.high > end : x.low < end));
-      if (more.length) { const w = more.reduce((m, x) => (up ? x.high > m.high : x.low < m.low) ? x : m); out.push(`${name}: ${what} ends at ${money(end)} but price already went to ${money(up ? w.high : w.low)} at ${azText(w.t)}, so that is not where it ended`); }
+      if (more.length) {
+        const w = more.reduce((m, x) => (up ? x.high > m.high : x.low < m.low) ? x : m);
+        out.push(`${name}: ${what} ends at ${money(end)} but price already went to ${money(up ? w.high : w.low)} at ${azText(w.t)}, so that is not where it ended`);
+      }
     }
   }
   return [...new Set(out)];

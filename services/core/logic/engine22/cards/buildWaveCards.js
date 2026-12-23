@@ -69,7 +69,8 @@ function readCountsInForce({doc, evalMs, contract}) {
 function ideasForCard(degree, items, market, ready) {
   if (!isIntraday(degree) || degree in ready || !items[degree].analysis) return ready[degree] ?? null;
   const together = degree === "micro" && items.submicro.analysis && writtenTogether(market.doc, items.micro.count, items.submicro.count, market.evalMs), mine = {};
-  for (const d of together ? ["micro", "submicro"] : [degree]) mine[d] = readIdeas({degree: d, count: items[d].count, ...market, bigger: (up, joint, i) => (together && d !== up && mine[up]?.list[i]?.analysis ? mine[up].list[i] : items[up])});
+  for (const d of together ? ["micro", "submicro"] : [degree]) mine[d] = readIdeas({degree: d, count: items[d].count, ...market,
+    bigger: (up, joint, i) => (together && d !== up && mine[up]?.list[i]?.analysis ? mine[up].list[i] : items[up])});
   settleIdeas(mine, market);
   return Object.assign(ready, mine)[degree];
 }
@@ -136,7 +137,9 @@ function checkFamilyAgain(it, card, items, cards) {
 function notSettledBecause(card, {parentGone, familyNote}, candleNote, memory) {
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
-  return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []), ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []), ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
+  return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []),
+    ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []),
+    ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
 }
 /** Who made the count, when it was looked at, and whether it is settled. */
 function label(card, it, {now, contract, last, candleNote, zones, memory}) {

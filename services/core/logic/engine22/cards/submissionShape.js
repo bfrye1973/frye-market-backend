@@ -2,7 +2,8 @@
 // is not on this list, or a text that is not a text, is refused by name and never saved.
 const POINT = {price: "price", contract: "short", at: "short", note: "text"}, LINE = {price: "price", contract: "short", side: "short"}, PARENT = {degree: "short", wave: "short"};
 const MOVE = {from: POINT, to: POINT, inside: [POINT, 4], label: "text", finished: "short"}, DIAGONAL = {ownerYes: "yesno", words: "long", zigzagLegs: "yesno"};
-export const COUNT = {degree: "short", blank: "yesno", pattern: "short", direction: "short", points: [POINT, 6], lastMove: MOVE, correction: "short", diagonal: DIAGONAL, parent: PARENT, possibleEnd: POINT, abcLookedFor: "yesno", note: "text"};
+export const COUNT = {degree: "short", blank: "yesno", pattern: "short", direction: "short", points: [POINT, 6], lastMove: MOVE, correction: "short", diagonal: DIAGONAL, parent: PARENT,
+  possibleEnd: POINT, abcLookedFor: "yesno", note: "text"};
 const perCard = x => Object.fromEntries(["primary", "intermediate", "minor", "minute", "micro", "submicro"].map(d => [d, x]));
 const BOXES = perCard(["price", 6]), IDEA = {name: "text", prove: LINE, kill: LINE, counts: perCard(COUNT), boxes: BOXES};
 export const ROLL = {from: "short", to: "short", points: "price", feedSwitchUtc: "short", source: "text", approvedBy: "short", approvedOn: "short"};

@@ -455,3 +455,12 @@ test("the bot must say zigzag or flat where it decides how far wave B may go; Br
   assert.equal(c.limit.price, 7490.25, "1.618 x 90.25 up from 7344.25");
   assert.match(c.text, /Zigzag or flat is not said: wave B may go as far as a flat, 1\.618 x wave A\./);
 });
+test("an idea may name a possible end; and Micro alone can be proven, with the Submicro count inside the old one gone", t => {
+  const {all, send, show} = setup(t), drop = dropTo7340(all);
+  const r = send(owner({status: "NOT_PROVEN", counts: undefined, replaces: {micro: FORCE.micro}, ideas: [{...DOWN, counts: {micro: {...MICRO, possibleEnd: LOW}}, boxes: undefined}]}));
+  assert.equal(r.reasons, undefined);
+  assert.equal(show(NOW + 60000).cards.micro.possibleEnd.price, 7380.75);
+  const c = show(ms("2026-12-23 08:02"), drop).cards;
+  assert.deepEqual([c.micro.status, c.micro.settled, c.micro.madeBy, c.micro.possibleEnd.passed], ["RUNNING", true, "owner", true]);
+  assert.deepEqual([c.submicro.status, c.submicro.settled], ["BROKEN", false]);
+});

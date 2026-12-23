@@ -14,7 +14,8 @@ function checkedSince({seen}, start, {count, confirmedAtUtc, last, missingBetwee
   const to = last ? last.t + CANDLE_MS : null, began = start.afterMs === null ? null : floorCandle(start.afterMs) + CANDLE_MS;
   if (to === null || began === null) return {wholeWave: false, fromUtc: null, toUtc: null, holes: []};
   const since = Math.max(began, floorCandle(Math.max(utcMs(count.publishFromUtc) ?? 0, utcMs(confirmedAtUtc) ?? 0)));
-  return {wholeWave: seen.length > 0 && holes(seen, began, to, missingBetween).length === 0, fromUtc: seen.length ? new Date(seen[0][0]).toISOString() : null, toUtc: seen.length ? new Date(seen.at(-1)[1]).toISOString() : null, holes: holes(seen, since, to, missingBetween)};
+  return {wholeWave: seen.length > 0 && holes(seen, began, to, missingBetween).length === 0, fromUtc: seen.length ? new Date(seen[0][0]).toISOString() : null,
+    toUtc: seen.length ? new Date(seen.at(-1)[1]).toISOString() : null, holes: holes(seen, since, to, missingBetween)};
 }
 /** Finished waves that wicked past a line: fine when no candle closed past it. Once seen, that answer is remembered. */
 function finishedWaves(lines, rec, mine, missingBetween) {
@@ -51,7 +52,8 @@ function brokenNow({count, analysis: a, rec, mine, memory, contract, rolls, eval
   if (!broken) for (const l of live) {
     const {wick, hit} = firstClosePast(l, {mine, rec, degree: count.degree, memory, contract, rolls, evalMs}), name = memoryName(l);
     if (wick && !out.wicks[name]) out = {...out, wicks: {...out.wicks, [name]: wick}};
-    if (hit && (!broken || hit.startMs < broken.startMs)) broken = {degree: count.degree, countId: count.id, countKey: a.key, line: l.id, what: l.what, price: l.price, side: l.side, contract, close: hit.close, closeAtUtc: hit.closeAtUtc, startMs: hit.startMs};
+    if (hit && (!broken || hit.startMs < broken.startMs)) broken = {degree: count.degree, countId: count.id, countKey: a.key, line: l.id, what: l.what, price: l.price, side: l.side,
+      contract, close: hit.close, closeAtUtc: hit.closeAtUtc, startMs: hit.startMs};
   }
   if (broken) breaks[a.breakKey] ??= broken;
   return {broken: broken && {...broken, price: convertPrice(broken.price, broken.contract, contract, rolls), close: convertPrice(broken.close, broken.contract, contract, rolls), contract}, rec: out, live};
@@ -66,6 +68,7 @@ export function follow({count, analysis: a, memory, candles, missingBetween, con
   const followed = followWave({rec: done.rec, start, up: dir === "UP", boxes: a.boxes, candles: mine, missingBetween});
   const {broken, rec, live} = brokenNow({count, analysis: a, rec: followed, mine, memory, contract, rolls, evalMs});
   memory.data.waves[a.key] = rec;
-  const wicked = broken ? [] : live.filter(l => rec.wicks[memoryName(l)]).map(l => `A candle wicked past ${l.id === "WRONG_IF" ? "the wrong-if line" : l.what} ${money(l.price)} (${money(rec.wicks[memoryName(l)].price)}) and closed back. The count is still good.`);
+  const wicked = broken ? []
+    : live.filter(l => rec.wicks[memoryName(l)]).map(l => `A candle wicked past ${l.id === "WRONG_IF" ? "the wrong-if line" : l.what} ${money(l.price)} (${money(rec.wicks[memoryName(l)].price)}) and closed back. The count is still good.`);
   return {rec, broken, warnings: [...done.warnings, ...wicked], checked: checkedSince(rec, start, {count, confirmedAtUtc: doc.confirmedAtUtc, last: candles.at(-1), missingBetween})};
 }

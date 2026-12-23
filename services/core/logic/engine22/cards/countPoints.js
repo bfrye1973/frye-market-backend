@@ -36,7 +36,8 @@ export function typeMatters({pattern, direction, points}) {
 const wholeOf = c => ({points: c.points.length, correction: c.correction ?? null});
 /** Does this count keep `part` of the other one: its first points, its type, and everything else that says how it is read? A type that was
  *  left out before wave A had even ended is still open: the bot that ends wave A must name it. */
-export const keepsCount = (count, old, part = wholeOf(old)) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= part.points && old.points.slice(0, part.points).every((p, i) => samePoint(p, count.points[i]))
+export const keepsCount = (count, old, part = wholeOf(old)) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= part.points
+  && old.points.slice(0, part.points).every((p, i) => samePoint(p, count.points[i]))
   && sameMove(count.lastMove, old.lastMove) && ((part.points < 2 && !part.correction) || (count.correction ?? null) === part.correction) && ["diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
 export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
   && (a.abcLookedFor === true) === (b.abcLookedFor === true);

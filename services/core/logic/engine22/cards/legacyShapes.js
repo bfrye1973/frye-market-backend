@@ -8,17 +8,20 @@ import {DEGREE_NAMES, isPullback, money, readerWave} from "./waveNames.js";
 const LOWER = ["minor", "minute", "micro", "submicro"];
 const azParts = ms => { if (!Number.isFinite(ms)) return {dateAz: null, timeAz: null}; const s = new Date(ms - 7 * 3600000).toISOString(); return {dateAz: s.slice(0, 10), timeAz: s.slice(11, 16)}; };
 const point = (p, contract, publishFromUtc) => (p && p.price !== null ? {price: p.price, displayPrice: p.price, displayContract: contract, ...(p.exact ? azParts(p.ms) : {...azParts(p.ms), timeAz: null}), publishFromUtc} : null);
-const lineOf = (l, contract, extra) => ({price: l.price, displayPrice: l.price, displayContract: contract, type: `CLOSE_${l.side}`, timeframe: "10m", rule: `10m close ${l.side.toLowerCase()} ${money(l.price)}`, label: `Wrong if a 10m close ${l.side.toLowerCase()} ${money(l.price)} (${l.what})`, ...extra});
+const lineOf = (l, contract, extra) => ({price: l.price, displayPrice: l.price, displayContract: contract, type: `CLOSE_${l.side}`, timeframe: "10m",
+  rule: `10m close ${l.side.toLowerCase()} ${money(l.price)}`, label: `Wrong if a 10m close ${l.side.toLowerCase()} ${money(l.price)} (${l.what})`, ...extra});
 
 export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   const contract = c.asOf?.contract ?? null, flags = {researchOnly: true, noExecution: true, noPermissionCreated: true};
-  const base = {degree: c.degree, activeWave: null, direction: null, levels: [], text: c.text, publishFromUtc: c.publishFromUtc ?? null, publishedAtUtc: c.publishFromUtc ?? null, madeBy: c.madeBy ?? null, settled: c.settled === true, ...flags,
+  const base = {degree: c.degree, activeWave: null, direction: null, levels: [], text: c.text, publishFromUtc: c.publishFromUtc ?? null, publishedAtUtc: c.publishFromUtc ?? null,
+    madeBy: c.madeBy ?? null, settled: c.settled === true, ...flags,
     contractGuard: {status: "OK", anchorContract: contract, barContract: contract}, cardStatus: c.status};
   if (c.status === "PROBLEM") return {...base, stage: "CARD_PROBLEM", status: "PROBLEM", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — ${c.problem.text}`, problem: c.problem, alertNeeded: true, ownerCountStatus: null};
   if (c.status === "NO_COUNT") return {...base, stage: "NO_OWNER_COUNT", status: "NO_OWNER_COUNT", headline: `${DEGREE_NAMES[c.degree]} — no count`};
   const usable = c.settled === true;
   const b = c.broken ?? null, dead = b ? {closeUtc: b.closeAtUtc, close: b.close, line: b.price} : null;
-  if (!c.wave) return {...base, activeWave: readerWave(b.wave), direction: b.direction, stage: `${readerWave(b.wave)}_${b.direction}_COUNT_BROKEN`, status: "COUNT_DEAD", ownerCountStatus: "INVALIDATED_CONFIRMED", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — COUNT BROKEN`, countDead: dead, broken: b, ideas: c.ideas ?? null};
+  if (!c.wave) return {...base, activeWave: readerWave(b.wave), direction: b.direction, stage: `${readerWave(b.wave)}_${b.direction}_COUNT_BROKEN`, status: "COUNT_DEAD",
+    ownerCountStatus: "INVALIDATED_CONFIRMED", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — COUNT BROKEN`, countDead: dead, broken: b, ideas: c.ideas ?? null};
   const pub = c.publishFromUtc, w = Object.fromEntries((c.waves ?? []).map(x => [x.wave, x])), pt = p => point(p, contract, pub), active = readerWave(c.wave);
   const levels = c.levels.map(l => ({
     key: `${isPullback(c.wave) ? "r" : "e"}${Math.round(l.ratio * 1000)}`, ratio: l.ratio, label: l.ratio.toFixed(3), price: l.price, displayPrice: l.price, displayContract: contract, status: l.touched ? "TOUCHED" : "WATCH",
@@ -29,17 +32,22 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   const wrong = lineOf(c.wrongIf, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
   const up = c.waves.length ? c.waves[0].direction === "UP" : c.direction === "UP";
   return {
-    ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED"}`, status: usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED", ownerCountStatus: usable ? "CURRENT" : "INVALIDATED_CONFIRMED",
-    headline: c.text.split("\n")[0], parentDegree: c.parent?.degree ?? null, parentWave: c.parent ? readerWave(c.parent.wave) : null, parentLabel: c.parent ? `${DEGREE_NAMES[c.parent.degree].toUpperCase()} ${readerWave(c.parent.wave)}` : null, levels,
+    ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED"}`,
+      status: usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED", ownerCountStatus: usable ? "CURRENT" : "INVALIDATED_CONFIRMED",
+    headline: c.text.split("\n")[0], parentDegree: c.parent?.degree ?? null, parentWave: c.parent ? readerWave(c.parent.wave) : null,
+      parentLabel: c.parent ? `${DEGREE_NAMES[c.parent.degree].toUpperCase()} ${readerWave(c.parent.wave)}` : null, levels,
     waves: [...c.waves, ...(c.running ? [c.running] : [])].map(x => ({wave: x.wave, mark: x.wave, direction: x.direction, from: pt(x.from), to: x.to ? pt(x.to) : null, status: x.to ? "COMPLETE" : "DEVELOPING"})),
-    ...(c.ruler ? {ruler: {degree: c.degree, from: {price: c.ruler.from, displayPrice: c.ruler.from}, to: {price: c.ruler.to, displayPrice: c.ruler.to}, length: c.ruler.points, contract, label: `measured on ${c.ruler.name}, ${money(c.ruler.points)} points`}} : {}),
+    ...(c.ruler ? {ruler: {degree: c.degree, from: {price: c.ruler.from, displayPrice: c.ruler.from}, to: {price: c.ruler.to, displayPrice: c.ruler.to}, length: c.ruler.points, contract,
+      label: `measured on ${c.ruler.name}, ${money(c.ruler.points)} points`}} : {}),
     // Today's reader takes wave 1 as low -> high, so these are only given for an up count; a down count still has everything in `waves`.
     ...(up && w["1"] ? {w1: {low: pt(w["1"].from), high: pt(w["1"].to), length: Math.abs((w["1"].to.price ?? 0) - (w["1"].from.price ?? 0))}} : {}),
     ...(up && w["2"] ? {w2Low: pt(w["2"].to)} : {}), ...(up && w["3"] ? {w3High: pt(w["3"].to)} : {}), ...(up && w["4"] ? {w4Low: pt(w["4"].to)} : {}),
     ...(c.furthest ? {[side]: {price: c.furthest.price, displayPrice: c.furthest.price, displayContract: contract, atUtc: c.furthest.atUtc}} : {}),
     invalidation: wrong, mustHold: wrong, readerInvalidation: wrong, ...(c.limit ? {hardLimit: lineOf(c.limit, contract, {status: usable ? "WATCHING" : "BROKEN"})} : {}),
-    ...(stopLine?.removedByOwner === true ? {killRule: {price: c.wrongIf.price, displayPrice: c.wrongIf.price, type: wrong.type, timeframe: "10m", ownerRemoved: true, removedFromUtc: stopLine.fromUtc ?? null, label: "Stop-new-trades line removed by the owner"}} : {}),
-    completionConfirmed: c.status === "DONE", expectedNext: c.expectedNext ? {active: true, wave: readerWave(c.expectedNext.wave), direction: c.expectedNext.direction, label: `${readerWave(c.expectedNext.wave)} ${c.expectedNext.direction} next`} : null,
+    ...(stopLine?.removedByOwner === true ? {killRule: {price: c.wrongIf.price, displayPrice: c.wrongIf.price, type: wrong.type, timeframe: "10m", ownerRemoved: true,
+      removedFromUtc: stopLine.fromUtc ?? null, label: "Stop-new-trades line removed by the owner"}} : {}),
+    completionConfirmed: c.status === "DONE", expectedNext: c.expectedNext
+      ? {active: true, wave: readerWave(c.expectedNext.wave), direction: c.expectedNext.direction, label: `${readerWave(c.expectedNext.wave)} ${c.expectedNext.direction} next`} : null,
     next: {status: `AFTER_${active}`, label: c.expectedNext ? `NEXT: ${readerWave(c.expectedNext.wave)} ${c.expectedNext.direction}, not started` : null, rows: [], levels: []},
     nextBox: c.nextBox, wrongIf: c.wrongIf, checkBiggerWave: c.checkBiggerWave ?? null, checkThisWave: c.checkThisWave ?? [], warnings: c.warnings,
     ...(b ? {countDead: dead, broken: b} : {}), ...(c.idea ? {idea: c.idea} : {}), ...(c.ideas ? {ideas: c.ideas} : {}), evaluatedAtUtc,
@@ -51,10 +59,12 @@ export function legacyPacks(pack, {stopLine = null} = {}) {
   const card = d => legacyCard(pack.cards[d], o);
   // Trader View and Engine 6's advice read wave and direction from this pack without looking at ownerCountStatus, so a count that is broken or
   // not proven gives them no wave at all.
-  const road = d => { const c = card(d); return c.settled || !c.activeWave ? c : {...c, activeWave: null, direction: null, stage: {BROKEN: "COUNT_BROKEN", NOT_PROVEN: "COUNT_NOT_PROVEN"}[pack.cards[d].status] ?? "COUNT_NOT_CHECKED", levels: []}; };
+  const road = d => { const c = card(d); return c.settled || !c.activeWave ? c
+    : {...c, activeWave: null, direction: null, stage: {BROKEN: "COUNT_BROKEN", NOT_PROVEN: "COUNT_NOT_PROVEN"}[pack.cards[d].status] ?? "COUNT_NOT_CHECKED", levels: []}; };
   return {
     ownerNov29LowerDegree: {schema: "engine22.ownerNov29LowerDegreeResearch.v1", source: "engine22.waveCards.v1", anchorSource: "OWNER_ANCHORS_FILE", anchorSourceErrors: [], ...Object.fromEntries(LOWER.map(d => [d, card(d)])),
       contractGuard: {status: "OK", anchorContract: pack.contract ?? null, barContract: pack.contract ?? null}, ...flags},
-    ownerWaveRoadmap: {schema: "engine22.ownerWaveRoadmap.v1", source: "engine22.waveCards.v1", publicationType: "WAVE_CARDS", effectiveAtUtc: pack.evaluatedAtUtc, primary: road("primary"), intermediate: road("intermediate"), micro: road("micro"), submicro: road("submicro"), ...flags},
+    ownerWaveRoadmap: {schema: "engine22.ownerWaveRoadmap.v1", source: "engine22.waveCards.v1", publicationType: "WAVE_CARDS", effectiveAtUtc: pack.evaluatedAtUtc, primary: road("primary"),
+      intermediate: road("intermediate"), micro: road("micro"), submicro: road("submicro"), ...flags},
   };
 }

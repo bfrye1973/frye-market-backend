@@ -17,7 +17,8 @@ const LIVE_WINDOW_MS = 30 * 60000; // same as the live touch, gate and alert lay
 export const cardShadowOn = (env = process.env) => String(env?.[CARD_SWITCH] ?? "").trim().toLowerCase() === "on";
 const read = (io, file) => { try { return io.readFileSync(file, "utf8"); } catch { return null; } };
 
-export function runWaveCardsShadow({env = process.env, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, nowMs = Date.now(), aiWaveRead = null, io = fs, countFile = COUNT_FILE, storePath = undefined, zoneFile = ZONE_FILE, memoryPath = undefined} = {}) {
+export function runWaveCardsShadow({env = process.env, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, nowMs = Date.now(), aiWaveRead = null, io = fs,
+  countFile = COUNT_FILE, storePath = undefined, zoneFile = ZONE_FILE, memoryPath = undefined} = {}) {
   if (!cardShadowOn(env)) return null;
   try {
     const live = Number.isFinite(evaluationTimeMs) && Math.abs(nowMs - evaluationTimeMs) <= LIVE_WINDOW_MS;
@@ -38,7 +39,9 @@ export function runWaveCardsShadow({env = process.env, bars10m = [], barContract
     const today = legacyPacks(pack, {stopLine: document?.stopNewTradesLine ?? null});
     // Rule 10: Submicro and Micro also carry lane 2, from the existing two-lane module, unchanged.
     let lanes = null;
-    try { lanes = buildTwoLaneCardsV1({cards: today.ownerNov29LowerDegree, bars10m, evaluationTimeMs, contractsMatch: barContract === pack.contract, aiWaveRead, symbol: "ES"}); } catch (err) { lanes = {available: false, reason: String(err?.message ?? err)}; }
+    try {
+      lanes = buildTwoLaneCardsV1({cards: today.ownerNov29LowerDegree, bars10m, evaluationTimeMs, contractsMatch: barContract === pack.contract, aiWaveRead, symbol: "ES"});
+    } catch (err) { lanes = {available: false, reason: String(err?.message ?? err)}; }
     return {...pack, shadow: true, todayShapes: withLanesOnCardsV1(today, lanes)};
   } catch (err) {
     return {schema: "engine22.waveCards.v1", shadow: true, available: false, reason: String(err?.message ?? err), noExecution: true, noPermissionCreated: true};

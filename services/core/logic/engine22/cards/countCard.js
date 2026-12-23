@@ -29,6 +29,12 @@ function levelsOf(a, rec, zones, wave, above) {
   });
 }
 export const away = (price, now) => (Number.isFinite(now) ? Math.abs(price - now) : null);
+/** The end someone named as possible, and whether price went past it since. */
+function possibleEndOf({possibleEnd: end, shape: {running}}, furthest) {
+  if (!end) return null;
+  const further = running && furthest && end.price !== null && (running.direction === "UP" ? furthest.price > end.price : furthest.price < end.price);
+  return {price: end.price, ms: end.ms, passed: Boolean(further)};
+}
 
 /** The card for a count that passed its checks. */
 export function countCard({degree, count, analysis: a, state, zones, now, contract, above = []}) {
@@ -47,7 +53,7 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
     allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null,
     furthest: state.rec.furthest, checkedSince: state.checked,
-    expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: count.possibleEnd ? {price: a.possibleEnd.price, ms: a.possibleEnd.ms, passed: Boolean(running && a.possibleEnd.price !== null && state.rec.furthest && (running.direction === "UP" ? state.rec.furthest.price > a.possibleEnd.price : state.rec.furthest.price < a.possibleEnd.price))} : null,
+    expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
     lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun], contract,
   };
 }

@@ -80,7 +80,10 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
     const cards = s.status === "NOT_PROVEN" ? [...new Set(s.ideas.flatMap(i => Object.keys(i?.counts ?? {})))] : Object.keys(counts);
     const strange = cards.filter(d => !DEGREES.includes(d));
     if ((!cards.length && !s.roll) || strange.length) return refuse(strange.length ? `${strange.join(", ")} is not one of the six wave sizes` : "the submission names no card");
-    for (const d of cards) if ((s.replaces?.[d] ?? null) !== (before.cards[d].countId ?? null)) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${before.cards[d].countId ?? "none"}, not ${s.replaces?.[d] ?? "none"}. Look again and resend`);
+    for (const d of cards) {
+      const on = before.cards[d].countId ?? null, seen = s.replaces?.[d] ?? null;
+      if (on !== seen) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${on ?? "none"}, not ${seen ?? "none"}. Look again and resend`);
+    }
     if (s.status === "CURRENT" && s.author === "bot") {
       const broke = cards.filter(d => before.cards[d].broken);
       if (broke.length) return refuse(...broke.map(d => `${DEGREE_NAMES[d]}: the count in force is broken. Send ideas (NOT_PROVEN)`));

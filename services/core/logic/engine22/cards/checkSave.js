@@ -113,6 +113,9 @@ export function checkIdeas({ideas, doc, before, old, sets, about, revision, look
 /** The real thing: every idea must also be usable on the card it will be shown on. */
 function ideasOnCards(doc, sets, look) {
   const shown = buildWith(doc, look), out = [];
-  for (const s of sets) { const i = shown.cards[s.degree].ideas; if (i?.setId !== s.id || i.problems.length) out.push(...(i?.problems.length ? i.problems : ["the ideas do not show on the card"]).map(p => `${DEGREE_NAMES[s.degree]}: ${p}`)); }
+  for (const s of sets) {
+    const i = shown.cards[s.degree].ideas, why = i?.problems.length ? i.problems : i?.setId === s.id ? [] : ["the ideas do not show on the card"];
+    out.push(...why.map(p => `${DEGREE_NAMES[s.degree]}: ${p}`));
+  }
   return out;
 }
