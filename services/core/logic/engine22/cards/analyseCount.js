@@ -41,8 +41,10 @@ function bookOnEnds(count, shape) {
   const all = endFindings(count, shape), bad = all.filter(f => !f.warnOnly && !isBrians(count, f.wave));
   return bad.length ? {problem: issue(2, bad[0].text, bad.slice(1).map(f => f.text).join("; ") || null)} : {warnings: all.map(f => `${f.text[0].toUpperCase()}${f.text.slice(1)}.`)};
 }
-/** Count + rules -> everything a card needs before candles are looked at. {problem} stops the card. */
-export function analyse(count, doc, contract) {
+/** Count + rules -> everything a card needs before candles are looked at. {problem} stops the card. legsInA (smallWaves.js): an A of five smaller
+ *  waves makes any A-B-C a zigzag, so it is read with a zigzag's rules. */
+export function analyse(asCounted, doc, contract, legsInA = null) {
+  const count = legsInA === 5 ? {...asCounted, correction: "ZIGZAG"} : asCounted;
   const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = wavesOf({...count, points: pts});
   const bad = legProblem(shape) ?? shortestProblem(shape) ?? insideProblem(count.lastMove, contract, doc);
   if (bad) return {problem: bad};
@@ -69,7 +71,7 @@ export function analyse(count, doc, contract) {
   }
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
   const possibleEnd = count.possibleEnd ? place(count.possibleEnd, contract, doc.rolls) : null;
-  return {pts, shape, lines, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  return {pts, shape, lines, legsInA, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rule 12, as the book has it: five or three smaller waves, by the shape of the bigger wave. Wrong in a bot count is a problem. On Brian's own

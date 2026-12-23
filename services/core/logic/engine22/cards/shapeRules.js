@@ -21,7 +21,7 @@ export const CORRECTIONS = Object.freeze({
   RUNNING_FLAT: {label: "running flat", inside: FLAT_LEGS, flat: true, bPasses: true, cPasses: false},
 });
 export const PATTERN_LABELS = Object.freeze({"1-5": "five waves", "A-B-C": "a-b-c", "W-X-Y": "double three (W-X-Y)", "W-X-Y-X-Z": "triple three (W-X-Y-X-Z)", "a-b-c-d-e": "triangle (a-b-c-d-e)"});
-const TRIANGLE = "a-b-c-d-e", TRIANGLE_PLACES = Object.freeze(["4", "B", "X", "X2", "Y"]);
+export const TRIANGLE = "a-b-c-d-e", TRIANGLE_PLACES = Object.freeze(["4", "B", "X", "X2", "Y"]);
 /** Section 4: how much of the measured move a wave often ends at. Only what the page gives; wave 5 and the other waves have no mark. */
 const OFTEN_ENDS = Object.freeze({"2": [0.5, 0.618], "3": [1.618, 2], "4": [0.236, 0.382], C: [1, 1.236]}), ZIGZAG_B_ENDS = [0.5, 0.618];
 

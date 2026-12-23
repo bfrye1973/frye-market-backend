@@ -22,6 +22,7 @@ function wavePart(c) {
   } else if (c.running?.wave === "1") out.push("No boxes while wave 1 is running.");
   for (const h of c.checkedSince.holes) out.push(`NOT CHECKED: ${h.candles} candle${h.candles === 1 ? " is" : "s are"} missing between ${azHm(h.fromUtc)} and ${azHm(h.toUtc)} AZ. A close past the wrong-if line could be hiding there.`);
   out.push(`Wrong if: ${close(c.wrongIf)}`);
+  if (c.flatOnly?.open) out.push(`Past its start ${money(c.flatOnly.start.price)} it is still good only as ${c.flatOnly.as}${gap(c.flatOnly.start)}`);
   if (c.limit) out.push(`Also breaks if: ${close(c.limit)} (${c.limit.what})`);
   if (c.bookLimit) out.push(`The book warns if: ${close(c.bookLimit)} (${c.bookLimit.what}). It does not break Brian's count.`);
   if (c.expectedNext) out.push(`Next: ${waveText(c.expectedNext.wave)} ${c.expectedNext.direction}`);

@@ -40,7 +40,8 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
     ...(l.touched ? {touchedAt: l.touch.atUtc, touchedAtUtc: l.touch.atUtc, touchBarStartUtc: l.touch.candleStartUtc, touchEvidence: {verified: true, evidenceClass: "COMPLETED_CANDLE", price: l.touch.price}} : {}),
     ...(l.showOnly || !usable ? {displayOnly: true} : {}), ...(l.isLimit ? {isHardLimit: true} : {}), ...(l.notAllowed ? {notAllowed: true, notAllowedBecause: l.notAllowedBecause} : {}),
     ...(l.zone ? {zoneMatch: l.zone} : {}), ...(l.linesUpWith.length ? {linesUpWith: l.linesUpWith} : {})}));
-  const wrong = lineOf(c.wrongIf, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
+  // While a wave 2, 4 or B may be a flat, today's readers keep the strict line, the start of the wave: they do not know "good only as a flat".
+  const strict = c.flatOnly?.start ?? c.wrongIf, wrong = lineOf(strict, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
   const up = c.waves.length ? c.waves[0].direction === "UP" : c.direction === "UP";
   return {
     ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED"}`,
@@ -55,12 +56,12 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
     ...(up && w["2"] ? {w2Low: pt(w["2"].to)} : {}), ...(up && w["3"] ? {w3High: pt(w["3"].to)} : {}), ...(up && w["4"] ? {w4Low: pt(w["4"].to)} : {}),
     ...(c.furthest ? {[side]: {price: c.furthest.price, displayPrice: c.furthest.price, displayContract: contract, atUtc: c.furthest.atUtc}} : {}),
     invalidation: wrong, mustHold: wrong, readerInvalidation: wrong, ...(c.limit ? {hardLimit: lineOf(c.limit, contract, {status: usable ? "WATCHING" : "BROKEN"})} : {}),
-    ...(stopLine?.removedByOwner === true ? {killRule: {price: c.wrongIf.price, displayPrice: c.wrongIf.price, type: wrong.type, timeframe: "10m", ownerRemoved: true,
+    ...(stopLine?.removedByOwner === true ? {killRule: {price: strict.price, displayPrice: strict.price, type: wrong.type, timeframe: "10m", ownerRemoved: true,
       removedFromUtc: stopLine.fromUtc ?? null, label: "Stop-new-trades line removed by the owner"}} : {}),
     completionConfirmed: c.status === "DONE", expectedNext: c.expectedNext
       ? {active: true, wave: readerWave(c.expectedNext.wave), direction: c.expectedNext.direction, label: `${readerWave(c.expectedNext.wave)} ${c.expectedNext.direction} next`} : null,
     next: {status: `AFTER_${active}`, label: c.expectedNext ? `NEXT: ${readerWave(c.expectedNext.wave)} ${c.expectedNext.direction}, not started` : null, rows: [], levels: []},
-    nextBox: c.nextBox, wrongIf: c.wrongIf, checkBiggerWave: c.checkBiggerWave ?? null, checkThisWave: c.checkThisWave ?? [], warnings: c.warnings,
+    nextBox: c.nextBox, wrongIf: c.wrongIf, ...(c.flatOnly ? {flatOnly: c.flatOnly} : {}), ...(c.threeOrFive ? {threeOrFive: c.threeOrFive} : {}), checkBiggerWave: c.checkBiggerWave ?? null, checkThisWave: c.checkThisWave ?? [], warnings: c.warnings,
     ...(b ? {countDead: dead, broken: b} : {}), ...(c.idea ? {idea: c.idea} : {}), ...(c.ideas ? {ideas: c.ideas} : {}), evaluatedAtUtc,
   };
 }

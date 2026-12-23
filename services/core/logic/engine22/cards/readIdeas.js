@@ -43,13 +43,20 @@ function decidedBy({idea, id, analysis, lines, state, publishFromUtc}, {contract
   }
   return {key, found};
 }
+/** The Submicro half of a Micro idea they were written with, or null. */
+function halfOf(set, rank, {doc, contract, evalMs, legsInA}) {
+  const other = set.joint && set.degree === "micro" ? (doc.ideas ?? []).find(s => s.joint === set.joint && s.degree === "submicro" && utcMs(s.publishFromUtc) <= evalMs) : null, idea = other?.list?.[rank - 1];
+  const c = idea ? entryOf(other, idea, "submicro", `${other.id}#${rank}`) : null, a = c && !c.blank && !countProblem(c, doc) ? analyse(c, doc, contract, legsInA(c, null)) : null;
+  return a && !a.problem ? {degree: "submicro", count: c, analysis: a} : null;
+}
 /** One idea, checked like a count. {why} when it cannot be used. */
-function readIdea({idea, rank, id, set, degree, bigger}, item, market) {
-  const {doc, contract, rolls} = market, c = entryOf(set, idea, degree, id);
+function readIdea({idea, rank, id, set, degree, bigger, withFlat, smallNow}, item, market) {
+  const {doc, contract, rolls, legsInA} = market, c = entryOf(set, idea, degree, id);
   const shape = countProblem(c, doc);
   if (shape || c.blank) return {why: shape?.text ?? "no count"};
-  const a = analyse(c, doc, contract);
-  if (a.problem) return {why: a.problem.text};
+  const half = halfOf(set, rank, market), read = analyse(c, doc, contract, legsInA(c, half?.count ?? smallNow));
+  if (read.problem) return {why: read.problem.text};
+  const a = withFlat({degree, count: c, analysis: read}, half).analysis;
   Object.assign(item, {count: c, analysis: a}); // for the smaller wave of the same idea, taken off again in settleIdeas
   const family = familyProblem({degree, count: c, analysis: a}, c.parent ? bigger(c.parent.degree) : null);
   if (family.problem) return {why: family.problem.text};
@@ -64,7 +71,7 @@ function readIdea({idea, rank, id, set, degree, bigger}, item, market) {
 /** Up to three ideas for a broken Submicro or Micro count (the Broken Count Rule). Prices decide each idea's state, on finished candles that
  *  close after the ideas were written: past the kill line, or past a line of the idea's own count = DEAD for good; past the prove line =
  *  PROVEN, and from then on it is the count on the card (set.live). Both are remembered. bigger(degree, joint, index) = the bigger wave's half of the same idea, or its count in force. */
-export function readIdeas({degree, count, bigger, ...market}) {
+export function readIdeas({degree, count, bigger, withFlat, smallNow, ...market}) {
   const set = isIntraday(degree) && count && !count.blank ? setFor(market.doc, count, market.evalMs) : null;
   if (!set) return null;
   const out = {setId: set.id ?? null, joint: set.joint ?? null, madeBy: set.madeBy ?? null, publishFromUtc: set.publishFromUtc, problems: [], list: []};
@@ -72,7 +79,7 @@ export function readIdeas({degree, count, bigger, ...market}) {
   out.list = set.list.map((idea, i) => {
     const rank = i + 1, id = `${set.id}#${rank}`, item = {id, rank, name: idea?.name ?? null, state: "CANNOT_USE"};
     let r;
-    try { r = readIdea({idea, rank, id, set, degree, bigger: d => bigger(d, out.joint, i)}, item, market); } catch (err) { r = {why: String(err?.message ?? err)}; }
+    try { r = readIdea({idea, rank, id, set, degree, bigger: d => bigger(d, out.joint, i), withFlat, smallNow}, item, market); } catch (err) { r = {why: String(err?.message ?? err)}; }
     if (r.why === undefined) return Object.assign(item, r);
     out.problems.push(`idea ${rank}: ${r.why}`);
     return item;

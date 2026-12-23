@@ -9,13 +9,14 @@ import {CANDLE_MS, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
 import {biggerLimits, countCard} from "./countCard.js";
 import {azTime, countInForce, utcMs, validateFile} from "./countFile.js";
+import {flatInside, flatNotSettled} from "./flats.js";
 import {follow} from "./followCount.js";
 import {markLineUps} from "./lineUps.js";
 import {contractAt} from "./priceFrame.js";
 import {readIdeas, settleIdeas, writtenTogether} from "./readIdeas.js";
 import {renderCardText} from "./renderCardText.js";
 import {PATTERN_LABELS} from "./shapeRules.js";
-import {checkSmallWaves} from "./smallWaves.js";
+import {checkSmallWaves, legsInA, smallHistory} from "./smallWaves.js";
 import {DEGREES, DEGREE_NAMES, isIntraday, waveText} from "./waveNames.js";
 import {parseZones} from "./zones.js";
 
@@ -42,18 +43,23 @@ function lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalM
   const stale = globexOpenAtV1(evalMs) && evalMs - openSince >= STALE_MS && !(last && evalMs - (last.t + CANDLE_MS) <= STALE_MS);
   const candleNote = !sameContract ? `candles are ${barContract ?? "an unknown contract"}, the cards are ${contract}: touches and breaks are paused`
     : stale ? "no new 10-minute candle for 20 minutes: touches and breaks may be late" : null;
-  return {doc, rolls: doc.rolls, evalMs, memory, contract, barContract, candles, dropped, last, missingBetween, candleNote, zones: parseZones(zonesText),
+  return {doc, rolls: doc.rolls, evalMs, memory, legsInA: (count, smallNow) => legsInA(count, smallHistory({doc, evalMs, rolls: doc.rolls}, count.degree, smallNow)), contract, barContract, candles, dropped, last, missingBetween, candleNote, zones: parseZones(zonesText),
     now: sameContract && typeof currentPrice === "number" && Number.isFinite(currentPrice) ? currentPrice : last?.close ?? null};
 }
 
+const nextDown = degree => DEGREES[DEGREES.indexOf(degree) + 1] ?? null;
 /** The count in force for each size, checked on its own and against the bigger wave. */
-function readCountsInForce({doc, evalMs, contract}) {
+function readCountsInForce({doc, evalMs, contract, legsInA}) {
   const items = {};
   for (const degree of DEGREES) {
-    const pick = countInForce(doc, degree, evalMs), it = items[degree] = {degree, count: pick.count, refused: pick.refused, analysis: null, problem: pick.problem};
+    const pick = countInForce(doc, degree, evalMs);
+    items[degree] = {degree, count: pick.count, refused: pick.refused, analysis: null, problem: pick.problem};
+  }
+  for (const degree of DEGREES) {
+    const it = items[degree];
     if (!it.count || it.problem || it.count.blank) continue;
     try {
-      const a = analyse(it.count, doc, contract);
+      const a = analyse(it.count, doc, contract, legsInA(it.count, items[nextDown(degree)]?.count));
       if (a.problem) it.problem = a.problem; else it.analysis = a;
     } catch (err) { it.problem = issue(9, "the count could not be read", String(err?.message ?? err)); }
   }
@@ -66,13 +72,25 @@ function readCountsInForce({doc, evalMs, contract}) {
   return items;
 }
 
+/** The same count, told whether its running wave may be a flat (flats.js). */
+const withFlat = (it, small) => (it?.analysis ? {...it, analysis: {...it.analysis, flat: flatInside(it, small)}} : it);
+/** The next size down as it counts now: the idea price proved, else the saved count, with its own inside looked at the same way. This is a look
+ *  ahead, before the smaller cards are built, so the ideas read here are kept apart (peek) and read again when their own card is built. */
+function smallerOf(degree, items, market, peek = {}) {
+  const next = nextDown(degree);
+  if (!next) return null;
+  if (degree === "micro" && writtenTogether(market.doc, items.micro.count, items.submicro.count, market.evalMs)) ideasForCard("micro", items, market, peek);
+  const live = ideasForCard(next, items, market, peek)?.live;
+  return withFlat(live ? {degree: next, count: live.count, analysis: live.analysis} : items[next], smallerOf(next, items, market, peek));
+}
 /** The ideas for one card. Micro and Submicro ideas written together are read and decided together: a Submicro idea is checked against the Micro
  *  half of the same idea. Ideas for Submicro alone wait until the Micro card is known. */
 function ideasForCard(degree, items, market, ready) {
   if (!isIntraday(degree) || degree in ready || !items[degree].analysis) return ready[degree] ?? null;
   const together = degree === "micro" && items.submicro.analysis && writtenTogether(market.doc, items.micro.count, items.submicro.count, market.evalMs), mine = {};
-  for (const d of together ? ["micro", "submicro"] : [degree]) mine[d] = readIdeas({degree: d, count: items[d].count, ...market,
-    bigger: (up, joint, i) => (together && d !== up && mine[up]?.list[i]?.analysis ? mine[up].list[i] : items[up])});
+  for (const d of together ? ["micro", "submicro"] : [degree]) mine[d] = readIdeas({degree: d, count: items[d].count, smallNow: items[nextDown(d)]?.count ?? null, ...market,
+    bigger: (up, joint, i) => (together && d !== up && mine[up]?.list[i]?.analysis ? mine[up].list[i] : items[up]),
+    withFlat: (it, half) => withFlat(it, together && d === "micro" ? half : smallerOf(d, items, market))});
   settleIdeas(mine, market);
   return Object.assign(ready, mine)[degree];
 }
@@ -99,8 +117,8 @@ function brokenCard({degree}, broken, ideas) {
     ...(show ? {idea: {id: show.id, rank: show.rank, name: show.name, state: show.state, proveLine: show.proveLine, killLine: show.killLine, decidedAtUtc: show.decidedAtUtc}} : {}), ...ideaFacts(ideas)};
 }
 /** One count through the candles and the memory. {problem}, or {state}: state.broken says whether it is broken. */
-function followOne(it, {cards, market}) {
-  const state = follow({count: it.count, analysis: it.analysis, ...market});
+function followOne(it, {cards, market}, ideas = null) {
+  const state = follow({count: it.count, analysis: it.analysis, keepBroken: Boolean(ideas), ...market});
   if (state.problem) return {problem: state.problem};
   state.broken ??= brokeWithMicro(it, cards, market);
   return {state};
@@ -112,7 +130,8 @@ function oneCard(degree, {items, cards, market, ready}) {
     if (it.problem) return problemCard(degree, it.problem, it.count);
     if (!it.count || it.count.blank) return {degree, status: "NO_COUNT", ...NOTHING};
     const ideas = ideasForCard(degree, items, market, ready), stop = problem => { Object.assign(items[degree], {problem, analysis: null}); return problemCard(degree, problem, items[degree].count); };
-    let {state, problem} = followOne(it, all), proven = {};
+    it = items[degree] = withFlat(it, smallerOf(degree, items, market));
+    let {state, problem} = followOne(it, all, ideas), proven = {};
     if (problem) return stop(problem);
     const good = () => ({...countCard({degree, count: it.count, analysis: it.analysis, state, ...market, above: biggerLimits(it.count, d => items[d])}), ...proven});
     if (!state.broken) return good();
@@ -120,7 +139,7 @@ function oneCard(degree, {items, cards, market, ready}) {
     if (!ideas?.live) return brokenCard(it, before, ideas);
     // Price proved an idea: from that moment it is the count, by itself (the Broken Count Rule). Nobody has to send it again.
     const {id, count, analysis} = ideas.live, {rank, name, provenAtUtc, decidedByClose, proveLine} = ideas.list.find(i => i.id === id);
-    it = items[degree] = {...it, count, analysis};
+    it = items[degree] = withFlat({...it, count, analysis}, smallerOf(degree, items, market));
     proven = {provenByPrice: {id, rank, name, atUtc: provenAtUtc, close: decidedByClose, line: {price: proveLine.price, side: proveLine.side}, before}, ...ideaFacts(ideas)};
     ({state, problem} = followOne(it, all));
     if (problem) return stop(problem);
@@ -140,7 +159,8 @@ function notSettledBecause(card, {parentGone, familyNote}, candleNote, memory) {
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
   return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []),
-    ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : []),
+    ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []),
+    ...flatNotSettled(card), ...(candleNote ? [candleNote] : []),
     ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
 }
 /** Who made the count, when it was looked at, and whether it is settled. */
