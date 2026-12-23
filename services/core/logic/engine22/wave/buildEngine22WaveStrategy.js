@@ -47,6 +47,7 @@ import { buildCurrentWavelength } from "./buildCurrentWavelength.js";
 import { applyOwnerPriceTouchesV1 } from "./applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition/evaluateOwnerTransitionsV1.js";
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
+import {cardShadowOn, runWaveCardsShadow} from "../cards/runWaveCardsShadow.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
@@ -1994,6 +1995,7 @@ export function buildEngine22WaveStrategy(input = {}) {
   let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
   let standDown = null; // P16: set only for ES futures (owner layer evaluated)
   let countHealth = null; // E1 (owner 12/15): card health, separate from the gate
+  let waveCardsShadow = null; // new card builder, side by side only: stays null unless ENGINE22_CARD_BUILDER_SHADOW is "on"
   let twoLaneCards = null; // owner 12/22: OWNER lane + BOT lane on the Micro / Submicro cards (evidence only; never the gate)
 
   // Owner-facing Fibonacci touch memory is independent from canonical wave
@@ -2083,6 +2085,9 @@ export function buildEngine22WaveStrategy(input = {}) {
     } catch (error) {
       twoLaneCards = {schema:"engine22.twoLaneCards.v1", available:false, reason:`TWO_LANE_ERROR: ${error?.message || error}`};
     }
+    if (cardShadowOn(input?.env ?? process.env)) waveCardsShadow = runWaveCardsShadow({env:input?.env ?? process.env, bars10m:context.barsByTf?.["10m"] ?? [],
+      barContract:contractGuard?.barContract ?? null, currentPrice:context.currentPrice, evaluationTimeMs:rollEvaluationMs, nowMs:input?.nowMs ?? Date.now(),
+      aiWaveRead:input?.engine22AiWaveRead !== undefined ? input.engine22AiWaveRead : latestAiWaveReadV1()});
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;
       dispatchTransitionAlertsV1({
@@ -2477,6 +2482,7 @@ export function buildEngine22WaveStrategy(input = {}) {
     ...(standDown ? {standDown} : {}),
     // E1 count health (owner 12/15): ALIVE / AT_RISK / DEAD per card; drives owner contact, never trade permission.
     ...(countHealth ? {countHealth} : {}),
+    ...(waveCardsShadow ? {waveCardsShadow} : {}),
     // Read-only source-authoritative anchor packet for Engine2. No trading authority.
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,

@@ -1,0 +1,46 @@
+// Engine 22 wave cards: the plain text of a card, one layout for all six (rule 10), written from the card's own numbers.
+// It only describes the wave. It never tells anyone to trade.
+import {DEGREE_NAMES, money} from "./waveNames.js";
+const azHm = utc => (utc ? new Date(Date.parse(utc) - 7 * 3600000).toISOString().slice(5, 16).replace("T", " ") : "");
+const at = p => (p?.ms != null ? ` (${new Date(p.ms - 7 * 3600000).toISOString().slice(5, p.exact ? 16 : 10).replace("T", " ")} AZ)` : "");
+const gap = x => (x.pointsAway === null || x.pointsAway === undefined ? "" : `, ${money(x.pointsAway)} points away`);
+const close = l => `a 10-minute candle closes ${l.side.toLowerCase()} ${money(l.price)}${gap(l)}`;
+function wavePart(c) {
+  const out = [];
+  if (c.status === "DONE" || c.end) out.push(`Went from ${money(c.start.price)} to ${money(c.end.price)}${at(c.end)}`);
+  else out.push(`Started at ${money(c.start.price)}${at(c.start)}`);
+  if (c.possibleEnd) out.push(`Possible end: ${money(c.possibleEnd.price)}${at({...c.possibleEnd, exact: true})}. Not confirmed.`);
+  if (c.levels.length) {
+    out.push(`Boxes, measured on ${c.ruler.name}, ${money(c.ruler.points)} points (${money(c.ruler.from)} to ${money(c.ruler.to)}):`);
+    for (const l of c.levels) out.push(`  ${l.ratio.toFixed(3)}  ${money(l.price)}${[l.touched ? `GREEN ${azHm(l.touch.atUtc)}` : null, l.notAllowed ? `NOT ALLOWED, ${l.notAllowedBecause}` : null, l.zone?.text ?? null, ...l.linesUpWith.map(x => x.text)].filter(Boolean).map(s => `  ${s}`).join("")}`);
+    out.push(c.nextBox ? `Next box: ${money(c.nextBox.price)}${gap(c.nextBox)}` : "All boxes are touched.");
+    if (!c.checkedSince.wholeWave) out.push(c.checkedSince.fromUtc ? `Touches checked since ${azHm(c.checkedSince.fromUtc)} AZ, not from the start of the wave.` : "No candles since this wave started yet.");
+  } else if (c.running?.wave === "1") out.push("No boxes while wave 1 is running.");
+  out.push(`Wrong if: ${close(c.wrongIf)}`);
+  if (c.limit) out.push(`Also breaks if: ${close(c.limit)} (${c.limit.what})`);
+  if (c.expectedNext) out.push(`Next: wave ${c.expectedNext.wave} ${c.expectedNext.direction}`);
+  return out;
+}
+export function renderCardText(c) {
+  const name = DEGREE_NAMES[c.degree].toUpperCase(), belongs = c.parent ? `Part of ${DEGREE_NAMES[c.parent.degree] ?? c.parent.degree} wave ${c.parent.wave}. ` : "", by = c.madeBy ? `Counted by ${c.madeBy === "bot" ? "the bot" : "Brian"}.` : "";
+  const out = [];
+  if (c.status === "PROBLEM") out.push(name, c.problem.text + (c.problem.detail ? ` (${c.problem.detail})` : ""), "No boxes until this is fixed.");
+  else if (c.status === "NO_COUNT") out.push(name, "No count yet. No boxes.");
+  else if (c.status === "RUNNING" || c.status === "DONE") out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}${c.status === "DONE" ? " DONE" : ""}`, `${belongs}${by}`, ...wavePart(c));
+  else {
+    const b = c.broken;
+    if (c.idea) out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}: ${c.idea.state === "PROVEN" ? "PROVEN BY PRICE, waiting for the new count" : "NOT PROVEN"}`,
+      `Idea ${c.idea.rank}: ${c.idea.name}`, `Proven if: ${close(c.idea.proveLine)}`, `Dead if: ${close(c.idea.killLine)}`, ...wavePart(c));
+    else out.push(`${name}: COUNT BROKEN`);
+    out.push(`The old count broke: ${/^\d$/.test(b.wave) ? "wave " : ""}${b.wave} ${b.direction}, 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ.`);
+    if (c.ideas?.allDead) out.push("Every idea is dead.");
+    if (!c.idea) out.push(`No boxes. Waiting for ${c.waitingFor}.`);
+  }
+  for (const w of c.warnings ?? []) out.push(`Warning: ${w}`);
+  out.push(...(c.lookFor ?? []));
+  if (c.checkBiggerWave) out.push(c.checkBiggerWave.text);
+  for (const q of c.checkThisWave ?? []) out.push(q.text);
+  if (c.levels?.length && c.zonesAvailable === false) out.push("Zones not available.");
+  if (c.asOf?.note) out.push(`Note: ${c.asOf.note}.`);
+  return out.join("\n");
+}

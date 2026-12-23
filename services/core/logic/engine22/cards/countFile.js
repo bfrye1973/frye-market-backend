@@ -1,0 +1,116 @@
+// Engine 22 wave cards: the count file. Format, checks, and which count is in force for a wave size at a moment.
+// One entry = one count. A recount is one new entry; no code changes.
+//
+// { id, degree, pattern: "1-5" | "A-B-C", direction: "UP" | "DOWN" (of wave 1 or A),
+//   points: [{price, contract, at: "YYYY-MM-DD HH:MM" Arizona candle start}, ...]   first point = start of wave 1 / A,
+//     every later point = the end of the next wave; the wave after the last point is running. An old point that is not known is
+//     {price: null, note}; a day without a time is "YYYY-MM-DD".
+//   lastMove: {from: point, to: point, label, finished?: "1-5" | "A-B-C"}   what wave A is measured on (needed when A runs),
+//   correction: "ZIGZAG" | "FLAT" | null, diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
+//   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id (bot only), words, saidAz (owner), publishFromUtc }
+// A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
+import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS} from "./waveNames.js";
+import {validateRolls} from "./priceFrame.js";
+
+export const COUNT_FILE_SCHEMA = "engine22.waveCounts.v1";
+export const MAX_IDEAS = 3;
+const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+const text = v => typeof v === "string" && v.trim().length > 0;
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
+export const utcMs = s => { if (typeof s !== "string" || !UTC.test(s)) return null; const n = Date.parse(s); return Number.isFinite(n) ? n : null; };
+/** "2026-12-22 16:10" (Arizona, no clock change) -> {ms, exact}; a day alone -> its start, exact false. Impossible dates -> null. */
+export function azTime(at) {
+  const m = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}):(\d{2}))?$/.exec(typeof at === "string" ? at : "");
+  if (!m) return null;
+  const day = Date.parse(`${m[1]}T00:00:00Z`);
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== m[1]) return null;
+  if (m[2] === undefined) return {ms: day + 7 * 3600000, exact: false};
+  if (+m[2] > 23 || +m[3] > 59) return null;
+  return {ms: day + (7 + +m[2]) * 3600000 + +m[3] * 60000, exact: true};
+}
+export const azText = ms => new Date(ms - 7 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+
+/** File-level checks. Anything here makes every card a problem: we cannot tell which card the bad entry was meant for. */
+export function validateFile(doc) {
+  if (!isObj(doc)) return ["the count file is missing or unreadable"];
+  const e = [];
+  if (doc.schema !== COUNT_FILE_SCHEMA) e.push("the count file has the wrong format name");
+  e.push(...validateRolls(doc.rolls));
+  const r = doc.priceRange;
+  if (!isObj(r) || !(r.min > 0) || !(r.max > r.min)) e.push("the allowed price range is missing");
+  if (!Array.isArray(doc.counts) || !doc.counts.length) e.push("the count file has no counts");
+  if (doc.ideas !== undefined && !Array.isArray(doc.ideas)) e.push("the ideas list is unreadable");
+  const seen = new Set();
+  for (const c of Array.isArray(doc.counts) ? doc.counts : []) {
+    if (!isObj(c) || !DEGREES.includes(c.degree)) { e.push(`count ${c?.id ?? "without an id"} does not name one of the six wave sizes`); continue; }
+    if (text(c.id)) { if (seen.has(c.id)) e.push(`count id ${c.id} is used twice`); seen.add(c.id); }
+  }
+  return e;
+}
+
+const problem = (rule, what, detail = null) => ({rule, text: `Problem: ${what}`, ...(detail ? {detail} : {})});
+function pointProblem(p, name, doc, publishMs, {mayBeUnknown, needsTime}) {
+  if (!isObj(p)) return problem(9, `${name} is missing`);
+  if (p.price === null) return mayBeUnknown ? null : problem(9, `${name} price is missing`);
+  if (typeof p.price !== "number" || !Number.isFinite(p.price) || p.price < doc.priceRange.min || p.price > doc.priceRange.max) return problem(9, `${name} price is wrong`, `${p.price}`);
+  if (!Number.isInteger(p.price * 4)) return problem(9, `${name} price is not on a quarter point`, `${p.price}`);
+  const contracts = new Set(doc.rolls.flatMap(r => [r.from, r.to]));
+  if (!contracts.has(p.contract)) return problem(9, `${name} does not say a known contract`, `${p.contract}`);
+  const at = azTime(p.at);
+  if (p.at !== null && p.at !== undefined && !at) return problem(9, `${name} time is wrong`, `${p.at}`);
+  if (needsTime && !at?.exact) return problem(9, `${name} time is missing`);
+  if (at && at.ms > publishMs) return problem(9, `${name} is dated after the count was published`, `${p.at}`);
+  return null;
+}
+/** Shape checks for one count. Returns the first problem, or null. Wave rules are in waveRules.js. */
+export function countProblem(c, doc) {
+  const publishMs = utcMs(c.publishFromUtc);
+  if (!text(c.id)) return problem(9, "this count has no id");
+  if (publishMs === null) return problem(9, "this count has no publish time");
+  if (c.madeBy !== "owner" && c.madeBy !== "bot") return problem(8, "this count does not say who made it");
+  if (c.madeBy === "owner" && !text(c.words)) return problem(8, "this count does not carry Brian's words");
+  if (c.blank === true) return null;
+  const names = PATTERNS[c.pattern];
+  if (!names) return problem(2, "the pattern is not 1-5 or A-B-C", `${c.pattern}`);
+  if (c.direction !== "UP" && c.direction !== "DOWN") return problem(2, "the direction is not up or down", `${c.direction}`);
+  if (!Array.isArray(c.points) || !c.points.length || c.points.length > names.length + 1) return problem(2, "the count has the wrong number of points");
+  const last = c.points.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const name = i === 0 ? `wave ${names[0]} start` : `wave ${names[i - 1]}`;
+    const bad = pointProblem(c.points[i], name, doc, publishMs, {mayBeUnknown: i !== last && i !== last - 1, needsTime: i === last});
+    if (bad) return bad;
+  }
+  if (c.lastMove !== undefined && c.lastMove !== null) for (const [k, n] of [["from", "start"], ["to", "end"]]) {
+    const bad = pointProblem(c.lastMove?.[k], `the ${n} of the move wave A is measured on`, doc, publishMs, {});
+    if (bad) return bad;
+  }
+  if (names[last] === "A" && !c.lastMove) return problem(4, "wave A has no finished move to measure");
+  if (![undefined, null, "ZIGZAG", "FLAT"].includes(c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);
+  if (c.possibleEnd) { const bad = pointProblem(c.possibleEnd, "the possible end", doc, publishMs, {}); if (bad) return bad; }
+  const p = c.parent;
+  if (p !== null && p !== undefined && (!isObj(p) || !DEGREES.includes(p.degree) || !Object.values(PATTERNS).flat().includes(p.wave)
+    || DEGREES.indexOf(p.degree) >= DEGREES.indexOf(c.degree))) return problem(17, "the bigger wave it belongs to is wrong");
+  return null;
+}
+
+/** Which count is in force for one wave size at time t. Newest publish time wins. Brian's word wins: a bot count must name the count it
+ *  replaces, and is refused when Brian entered another one in between, or when the wave size is not one the bot runs. */
+export function countInForce(doc, degree, t) {
+  const mine = doc.counts.filter(c => c.degree === degree);
+  const noTime = mine.find(c => utcMs(c.publishFromUtc) === null);
+  if (noTime) return {count: noTime, problem: problem(9, "a count has no publish time", noTime.id ?? null), refused: []};
+  const due = mine.filter(c => utcMs(c.publishFromUtc) <= t)
+    .sort((a, b) => utcMs(a.publishFromUtc) - utcMs(b.publishFromUtc) || (a.madeBy === "bot" ? -1 : 0) - (b.madeBy === "bot" ? -1 : 0));
+  let count = null;
+  const refused = [];
+  for (const c of due) {
+    if (c.madeBy === "bot") {
+      const why = !INTRADAY.includes(degree) ? `only Brian counts ${DEGREE_NAMES[degree]}` : (c.replaces ?? null) !== (count?.id ?? null) ? "it does not replace the count in force" : null;
+      if (why) { refused.push({id: c.id ?? null, reason: why}); continue; }
+    }
+    if (count && c.madeBy === count.madeBy && utcMs(c.publishFromUtc) === utcMs(count.publishFromUtc))
+      return {count: c, problem: problem(9, "two counts start at the same time", `${count.id}, ${c.id}`), refused};
+    count = c;
+  }
+  return {count, problem: count ? countProblem(count, doc) : null, refused};
+}
