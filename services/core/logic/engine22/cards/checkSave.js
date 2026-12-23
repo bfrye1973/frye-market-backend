@@ -1,6 +1,6 @@
 // Engine 22 wave cards: every check a new count or idea must pass before it is saved. A candidate file is checked by building the cards with
 // it, so the saved count and the shown card can never follow different rules. Nothing here writes.
-import {countKey} from "./analyseCount.js";
+import {readingKey} from "./analyseCount.js";
 import {barsForGate, botFindings, extremeFindings, pointsOf, samePoint} from "./botGate.js";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
@@ -117,7 +117,7 @@ export function checkIdeas({ideas, doc, before, sets, about, revision, look}) {
     if (seen.reasons.length) return;
     say(lineFindings(idea, look, doc.rolls));
     for (const c of counts) for (const s of (before.ideas ?? []).filter(s => s.forCount === inForce(c.degree)?.id)) (s.list ?? []).forEach((x, n) => {
-      if (deadIds.has(`${s.id}#${n + 1}`) && countKey({...x.count, degree: c.degree}, doc.rolls) === countKey(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
+      if (deadIds.has(`${s.id}#${n + 1}`) && readingKey({...x.count, degree: c.degree}, doc.rolls) === readingKey(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
     });
   });
   if (!reasons.length) reasons.push(...ideasOnCards(doc, sets, look));

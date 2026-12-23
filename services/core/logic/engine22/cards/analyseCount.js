@@ -16,6 +16,9 @@ export const countKey = (c, rolls) => {
   return sha([c.degree, c.pattern, c.direction, c.points.map(p => [p.price === null ? null : convertPrice(p.price, p.contract, base, rolls), p.at ?? null])]);
 };
 
+/** The same count read with other limits (zigzag or flat, a diagonal) is another reading: a break is remembered per reading. */
+export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true]);
+
 /** One file point in the chart's contract, with its time. afterMs: candles must start after this (a day without a time ends that day). */
 export function place(p, contract, rolls) {
   const at = azTime(p.at);
@@ -56,7 +59,7 @@ export function analyse(count, doc, contract) {
     ruler = {from: swing.from.price, to: swing.to.price, points: length, name: swing.name, contract};
   }
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
-  return {pts, shape, lines, ruler, swing, boxes, key: countKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  return {pts, shape, lines, ruler, swing, boxes, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rules 5, 12 and 17: a card against the card of the wave it belongs to. */

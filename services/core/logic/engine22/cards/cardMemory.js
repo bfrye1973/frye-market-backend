@@ -1,6 +1,7 @@
 // Engine 22 wave cards: what must outlive a restart. Breaks, green boxes, the furthest price of a wave, proven / dead ideas.
-// A break is keyed by the count's own content (countKey in buildWaveCards.js), never by its id or publish time, so publishing the same
-// count again cannot clear it. Nothing here ever deletes a break.
+// A break is keyed by the count's own content and the limits it was read with (readingKey in analyseCount.js), never by its id or publish time, so
+// publishing the same
+// count again cannot clear it. What is kept is a fact: a close and its time. Nothing here ever deletes a break.
 //
 // Where: ENGINE22_CARD_STATE_PATH, else DEFAULT_PATH when that disk is mounted, else this process only.
 // - Restart: the file is read again.
@@ -33,6 +34,7 @@ export function defaultMemoryPath(env = process.env, exists = fs.existsSync) {
   return exists(DEFAULT_DIR) ? DEFAULT_PATH : null;
 }
 const earlier = (a, b) => (!a ? b : !b ? a : (a.closeAtUtc ?? a.atUtc) <= (b.closeAtUtc ?? b.atUtc) ? a : b);
+const furthestClose = (x, y, sign) => (!x ? y ?? null : !y || sign * (x.close - y.close) >= 0 ? x : y);
 const lastLook = w => w.seen?.at(-1)?.[1] ?? 0;
 /** Two records of one wave, both in the contract of the later one: prices from before and after a contract change must never be compared as
  *  they are. Without the contract list the later record stands, and only the fact that a box was touched is taken from the other. */
@@ -50,7 +52,7 @@ function mergeWave(x, y, rolls) {
   for (const [k, v] of Object.entries(b.touches ?? {})) touches[k] = earlier(touches[k], v);
   const further = !a.furthest ? b.furthest : !b.furthest ? a.furthest : (a.up ? a.furthest.price >= b.furthest.price : a.furthest.price <= b.furthest.price) ? a.furthest : b.furthest;
   return {...a, touches, furthest: further ?? null, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
-    seen: joinSeen([...(a.seen ?? []), ...(b.seen ?? [])])};
+    closes: {highest: furthestClose(a.closes?.highest, b.closes?.highest, 1), lowest: furthestClose(a.closes?.lowest, b.closes?.lowest, -1)}, seen: joinSeen([...(a.seen ?? []), ...(b.seen ?? [])])};
 }
 export function mergeMemory(a, b, rolls = null) {
   const out = empty();

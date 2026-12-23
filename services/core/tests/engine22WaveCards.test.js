@@ -418,3 +418,21 @@ test("a possible end that price went past is no longer shown as waiting to be co
   assert.match(build(file([c]), bars(11, 59, 1060, {25: [1059, 1080, 1070]})).cards.submicro.text, /Possible end: 1080\.00.*Not confirmed/);
   assert.match(build(file([c]), bars(11, 59, 1060, {25: [1059, 1080, 1070], 40: [1059, 1085, 1070]})).cards.submicro.text, /Price went past it, so the wave is still running/);
 });
+test("a break is a remembered close, judged against the new count's own lines: a diagonal Brian said yes to and a flat are read fairly", () => {
+  const m = replayMemory(), at2 = n => new Date(T0 + n * CANDLE).toISOString(), four = [P(1000, 0), P(1100, 5), P(1040, 10), P(1130, 15)];
+  const w4 = bars(15, 40, 1105, {15: [1100, 1130, 1120], 30: [1090, 1106, 1095]}), gone = bars(300, 310, 1105);
+  const see = (counts, b, n) => build(file(counts), b, n, {memory: m}).cards.submicro, plain = C("submicro", {points: four, publishFromUtc: at2(20)});
+  assert.equal(see([plain], w4, 41).status, "BROKEN");
+  const yes = o => ({...plain, id: "yes", publishFromUtc: at2(42), diagonal: {ownerYes: true, zigzagLegs: true, words: "yes, it is a diagonal"}, ...o});
+  assert.equal(see([plain, yes()], w4, 43).status, "RUNNING", "1095 is inside wave 1 but not past the end of wave 2");
+  assert.equal(see([plain, {...plain, id: "again", publishFromUtc: at2(42)}], w4, 43).status, "BROKEN", "the same reading stays broken");
+  assert.equal(see([plain, yes({points: [P(1000, 0), P(1100, 5), P(1040, 10), P(1130, 15)], diagonal: null, id: "no"})], gone, 311).status, "BROKEN", "also when the candles are gone");
+});
+test("a zigzag B that closed past the A start may be recounted as a flat, but not when a later close is past the flat's limit too", () => {
+  const at2 = n => new Date(T0 + n * CANDLE).toISOString(), z = (id, correction, n) => C("micro", {id, pattern: "A-B-C", direction: "DOWN", points: [P(1000, 0), P(900, 5)], correction, publishFromUtc: at2(n)});
+  const run = far => { const m = replayMemory(), b = bars(5, 40, 950, {5: [900, 910, 905], 30: [990, 1006, 1003], 33: [990, far + 3, far]});
+    assert.equal(build(file([z("z", "ZIGZAG", 25)]), b, 41, {memory: m}).cards.micro.status, "BROKEN");
+    return build(file([z("z", "ZIGZAG", 25), z("f", "FLAT", 300)]), bars(300, 310, 950), 311, {memory: m}).cards.micro; }; // the candles of the break are gone
+  assert.deepEqual([run(1004).status, run(1004).limit.price], ["RUNNING", 1061.75]);
+  assert.deepEqual([run(1070).status, run(1070).broken.close], ["BROKEN", 1070]);
+});

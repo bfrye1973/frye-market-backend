@@ -5,21 +5,25 @@ import {addSeen} from "./coverage.js";
 import {candlesFor} from "./lines.js";
 import {convertPrice} from "./priceFrame.js";
 
-export const emptyWave = (up, contract) => ({up, contract, touches: {}, furthest: null, wickOnly: {}, wicks: {}, seen: []});
+export const emptyWave = (up, contract) => ({up, contract, touches: {}, furthest: null, wickOnly: {}, wicks: {}, closes: {highest: null, lowest: null}, seen: []});
 /** A remembered wave in today's contract (only its prices move). */
 export function waveInContract(rec, contract, rolls) {
   if (!rec || rec.contract === contract) return rec;
   const move = p => (typeof p === "number" ? convertPrice(p, rec.contract, contract, rolls) : p);
   const each = o => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, v && typeof v === "object" ? {...v, price: move(v.price)} : v]));
-  return {...rec, contract, furthest: rec.furthest ? {...rec.furthest, price: move(rec.furthest.price)} : null, touches: each(rec.touches), wicks: each(rec.wicks)};
+  return {...rec, contract, furthest: rec.furthest ? {...rec.furthest, price: move(rec.furthest.price)} : null, touches: each(rec.touches), wicks: each(rec.wicks),
+    closes: Object.fromEntries(Object.entries(rec.closes ?? {}).map(([k, v]) => [k, v && {...v, close: move(v.close)}]))};
 }
 export function followWave({rec, start, up, boxes, candles, missingBetween}) {
-  const mine = candlesFor(candles, {fromMs: start.afterMs}), out = {...rec, touches: {...rec.touches}};
+  const mine = candlesFor(candles, {fromMs: start.afterMs}), out = {...rec, touches: {...rec.touches}, closes: {...rec.closes}};
   if (!mine.length) return out;
   out.seen = addSeen(rec.seen, mine, missingBetween);
   for (const c of mine) {
     const p = up ? c.high : c.low;
     if (!out.furthest || (up ? p > out.furthest.price : p < out.furthest.price)) out.furthest = {price: p, atUtc: closeTimeUtc(c), candleStartUtc: new Date(c.t).toISOString()};
+    const close = {close: c.close, closeAtUtc: closeTimeUtc(c), startMs: c.t}, {highest, lowest} = out.closes; // facts for a recount that moves the line
+    if (!highest || c.close > highest.close) out.closes.highest = close;
+    if (!lowest || c.close < lowest.close) out.closes.lowest = close;
     for (const b of boxes) {
       const k = String(b.ratio);
       if (!out.touches[k] && (up ? p >= b.price : p <= b.price)) out.touches[k] = {atUtc: closeTimeUtc(c), candleStartUtc: new Date(c.t).toISOString(), price: p};

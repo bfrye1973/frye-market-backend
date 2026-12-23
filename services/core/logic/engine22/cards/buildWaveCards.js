@@ -82,7 +82,7 @@ function readAllIdeas(items, market) {
 function brokeWithMicro({degree, count, analysis}, cards, {contract, memory}) {
   const top = degree === "submicro" && count.parent?.degree === "micro" ? cards.micro.broken : null;
   if (!top || Date.parse(top.closeAtUtc) < utcMs(count.publishFromUtc)) return null;
-  return memory.data.breaks[analysis.key] = {degree, countId: count.id, line: "BIGGER_WAVE", what: "Micro, the bigger wave, broke", price: top.price, side: top.side, contract,
+  return memory.data.breaks[analysis.breakKey] = {degree, countId: count.id, countKey: analysis.key, line: "BIGGER_WAVE", what: "Micro, the bigger wave, broke", price: top.price, side: top.side, contract,
     close: top.close, closeAtUtc: top.closeAtUtc, startMs: Date.parse(top.closeAtUtc) - CANDLE_MS};
 }
 const NOTHING = {wave: null, direction: null, levels: [], waves: [], running: null, warnings: [], lookFor: [], notChecked: []};
