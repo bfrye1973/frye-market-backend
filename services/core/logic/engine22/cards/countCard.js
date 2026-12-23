@@ -2,6 +2,7 @@
 import {closedPast} from "./lines.js";
 import {DEGREES, DEGREE_NAMES, flip, isPullback, nextWave} from "./waveNames.js";
 import {FLAT_B_LIMIT} from "./waveRules.js";
+import {oftenEndsAt, shapeLabel} from "./shapeRules.js";
 import {zoneMatch} from "./zones.js";
 
 /** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
@@ -19,13 +20,13 @@ export function biggerLimits(count, get) {
 }
 /** The boxes with their marks. A box past a line this wave, or the bigger wave it is part of, may not close past stays visible, marked
  *  "not allowed". */
-function levelsOf(a, rec, zones, wave, above) {
+function levelsOf(a, rec, zones, wave, above, count) {
   const own = a.lines.limit;
   return a.boxes.map(b => {
     const t = rec.touches[String(b.ratio)] ?? null, limit = own && closedPast(b.price, own) ? own : above.find(l => closedPast(b.price, l)) ?? null, notAllowed = Boolean(limit);
     return {ratio: b.ratio, price: b.price, touched: Boolean(t), touch: t, isLimit: Boolean(own && b.price === own.price),
       showOnly: notAllowed || (isPullback(wave) && b.ratio === 1), notAllowed, ...(notAllowed ? {notAllowedBecause: `past ${limit.what}`} : {}),
-      zone: notAllowed || !zones ? null : zoneMatch(b.price, zones), linesUpWith: []};
+      oftenEnds: !notAllowed && oftenEndsAt(count, wave, b.ratio), zone: notAllowed || !zones ? null : zoneMatch(b.price, zones), linesUpWith: []};
   });
 }
 export const away = (price, now) => (Number.isFinite(now) ? Math.abs(price - now) : null);
@@ -39,21 +40,22 @@ function possibleEndOf({possibleEnd: end, shape: {running}}, furthest) {
 /** The card for a count that passed its checks. */
 export function countCard({degree, count, analysis: a, state, zones, now, contract, above = []}) {
   const {running, waves, done} = a.shape, last = waves.at(-1) ?? null, wave = running ?? last;
-  const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave, above), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
+  const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave, above, count), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
   const wrong = a.lines.wrongIf, line = l => ({price: l.price, side: l.side, what: l.what, pointsAway: away(l.price, now)});
-  const next = done ? (last.wave === "5" ? "A" : null) : nextWave(running.wave);
+  const next = nextWave(count.pattern, wave.wave), notSaid = count.pattern === "A-B-C" && !count.correction;
   const look = [];
   if (running && (running.wave === "2" || running.wave === "4")) look.push(`Wave ${running.wave} is running: look for A-B-C.`);
-  if (running?.wave === "B" && !count.correction) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
+  if (running?.wave === "B" && notSaid) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
+  else if (notSaid && waves.length > 1) look.push("Zigzag or flat is not said, so where wave C must end is not checked.");
   if (done && last.wave === "5") look.push("Five waves are done: look for A-B-C.");
   if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
   return {
     degree, status: done ? "DONE" : "RUNNING", wave: wave.wave, direction: wave.direction, start: wave.from, end: done ? last.to : null,
-    pattern: count.pattern, waves, running, ruler: a.ruler, levels,
+    pattern: count.pattern, correction: count.correction ?? null, shape: shapeLabel(count), waves, running, ruler: a.ruler, levels,
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
-    allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null,
+    allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null, bookLimit: a.lines.warnLine ? line(a.lines.warnLine) : null,
     furthest: state.rec.furthest, checkedSince: state.checked,
     expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
-    lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun], contract,
+    lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun, ...a.bookNotes], contract,
   };
 }

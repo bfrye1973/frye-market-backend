@@ -10,11 +10,11 @@ export const PUSH_RATIOS = Object.freeze({
   }),
   bigger: Object.freeze([0.618, 1, 1.272, 1.618, 2, 2.618]),
 });
-/** The six ratios for a running wave. Wave 1 has none (it shows no boxes). */
+/** The six ratios for a running wave. Wave 1 has none (it shows no boxes). Y and Z use the boxes of a C; an X and the legs of a triangle are pullbacks. */
 export function ratiosFor(degree, wave) {
   if (wave === "1") return Object.freeze([]);
   if (isPullback(wave)) return PULLBACK_RATIOS;
-  return isIntraday(degree) ? PUSH_RATIOS.intraday[wave] : PUSH_RATIOS.bigger;
+  return isIntraday(degree) ? PUSH_RATIOS.intraday[wave === "Y" || wave === "Z" ? "C" : wave] : PUSH_RATIOS.bigger;
 }
 /** base + size x ratio, rounded to 0.25. `size` carries the sign (down = negative). */
 export function boxPrice(base, size, ratio) {

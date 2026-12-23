@@ -4,7 +4,9 @@
 // For Brian's own counts the wave-end findings are only told back to the caller, never a refusal: his word wins.
 import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
-import {DEGREES, DEGREE_NAMES, money, patternInside, waveDirection, PATTERNS} from "./waveNames.js";
+import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
+import {shownInside, smallHistory} from "./smallWaves.js";
+import {DEGREES, DEGREE_NAMES, money, PATTERNS, waveText} from "./waveNames.js";
 import {azText, azTime} from "./countFile.js";
 import {brianPartOf, keepsCount, namedPoints, sameCount, samePoint, typeMatters} from "./countPoints.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
@@ -17,7 +19,7 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
   const out = [], legs = [], all = namedPoints(count), named = p => all.filter(x => x.role.startsWith(p)), move = named("last move"), pts = all.filter(x => /^(start|end) of/.test(x.role));
   const names = PATTERNS[count.pattern], leg = (from, to, what) => legs.push({from: from.point, to: to?.point ?? null, up: !from.top, what, fresh: x => !known(x.point, x.role), a: from, b: to});
   if (move.length) { leg(move[0], move.at(-1), "the last move"); if (move.length > 2) move.slice(1).forEach((x, i) => leg(move[i], x, `turn ${i + 1} inside the last move`)); }
-  pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? `wave ${names[i]}` : `the move after wave ${names.at(-1)}`));
+  pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? waveText(names[i]) : `the move after ${waveText(names.at(-1))}`));
   for (const {from, to, up, what, fresh, a: first, b: last} of legs) {
     if (from.price === null || to?.price === null) continue;
     const a = slot(from), b = to ? slot(to) : Infinity;
@@ -64,16 +66,17 @@ function overBrian({count, old, oldCard, name}) {
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
 }
 
-/** Rule 12 and the locked page: a Micro wave is over only when the smaller waves inside it are finished (five for 1, 3 and 5, a-b-c for 2, 4,
- *  A, B and C). So a Micro wave end that is new needs a Submicro count that shows them: either finished, or as the last move it starts from. */
-export function smallerWavesMissing({count, name, known, small}) {
+/** Rule 12: a Micro wave is over only when the smaller waves inside it are finished, five or three of them by its shape (shapeRules.js). So a
+ *  Micro wave end that is new needs a Submicro count that shows them: either finished, or as the last move it starts from. A wave
+ *  that was on file already is looked at again where the Submicro counts, now or earlier, show what is inside it: another shape asks another
+ *  number. show(from, to) = what they show. */
+export function smallerWavesMissing({count, name, known, small, show = () => null}) {
   const names = PATTERNS[count.pattern], out = [];
   namedPoints(count).filter(x => x.role.startsWith("end of")).forEach(({point: to, role}, i) => {
-    if (known(to, role)) return;
-    const from = count.points[i], need = patternInside(names[i]), turns = PATTERNS[need].length - 1;
-    const asLast = small?.lastMove && samePoint(small.lastMove.from, from) && samePoint(small.lastMove.to, to) && small.lastMove.finished === need && small.lastMove.inside?.length === turns;
-    const asCount = small?.points && small.pattern === need && small.points.length === turns + 2 && samePoint(small.points[0], from) && samePoint(small.points.at(-1), to);
-    if (!asLast && !asCount) out.push(`${name}: wave ${names[i]} is called finished, but the Submicro count does not show the ${need} inside it`);
+    const from = count.points[i], old = known(to, role), seen = old ? show(from, to) : shownInside(small, from, to, samePoint);
+    if (old && (!seen || isBrians(count, names[i]))) return;
+    if (!seen) out.push(`${name}: ${waveText(names[i])} is called finished, but the Submicro count does not show the ${insideWords(count, names[i])} inside it`);
+    else if (!fitsInside(count, names[i], seen)) out.push(`${name}: ${waveText(names[i])} must have ${insideWords(count, names[i])}, and the Submicro count shows ${seen}`);
   });
   return out;
 }
@@ -91,19 +94,20 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   if (count.diagonal && !carried) r.push(`${name}: only Brian can say yes to a diagonal`);
   const fresh = namedPoints(count).filter(x => !known(x.point, x.role)).map(x => x.point);
   for (const p of fresh) if (p.price === null) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
-  if (typeMatters(count) && !count.correction && !(count.brianPart?.points > 1)) r.push(`${name}: it must say ZIGZAG or FLAT, because that decides how far wave B may go`);
-  if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where wave ${PATTERNS[count.pattern][0]} starts`);
+  if (typeMatters(count) && !count.correction && !(count.brianPart?.points > 1)) r.push(`${name}: it must say ZIGZAG or FLAT, because that decides how far wave B may go and how many smaller waves are inside`);
+  if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where ${waveText(PATTERNS[count.pattern][0])} starts`);
   if (count.lastMove && !carried && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
-  if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small}));
+  if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small, show: smallHistory({doc, evalMs: nowMs, rolls: doc.rolls}, "micro", small)}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
   // The bigger wave: the next size up that has a usable count, its running wave, and the way that wave goes.
   const bigger = DEGREES.slice(0, DEGREES.indexOf(count.degree)).reverse().find(d => pack.cards[d].running), p = count.parent;
   if (bigger) {
-    const run = pack.cards[bigger].running, wave = `${DEGREE_NAMES[bigger]} wave ${run.wave}`;
+    const run = pack.cards[bigger].running, wave = `${DEGREE_NAMES[bigger]} ${waveText(run.wave)}`;
     if (p?.degree !== bigger || p?.wave !== run.wave) r.push(`${name}: it must say it belongs to ${wave}, the bigger wave running now`);
     else {
       if (count.direction !== run.direction) r.push(`${name}: it starts ${count.direction.toLowerCase()} but ${wave} goes ${run.direction.toLowerCase()}`);
-      if (count.pattern !== patternInside(run.wave)) r.push(`${name}: it is counted ${count.pattern} but inside ${wave} it is always ${patternInside(run.wave)}`);
+      const up = pack.cards[bigger];
+      if (!carried && !fitsInside(up, run.wave, count.pattern)) r.push(`${name}: it is counted ${count.pattern}, but ${wave} has ${insideWords(up, run.wave)}`);
     }
   } else if (p) r.push(`${name}: it names a bigger wave that has no usable count`);
   r.push(...extremeFindings({count, name, known, bars, contract, rolls: doc.rolls}));

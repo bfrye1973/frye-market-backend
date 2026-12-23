@@ -251,7 +251,7 @@ test("rule 9: every bad point, count or file is named, never thrown", () => {
   assert.match(one({points: pts({price: 1200, contract: "BBB1", at: null})}), /wave 4 time is missing/);
   assert.match(one({points: pts(P(1200, 31))}), /dated after the count was published/);
   assert.match(one({points: [UP[0], UP[1], P(1050, 3)]}), /wave 2 ends before it starts/);
-  assert.match(one({pattern: "A-B-C-D-E"}), /not 1-5 or A-B-C/);
+  assert.match(one({pattern: "A-B-C-D-E"}), /not 1-5, A-B-C, W-X-Y, W-X-Y-X-Z or a-b-c-d-e/);
   assert.match(one({direction: "SIDEWAYS"}), /not up or down/);
   assert.match(one({points: [...UP, P(1300, 22), P(1200, 24)]}), /wrong number of points/);
   for (const doc of [null, {}, "x", file([]), file([C("minuet", {points: UP})]), file([C("minute", {points: UP}), C("micro", {id: "minute-1", points: UP})]), {...file([C("minute", {points: UP})]), rolls: []}]) {
@@ -289,7 +289,7 @@ test("rule 11: look for A-B-C in waves 2 and 4, after five waves, and before cal
 test("rule 12: inside 2, 4, A, B, C the next size down is A-B-C; inside 1, 3, 5 it is 1-5", () => {
   const minute = C("minute", {points: upTo(2)}), micro = o => C("micro", {points: [P(1100, 5)], direction: "DOWN", parent: {degree: "minute", wave: "2"}, lastMove: {from: P(1010, 1), to: P(1100, 5), label: "x"}, ...o});
   const go = o => build(file([minute, micro(o)]), bars(5, 60, 1080)).cards.micro;
-  assert.match(go({pattern: "1-5"}).problem.text, /Micro is counted 1-5 inside Minute wave 2, which is always A-B-C/);
+  assert.match(go({pattern: "1-5"}).problem.text, /Micro is counted 1-5 inside Minute wave 2, which has three smaller waves \(A-B-C or W-X-Y\)/);
   assert.equal(go({pattern: "A-B-C"}).status, "RUNNING");
 });
 

@@ -4,13 +4,23 @@
 // A card with a problem has no active wave, so every reader says "not read". A broken or not-proven card carries ownerCountStatus
 // INVALIDATED_CONFIRMED, which today's readers already treat as "count not usable", settled: false, and boxes marked displayOnly, which today's
 // shared reader never hands on as a level.
-import {DEGREE_NAMES, isPullback, money, readerWave} from "./waveNames.js";
+// A W-X-Y, a triple or a triangle has waves today's readers do not know. Such a card gives them no active wave, no direction and no levels, so it
+// reads as "not read", never as a trade direction. What it really says is in `newShape`, a field of its own, for a reader that has learned it.
+import {DEGREE_NAMES, isKnownToReaders, isPullback, money, readerWave} from "./waveNames.js";
 const LOWER = ["minor", "minute", "micro", "submicro"];
 const azParts = ms => { if (!Number.isFinite(ms)) return {dateAz: null, timeAz: null}; const s = new Date(ms - 7 * 3600000).toISOString(); return {dateAz: s.slice(0, 10), timeAz: s.slice(11, 16)}; };
 const point = (p, contract, publishFromUtc) => (p && p.price !== null ? {price: p.price, displayPrice: p.price, displayContract: contract, ...(p.exact ? azParts(p.ms) : {...azParts(p.ms), timeAz: null}), publishFromUtc} : null);
 const lineOf = (l, contract, extra) => ({price: l.price, displayPrice: l.price, displayContract: contract, type: `CLOSE_${l.side}`, timeframe: "10m",
   rule: `10m close ${l.side.toLowerCase()} ${money(l.price)}`, label: `Wrong if a 10m close ${l.side.toLowerCase()} ${money(l.price)} (${l.what})`, ...extra});
 
+/** A card in a shape today's readers do not know. */
+function newShapeCard(c, base) {
+  const stage = {BROKEN: "COUNT_BROKEN", NOT_PROVEN: "COUNT_NOT_PROVEN"}[c.status] ?? "SHAPE_NOT_READ", b = c.broken ?? null, at = c.wave ? c : b;
+  return {...base, settled: false, stage, status: stage, ownerCountStatus: b ? "INVALIDATED_CONFIRMED" : null, headline: c.text.split("\n")[0],
+    newShape: {pattern: at.pattern, wave: at.wave, direction: at.direction, settled: c.settled === true, startPrice: at.start?.price ?? null, wrongIf: c.wrongIf ?? null, limit: c.limit ?? null,
+      boxes: (c.levels ?? []).map(l => ({ratio: l.ratio, price: l.price, touched: l.touched, notAllowed: l.notAllowed}))},
+    ...(b ? {broken: b, countDead: {closeUtc: b.closeAtUtc, close: b.close, line: b.price}} : {}), ...(c.idea ? {idea: c.idea} : {}), ...(c.ideas ? {ideas: c.ideas} : {})};
+}
 export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   const contract = c.asOf?.contract ?? null, flags = {researchOnly: true, noExecution: true, noPermissionCreated: true};
   const base = {degree: c.degree, activeWave: null, direction: null, levels: [], text: c.text, publishFromUtc: c.publishFromUtc ?? null, publishedAtUtc: c.publishFromUtc ?? null,
@@ -20,6 +30,7 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   if (c.status === "NO_COUNT") return {...base, stage: "NO_OWNER_COUNT", status: "NO_OWNER_COUNT", headline: `${DEGREE_NAMES[c.degree]} — no count`};
   const usable = c.settled === true;
   const b = c.broken ?? null, dead = b ? {closeUtc: b.closeAtUtc, close: b.close, line: b.price} : null;
+  if (!isKnownToReaders(c.pattern ?? b?.pattern ?? "1-5")) return newShapeCard(c, base);
   if (!c.wave) return {...base, activeWave: readerWave(b.wave), direction: b.direction, stage: `${readerWave(b.wave)}_${b.direction}_COUNT_BROKEN`, status: "COUNT_DEAD",
     ownerCountStatus: "INVALIDATED_CONFIRMED", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — COUNT BROKEN`, countDead: dead, broken: b, ideas: c.ideas ?? null};
   const pub = c.publishFromUtc, w = Object.fromEntries((c.waves ?? []).map(x => [x.wave, x])), pt = p => point(p, contract, pub), active = readerWave(c.wave);

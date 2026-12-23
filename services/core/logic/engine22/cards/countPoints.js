@@ -1,19 +1,21 @@
 // Engine 22 wave cards: the points of one count, each with its job: the start, the end of a wave, a turn of the last move, a possible end.
 import {isDeepStrictEqual} from "node:util";
-import {PATTERNS} from "./waveNames.js";
+import {PATTERNS, waveText} from "./waveNames.js";
 
 export const samePoint = (a, b) => Boolean(a && b && a.price === b.price && a.contract === b.contract && a.at === b.at);
 
-/** [{point, role, what, top}] with top: is this point a high? A role is the same word in every count of the same wave size. */
+/** [{point, role, what, top}] with top: is this point a high? A role is the same word in every count of the same wave size. The first leg of a
+ *  correction is the same job whether it is called A, W or a: giving a correction another shape does not make its prices new. */
 export function namedPoints(count) {
   const names = PATTERNS[count.pattern] ?? [], up = count.direction === "UP", move = count.lastMove, end = names[(count.points?.length ?? 0) - 1], out = [];
-  const add = (point, job, what, top) => { if (point) out.push({point, role: `${job} ${top ? "top" : "bottom"}`, what, top}); };
+  const job = i => (count.pattern === "1-5" ? names[i] : `leg ${i + 1}`);
+  const add = (point, role, what, top) => { if (point) out.push({point, role: `${role} ${top ? "top" : "bottom"}`, what, top}); };
   const isTop = i => (i % 2 === 1) === up, began = isTop(0);
-  (count.points ?? []).forEach((p, i) => add(p, i ? `end of ${names[i - 1]}` : `start of ${names[0]}`, i ? `the end of wave ${names[i - 1]}` : `the start of wave ${names[0]}`, isTop(i)));
+  (count.points ?? []).forEach((p, i) => add(p, i ? `end of ${job(i - 1)}` : `start of ${job(0)}`, i ? `the end of ${waveText(names[i - 1])}` : `the start of ${waveText(names[0])}`, isTop(i)));
   add(move?.from, "last move start", "the start of the last move", !began);
   (move?.inside ?? []).forEach((p, i) => add(p, `last move turn ${i + 1} of ${move.inside.length}`, `turn ${i + 1} inside the last move`, (i % 2 === 0) === began));
   add(move?.to, "last move end", "the end of the last move", began);
-  add(count.possibleEnd, `possible end of ${end ?? "it"}`, "the possible end", isTop(count.points?.length ?? 0));
+  add(count.possibleEnd, `possible end of ${end ? job(count.points.length - 1) : "it"}`, "the possible end", isTop(count.points?.length ?? 0));
   return out;
 }
 
@@ -27,12 +29,9 @@ export function knownPoints(counts, degree) {
 const none = (a, b) => (a ?? null) === null && (b ?? null) === null;
 const sameMove = (a, b) => none(a, b) || Boolean(a && b && samePoint(a.from, b.from) && samePoint(a.to, b.to) && (a.finished ?? null) === (b.finished ?? null) && a.label === b.label
   && (a.inside ?? []).length === (b.inside ?? []).length && (a.inside ?? []).every((p, i) => samePoint(p, b.inside[i])));
-/** Zigzag or flat only changes a line while B runs, or when B ended past the start of A (then it cannot be a zigzag). */
-export function typeMatters({pattern, direction, points}) {
-  if (pattern !== "A-B-C" || points.length < 2) return false;
-  const [start, , b] = points;
-  return !b || (b.price !== null && start.price !== null && b.contract === start.contract && (direction === "UP" ? b.price < start.price : b.price > start.price));
-}
+/** From the end of wave A on, the type of an A-B-C decides things: what was inside A, how far B may go, where C must end. Before that nobody
+ *  can know it. */
+export const typeMatters = ({pattern, points}) => pattern === "A-B-C" && points.length >= 2;
 const wholeOf = c => ({points: c.points.length, correction: c.correction ?? null});
 /** Does this count keep `part` of the other one: its first points, its type, and everything else that says how it is read? A type that was
  *  left out before wave A had even ended is still open: the bot that ends wave A must name it. */

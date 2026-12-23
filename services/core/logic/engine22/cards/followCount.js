@@ -5,7 +5,7 @@ import {utcMs} from "./countFile.js";
 import {holes} from "./coverage.js";
 import {candlesFor, checkLine, closedPast, floorCandle} from "./lines.js";
 import {convertPrice} from "./priceFrame.js";
-import {flip, money} from "./waveNames.js";
+import {flip, money, waveText} from "./waveNames.js";
 import {emptyWave, followWave, waveInContract} from "./waveProgress.js";
 
 /** Where the lines and boxes of the running wave were really checked. From the start of the wave is what we want to know; from the moment the
@@ -17,6 +17,7 @@ function checkedSince({seen}, start, {count, confirmedAtUtc, last, missingBetwee
   return {wholeWave: seen.length > 0 && holes(seen, began, to, missingBetween).length === 0, fromUtc: seen.length ? new Date(seen[0][0]).toISOString() : null,
     toUtc: seen.length ? new Date(seen.at(-1)[1]).toISOString() : null, holes: holes(seen, since, to, missingBetween)};
 }
+const capital = s => s[0].toUpperCase() + s.slice(1);
 /** Finished waves that wicked past a line: fine when no candle closed past it. Once seen, that answer is remembered. */
 function finishedWaves(lines, rec, mine, missingBetween) {
   const warnings = [], wickOnly = {...rec.wickOnly};
@@ -26,10 +27,10 @@ function finishedWaves(lines, rec, mine, missingBetween) {
       if (broken) return {problem: issue(2, l.brokenWords, `10-minute close ${money(broken.close)} past ${money(l.price)}`)};
       const whole = l.fromMs !== null && l.toMs !== null && last && last.t + CANDLE_MS > l.toMs && missingBetween(floorCandle(l.fromMs) + CANDLE_MS, inside[0].t) === 0
         && inside.every((c, i) => i === 0 || missingBetween(inside[i - 1].t + CANDLE_MS, c.t) === 0);
-      if (!whole) return {problem: issue(2, `wave ${l.limited} went past ${l.what} and the candles to check the close are missing`, `${money(l.end)} past ${money(l.price)}`)};
+      if (!whole) return {problem: issue(2, `${waveText(l.limited)} went past ${l.what} and the candles to check the close are missing`, `${money(l.end)} past ${money(l.price)}`)};
       wickOnly[memoryName(l)] = true;
     }
-    warnings.push(`Wave ${l.limited} wicked past ${l.what} ${money(l.price)}; no 10-minute close past it.`);
+    warnings.push(`${capital(waveText(l.limited))} wicked past ${l.what} ${money(l.price)}; no 10-minute close past it.`);
   }
   return {warnings, rec: {...rec, wickOnly}};
 }
@@ -59,6 +60,18 @@ function brokenNow({count, analysis: a, rec, mine, memory, contract, rolls, eval
   return {broken: broken && {...broken, price: convertPrice(broken.price, broken.contract, contract, rolls), close: convertPrice(broken.close, broken.contract, contract, rolls), contract}, rec: out, live};
 }
 
+/** The book's lines on waves of Brian's own count: a close past one is told, and the count stays. */
+function bookLineWarnings({lines}, look) {
+  const out = [], stays = "Brian's count stays";
+  for (const l of lines.finishedWarn) {
+    const {broken} = checkLine(l, look.mine), past = `${capital(waveText(l.limited))} went past ${l.what} ${money(l.price)}`;
+    if (broken) out.push(`${past}, 10-minute close ${money(broken.close)}. The book does not allow that; ${stays}.`);
+    else if (!candlesFor(look.mine, l).length) out.push(`${past}, and the candles to check the close are missing. The book does not allow a close there; ${stays}.`);
+  }
+  const l = lines.warnLine, hit = l && firstClosePast(l, look).hit;
+  if (hit) out.push(`${capital(waveText(l.limited))} closed past ${l.what} ${money(l.price)}, 10-minute close ${money(hit.close)}. The book does not allow that; ${stays}.`);
+  return out;
+}
 /** Follow one count through the candles and the memory. Returns {problem}, or the state the card shows. */
 export function follow({count, analysis: a, memory, candles, missingBetween, contract, rolls, evalMs, doc}) {
   const mine = candles.filter(c => c.t >= a.candlesFromMs), {running, waves} = a.shape;
@@ -70,5 +83,6 @@ export function follow({count, analysis: a, memory, candles, missingBetween, con
   memory.data.waves[a.key] = rec;
   const wicked = broken ? []
     : live.filter(l => rec.wicks[memoryName(l)]).map(l => `A candle wicked past ${l.id === "WRONG_IF" ? "the wrong-if line" : l.what} ${money(l.price)} (${money(rec.wicks[memoryName(l)].price)}) and closed back. The count is still good.`);
-  return {rec, broken, warnings: [...done.warnings, ...wicked], checked: checkedSince(rec, start, {count, confirmedAtUtc: doc.confirmedAtUtc, last: candles.at(-1), missingBetween})};
+  const book = broken ? [] : bookLineWarnings(a, {mine, rec, degree: count.degree, memory, contract, rolls, evalMs});
+  return {rec, broken, warnings: [...done.warnings, ...wicked, ...book, ...a.bookWarnings], checked: checkedSince(rec, start, {count, confirmedAtUtc: doc.confirmedAtUtc, last: candles.at(-1), missingBetween})};
 }

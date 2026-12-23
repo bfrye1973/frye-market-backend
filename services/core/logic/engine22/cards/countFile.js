@@ -1,17 +1,19 @@
 // Engine 22 wave cards: the count file. Format, checks, and which count is in force for a wave size at a moment.
 // One entry = one count. A recount is one new entry; no code changes.
 //
-// { id, degree, pattern: "1-5" | "A-B-C", direction: "UP" | "DOWN" (of wave 1 or A),
-//   points: [{price, contract, at: "YYYY-MM-DD HH:MM" Arizona candle start}, ...]   first point = start of wave 1 / A,
+// { id, degree, pattern: "1-5" | "A-B-C" | "W-X-Y" | "W-X-Y-X-Z" | "a-b-c-d-e", direction: "UP" | "DOWN" (of the first wave),
+//   points: [{price, contract, at: "YYYY-MM-DD HH:MM" Arizona candle start}, ...]   first point = start of the first wave,
 //     every later point = the end of the next wave; the wave after the last point is running. An old point that is not known is
 //     {price: null, note}; a day without a time is "YYYY-MM-DD".
-//   lastMove: {from: point, to: point, label, finished?: "1-5" | "A-B-C", inside?: [points]}   what wave A is measured on (needed when A
-//     runs). inside = the turns within a finished move: 2 for an a-b-c, 4 for a 1-5,
-//   correction: "ZIGZAG" | "FLAT" | null, diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
+//   lastMove: {from: point, to: point, label, finished?: a pattern, inside?: [points]}   what wave A, W or a is measured on (needed
+//     when it runs). inside = the turns within a finished move: 2 for an a-b-c, 4 for a 1-5,
+//   correction (A-B-C only): "ZIGZAG" | "FLAT" (kind not known yet) | "REGULAR_FLAT" | "EXPANDING_FLAT" | "RUNNING_FLAT" | null,
+//   diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
 //   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
-import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS, startsCorrection, waveText} from "./waveNames.js";
 import {validateRolls} from "./priceFrame.js";
+import {CORRECTIONS} from "./shapeRules.js";
 
 export const COUNT_FILE_SCHEMA = "engine22.waveCounts.v1";
 export const MAX_IDEAS = 3;
@@ -63,7 +65,7 @@ function pointProblem(p, name, doc, publishMs, {mayBeUnknown, needsTime}) {
   if (at && at.ms > publishMs) return problem(9, `${name} is dated after the count was published`, `${p.at}`);
   return null;
 }
-/** Shape checks for one count. Returns the first problem, or null. Wave rules are in waveRules.js. */
+/** Shape checks for one count. Returns the first problem, or null. Wave rules are in waveRules.js and shapeRules.js. */
 export function countProblem(c, doc) {
   const publishMs = utcMs(c.publishFromUtc);
   if (!text(c.id)) return problem(9, "this count has no id");
@@ -72,13 +74,13 @@ export function countProblem(c, doc) {
   if (c.madeBy === "owner" && !text(c.words)) return problem(8, "this count does not carry Brian's words");
   if (c.madeBy === "bot" && !text(c.reason)) return problem(8, "this bot count does not say why it was made");
   if (c.blank === true) return null;
-  const names = PATTERNS[c.pattern];
-  if (!names) return problem(2, "the pattern is not 1-5 or A-B-C", `${c.pattern}`);
+  const names = Object.hasOwn(PATTERNS, c.pattern) ? PATTERNS[c.pattern] : null;
+  if (!names) return problem(2, `the pattern is not ${Object.keys(PATTERNS).join(", ").replace(/, ([^,]*)$/, " or $1")}`, `${c.pattern}`);
   if (c.direction !== "UP" && c.direction !== "DOWN") return problem(2, "the direction is not up or down", `${c.direction}`);
   if (!Array.isArray(c.points) || !c.points.length || c.points.length > names.length + 1) return problem(2, "the count has the wrong number of points");
   const last = c.points.length - 1;
   for (let i = 0; i <= last; i++) {
-    const name = i === 0 ? `wave ${names[0]} start` : `wave ${names[i - 1]}`;
+    const name = i === 0 ? `${waveText(names[0])} start` : waveText(names[i - 1]);
     const bad = pointProblem(c.points[i], name, doc, publishMs, {mayBeUnknown: i !== last && i !== last - 1, needsTime: i === last});
     if (bad) return bad;
   }
@@ -88,12 +90,15 @@ export function countProblem(c, doc) {
   }
   if (c.lastMove && !text(c.lastMove.label)) return problem(4, "the move wave A is measured on has no name");
   if (c.lastMove?.inside !== undefined && c.lastMove?.inside !== null) {
-    const need = c.lastMove.finished ? PATTERNS[c.lastMove.finished]?.length - 1 : null;
+    const need = Object.hasOwn(PATTERNS, c.lastMove.finished ?? "") ? PATTERNS[c.lastMove.finished].length - 1 : null;
     if (!Array.isArray(c.lastMove.inside) || c.lastMove.inside.length !== need) return problem(12, "the last move does not have the right number of turns inside");
     for (const [i, p] of c.lastMove.inside.entries()) { const bad = pointProblem(p, `turn ${i + 1} inside the last move`, doc, publishMs, {}); if (bad) return bad; }
   }
-  if (names[last] === "A" && !c.lastMove) return problem(4, "wave A has no finished move to measure");
-  if (![undefined, null, "ZIGZAG", "FLAT"].includes(c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);
+  if (startsCorrection(names[last]) && !c.lastMove) return problem(4, `${waveText(names[last])} has no finished move to measure`);
+  if (c.correction !== undefined && c.correction !== null) {
+    if (!Object.hasOwn(CORRECTIONS, c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);
+    if (c.pattern !== "A-B-C") return problem(2, `${c.correction} is a type of A-B-C, and this count is ${c.pattern}`);
+  }
   if (c.possibleEnd) { const bad = pointProblem(c.possibleEnd, "the possible end", doc, publishMs, {}); if (bad) return bad; }
   const p = c.parent;
   if (p !== null && p !== undefined && (!isObj(p) || !DEGREES.includes(p.degree) || !Object.values(PATTERNS).flat().includes(p.wave)

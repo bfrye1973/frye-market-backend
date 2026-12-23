@@ -14,7 +14,9 @@ import {markLineUps} from "./lineUps.js";
 import {contractAt} from "./priceFrame.js";
 import {readIdeas, settleIdeas, writtenTogether} from "./readIdeas.js";
 import {renderCardText} from "./renderCardText.js";
-import {DEGREES, DEGREE_NAMES, isIntraday} from "./waveNames.js";
+import {PATTERN_LABELS} from "./shapeRules.js";
+import {checkSmallWaves} from "./smallWaves.js";
+import {DEGREES, DEGREE_NAMES, isIntraday, waveText} from "./waveNames.js";
 import {parseZones} from "./zones.js";
 
 export const WAVE_CARDS_SCHEMA = "engine22.waveCards.v1";
@@ -88,7 +90,7 @@ const ideaFacts = ideas => (ideas ? {ideas: {setId: ideas.setId, joint: ideas.jo
 /** What broke: the close, and which wave of which count it was. */
 function breakFacts({degree, count, analysis}, state, {now, contract}) {
   const old = countCard({degree, count, analysis, state, zones: null, now, contract}), {countId: _c, startMs: _s, ...broken} = state.broken;
-  return {...broken, wave: old.wave, direction: old.direction, start: old.start};
+  return {...broken, wave: old.wave, pattern: old.pattern, direction: old.direction, start: old.start};
 }
 /** A broken count: the best idea if there is one, else no boxes. */
 function brokenCard({degree}, broken, ideas) {
@@ -160,7 +162,7 @@ function askAboutBiggerWaves(items, cards) {
     if (!running || running.wave !== p.wave || cards[p.degree].status !== "RUNNING") continue;
     const lm = it.count.lastMove, finished = done ? it.count.pattern : lm?.finished ?? null, endMs = done ? it.analysis.pts.at(-1).ms : azTime(lm?.to?.at)?.ms ?? null;
     if (!finished || endMs === null || running.from.ms === null || endMs <= running.from.ms) continue;
-    const ask = {small: degree, bigger: p.degree, wave: p.wave, text: `${DEGREE_NAMES[degree]} ${finished === "1-5" ? "five waves are" : "a-b-c is"} done. Is ${DEGREE_NAMES[p.degree]} wave ${p.wave} done too?`};
+    const ask = {small: degree, bigger: p.degree, wave: p.wave, text: `${DEGREE_NAMES[degree]} ${PATTERN_LABELS[finished]} ${finished === "1-5" ? "are" : "is"} done. Is ${DEGREE_NAMES[p.degree]} ${waveText(p.wave)} done too?`};
     card.checkBiggerWave = ask;
     cards[p.degree].checkThisWave = [...(cards[p.degree].checkThisWave ?? []), ask];
   }
@@ -195,6 +197,7 @@ export function buildWaveCards({document: doc = null, documentError = null, bars
     }
     markLineUps(DEGREES.map(d => cards[d]).filter(c => c.status === "RUNNING" || c.status === "DONE")); // a broken or not proven card marks nothing
     askAboutBiggerWaves(items, cards);
+    checkSmallWaves(items, cards, market);
     const {contract, zones, candles, dropped, last, missingBetween, candleNote} = market;
     return finish(cards, market, {contract, zones: {available: Boolean(zones), note: zones ? null : "zones not available"},
       candles: {contract: barContract, used: candles.length, dropped, missing: candles.length ? missingBetween(candles[0].t, last.t) : null, note: candleNote}});
