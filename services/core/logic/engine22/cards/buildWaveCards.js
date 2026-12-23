@@ -10,7 +10,7 @@ import {baseContract, comparableFromMs, contractAt, convertPrice} from "./priceF
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {CANDLE_MS, finishedCandles} from "./candles.js";
 import {azText, azTime, countInForce, countProblem, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
-import {countLines, legProblem, wavesOf} from "./waveRules.js";
+import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 import {checkLine, closedPast, candlesFor} from "./lines.js";
 import {emptyWave, followWave, waveInContract} from "./waveProgress.js";
 import {parseZones, zoneMatch} from "./zones.js";
@@ -38,10 +38,19 @@ function place(p, contract, rolls) {
     afterMs: at ? (at.exact ? at.ms : at.ms + DAY - 1) : null, comparableMs: p.price === null ? -Infinity : comparableFromMs(p.contract, contract, rolls)};
 }
 
+/** The turns inside the last move must be waves too (rule 12: a finished a-b-c, or a finished 1-5). */
+function insideProblem(move, contract, doc) {
+  if (!move?.inside) return null;
+  const points = [move.from, ...move.inside, move.to].map(p => place(p, contract, doc.rolls));
+  if (points[0].price === null || points.at(-1).price === null) return null;
+  const shape = wavesOf({pattern: move.finished, direction: points[0].price < points.at(-1).price ? "UP" : "DOWN", points}), bad = legProblem(shape) ?? shortestProblem(shape);
+  return bad ? {...bad, detail: `inside the last move: ${bad.text.replace(/^Problem: /, "")}${bad.detail ? `, ${bad.detail}` : ""}`, text: "Problem: the last move is not counted right", rule: 12} : null;
+}
+
 /** Count + rules -> everything a card needs before candles are looked at. {problem} stops the card. */
 function analyse(count, doc, contract) {
   const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = wavesOf({...count, points: pts});
-  const bad = legProblem(shape);
+  const bad = legProblem(shape) ?? shortestProblem(shape) ?? insideProblem(count.lastMove, contract, doc);
   if (bad) return {problem: bad};
   const lines = countLines(count, shape), {running, waves} = shape;
   if (lines.diagonal && !lines.diagonal.allowed) return {problem: issue(2, "this is marked a diagonal but does not pass", lines.diagonal.failed.join("; "))};
@@ -109,7 +118,7 @@ function follow({count, analysis: a, memory, candles, missingBetween, contract, 
   if (!broken) for (const l of live) {
     const r = checkLine(l, mine);
     if (r.wick && !rec.wicks[l.id]) rec = {...rec, wicks: {...rec.wicks, [l.id]: r.wick}};
-    const old = Object.values(memory.data.breaks).filter(b => b.degree === count.degree && Date.parse(b.closeAtUtc) <= evalMs && b.startMs > l.fromMs)
+    const old = Object.values(memory.data.breaks).filter(b => b.degree === count.degree && b.line !== "BIGGER_WAVE" && Date.parse(b.closeAtUtc) <= evalMs && b.startMs > l.fromMs)
       .map(b => ({...b, close: convertPrice(b.close, b.contract, contract, rolls)})).filter(b => closedPast(b.close, l)).sort((x, y) => x.startMs - y.startMs)[0];
     const hit = [r.broken, old].filter(Boolean).sort((x, y) => x.startMs - y.startMs)[0];
     if (hit && (!broken || hit.startMs < broken.startMs)) broken = {degree: count.degree, countId: count.id, line: l.id, what: l.what, price: l.price, side: l.side, contract, close: hit.close, closeAtUtc: hit.closeAtUtc, startMs: hit.startMs};
@@ -154,60 +163,85 @@ function countCard({degree, count, analysis: a, state, zones, now, contract}) {
   };
 }
 
-/** Up to three ideas for a broken Submicro or Micro count. Prices decide each idea's state; the first line reached is final and remembered. */
-function readIdeas({doc, count, evalMs, contract, memory, candles, missingBetween, zones, now}) {
-  if (!isIntraday(count.degree)) return null;
+/** Up to three ideas for a broken Submicro or Micro count (the Broken Count Rule). Prices decide each idea's state, on finished candles that
+ *  close after the ideas were written: past the kill line, or past a line of the idea's own count = DEAD for good; past the prove line =
+ *  PROVEN. Both are remembered. An idea that was proven and then breaks is DEAD, never still proven. */
+function readIdeas({degree, count, bigger, doc, evalMs, contract, memory, candles, missingBetween, zones, now}) {
+  if (!isIntraday(degree) || !count || count.blank) return null;
   const sets = (doc.ideas ?? []).filter(s => s?.forCount === count.id && utcMs(s.publishFromUtc) !== null && utcMs(s.publishFromUtc) <= evalMs).sort((x, y) => utcMs(y.publishFromUtc) - utcMs(x.publishFromUtc));
   const set = sets[0];
   if (!set) return null;
-  if (!Array.isArray(set.list) || !set.list.length || set.list.length > MAX_IDEAS) return {setId: set.id ?? null, list: [], problems: [`there must be 1 to ${MAX_IDEAS} ideas`], showing: null, allDead: false};
-  const from = utcMs(set.publishFromUtc), problems = [];
-  const list = set.list.map((idea, i) => {
-    const rank = i + 1, id = `${set.id}#${rank}`, out = {id, rank, name: idea?.name ?? null, state: "CANNOT_USE"};
-    const no = why => { problems.push(`idea ${rank}: ${why}`); return out; };
+  const from = utcMs(set.publishFromUtc), out = {setId: set.id ?? null, joint: set.joint ?? null, madeBy: set.madeBy ?? null, publishFromUtc: set.publishFromUtc, problems: [], list: []};
+  if (!Array.isArray(set.list) || !set.list.length || set.list.length > MAX_IDEAS) return {...out, problems: [`there must be 1 to ${MAX_IDEAS} ideas`]};
+  out.list = set.list.map((idea, i) => {
+    const rank = i + 1, id = `${set.id}#${rank}`, item = {id, rank, name: idea?.name ?? null, state: "CANNOT_USE"};
+    const no = why => { out.problems.push(`idea ${rank}: ${why}`); return item; };
     try {
-      const c = {...idea.count, degree: count.degree, id, madeBy: set.madeBy, words: set.words, reason: set.reason, publishFromUtc: set.publishFromUtc};
+      const c = {...idea.count, degree, id, madeBy: set.madeBy, words: set.words, reason: set.reason, publishFromUtc: set.publishFromUtc};
       const shape = countProblem(c, doc);
       if (shape || c.blank) return no(shape?.text ?? "no count");
       const a = analyse(c, doc, contract);
       if (a.problem) return no(a.problem.text);
+      Object.assign(item, {count: c, analysis: a}); // for the smaller wave of the same idea, taken off again below
+      const family = familyProblem({degree, count: c, analysis: a}, c.parent ? bigger(c.parent.degree, out.joint, i) : null);
+      if (family.problem) return no(family.problem.text);
       const lines = {};
       for (const k of ["prove", "kill"]) {
         const l = idea[k];
         if (!l || !["ABOVE", "BELOW"].includes(l.side) || typeof l.price !== "number") return no(`it has no ${k} line`);
-        lines[k] = {side: l.side, price: convertPrice(l.price, l.contract, contract, doc.rolls), fromMs: from - 1, what: `idea ${rank} ${k} line`};
+        lines[k] = {side: l.side, price: convertPrice(l.price, l.contract, contract, doc.rolls), fromMs: from - CANDLE_MS, what: `idea ${rank} ${k} line`};
       }
       if (lines.prove.side === lines.kill.side || (lines.prove.side === "ABOVE" ? lines.prove.price <= lines.kill.price : lines.prove.price >= lines.kill.price)) return no("its prove and kill lines cross");
       const state = follow({count: c, analysis: a, memory, candles, missingBetween, contract, rolls: doc.rolls, evalMs});
       if (state.problem) return no(state.problem.text);
-      const k = sha([a.key, set.publishFromUtc, lines.prove.price, lines.kill.price]);
-      let fact = memory.data.ideas[k] ?? null;
-      if (fact && Date.parse(fact.atUtc) > evalMs) fact = null;
-      if (!fact) {
-        const hits = [["PROVEN", checkLine({...lines.prove, fromMs: from - CANDLE_MS}, candles).broken], ["DEAD", checkLine({...lines.kill, fromMs: from - CANDLE_MS}, candles).broken], ["DEAD", state.broken]].filter(([, h]) => h)
-          .map(([s, h]) => ({state: s, atUtc: h.closeAtUtc, close: h.close})).sort((x, y) => Date.parse(x.atUtc) - Date.parse(y.atUtc));
-        fact = hits[0] ?? null;
-        if (fact) memory.data.ideas[k] = fact;
+      const base = baseContract(doc.rolls), key = sha([a.key, set.publishFromUtc, ...["prove", "kill"].map(k => convertPrice(idea[k].price, idea[k].contract, base, doc.rolls))]), found = {};
+      const hits = {proven: [checkLine(lines.prove, candles).broken], dead: [checkLine(lines.kill, candles).broken, state.broken]};
+      for (const k of ["proven", "dead"]) {
+        const seen = hits[k].filter(Boolean).map(h => ({state: k, id, atUtc: h.closeAtUtc, close: h.close, contract})), kept = memory.data.ideas[`${key}:${k}`];
+        found[k] = [kept, ...seen].filter(f => f && Date.parse(f.atUtc) <= evalMs).sort((x, y) => Date.parse(x.atUtc) - Date.parse(y.atUtc))[0] ?? null;
       }
-      const shown = l => ({price: l.price, side: l.side, pointsAway: away(l.price, now)});
-      return {...out, state: fact?.state ?? "OPEN", decidedAtUtc: fact?.atUtc ?? null, decidedByClose: fact?.close ?? null, proveLine: shown(lines.prove), killLine: shown(lines.kill),
-        card: countCard({degree: count.degree, count: c, analysis: a, state, zones, now, contract})};
+      return {...item, state: "OPEN", key, found, countKey: a.key, lines, cardOf: () => countCard({degree, count: c, analysis: a, state, zones, now, contract})};
     } catch (err) { return no(String(err?.message ?? err)); }
   });
-  const usable = list.filter(i => i.state !== "CANNOT_USE");
-  const showing = usable.find(i => i.state === "PROVEN") ?? usable.find(i => i.state === "OPEN") ?? null;
-  return {setId: set.id, madeBy: set.madeBy, publishFromUtc: set.publishFromUtc, list, problems, showing: showing?.id ?? null, allDead: usable.length > 0 && usable.every(i => i.state === "DEAD")};
+  return out;
+}
+/** Micro and Submicro ideas written together are one idea: what decides one decides both. Then each idea gets its state. */
+function settleIdeas(byDegree, {memory, now, contract, rolls}) {
+  const sets = Object.values(byDegree).filter(Boolean), joint = sets.length === 2 && sets[0].joint && sets[0].joint === sets[1].joint;
+  if (joint) for (const [i, a] of sets[0].list.entries()) {
+    const b = sets[1].list[i];
+    if (!a?.found || !b?.found) { for (const x of [a, b]) if (x?.found) { x.state = "CANNOT_USE"; delete x.found; } continue; }
+    for (const k of ["proven", "dead"]) a.found[k] = b.found[k] = [a.found[k], b.found[k]].filter(Boolean).sort((x, y) => Date.parse(x.atUtc) - Date.parse(y.atUtc))[0] ?? null;
+  }
+  for (const set of sets) {
+    set.list = set.list.map(({count: _c, analysis: _a, key, found, lines, cardOf, ...idea}) => {
+      if (!found) return idea;
+      const {dead} = found, proven = found.proven && !(dead && Date.parse(dead.atUtc) <= Date.parse(found.proven.atUtc)) ? found.proven : null;
+      for (const [k, f] of [["proven", proven], ["dead", dead]]) if (f && !memory.data.ideas[`${key}:${k}`]) memory.data.ideas[`${key}:${k}`] = {...f, id: idea.id};
+      const fact = dead ?? proven, shown = l => ({price: l.price, side: l.side, pointsAway: away(l.price, now)});
+      return {...idea, state: dead ? "DEAD" : proven ? "PROVEN" : "OPEN", provenAtUtc: proven?.atUtc ?? null, deadAtUtc: dead?.atUtc ?? null, decidedAtUtc: fact?.atUtc ?? null,
+        decidedByClose: fact ? convertPrice(fact.close, fact.contract, contract, rolls) : null, proveLine: shown(lines.prove), killLine: shown(lines.kill), card: cardOf()};
+    });
+    const usable = set.list.filter(i => i.state !== "CANNOT_USE");
+    set.showing = (usable.find(i => i.state === "PROVEN") ?? usable.find(i => i.state === "OPEN"))?.id ?? null;
+    set.allDead = usable.length > 0 && usable.every(i => i.state === "DEAD");
+  }
 }
 
 const problemCard = (degree, problem, count) => ({degree, status: "PROBLEM", wave: null, direction: null, levels: [], waves: [], running: null, problem, alertNeeded: true,
   alertKey: `${degree}:${count?.id ?? "file"}:${sha([problem.rule, problem.text, problem.detail ?? null])}`, warnings: [], lookFor: [], notChecked: []});
+
+/** One message when every idea is dead, also when Micro and Submicro share the ideas. */
+const deadIdeas = cards => Object.values(Object.fromEntries(DEGREES.filter(d => cards[d].ideas?.allDead).map(d => { const i = cards[d].ideas, key = `ideas-dead:${i.joint ?? i.setId}`;
+  return [key, {kind: "ALL_IDEAS_DEAD", degree: d, key, text: `${DEGREE_NAMES[d]}: every idea is dead, new ones are needed`}]; })));
 
 export function buildWaveCards({document: doc = null, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, zonesText = null, memory = replayMemory()} = {}) {
   const evalMs = Number(evaluationTimeMs);
   const base = {schema: WAVE_CARDS_SCHEMA, evaluatedAtUtc: iso(evalMs), ...SAFE};
   const finish = (cards, extra = {}) => {
     for (const d of DEGREES) cards[d].text = renderCardText(cards[d]);
-    return {...base, degreeOrder: DEGREES, cards, alertsNeeded: DEGREES.filter(d => cards[d].alertNeeded).map(d => ({degree: d, key: cards[d].alertKey, text: `${DEGREE_NAMES[d]}: ${cards[d].problem.text}`})),
+    return {...base, degreeOrder: DEGREES, cards, alertsNeeded: [...DEGREES.filter(d => cards[d].alertNeeded).map(d => ({kind: "CARD_PROBLEM", degree: d, key: cards[d].alertKey, text: `${DEGREE_NAMES[d]}: ${cards[d].problem.text}`})), ...deadIdeas(cards)],
+      notSettled: DEGREES.filter(d => !cards[d].settled && cards[d].status !== "NO_COUNT"),
       memory: {status: memory.status, note: memory.note ?? null}, ...extra};
   };
   const everyCard = p => Object.fromEntries(DEGREES.map(d => [d, problemCard(d, p, null)]));
@@ -244,6 +278,14 @@ export function buildWaveCards({document: doc = null, bars10m = [], barContract 
       const f = familyProblem(it, it.count.parent ? items[it.count.parent.degree] : null);
       if (f.problem) { it.problem = f.problem; it.analysis = null; } else if (f.note) it.familyNote = f.note;
     }
+    // Ideas, Micro before Submicro: a Submicro idea is checked against the Micro half of the same idea.
+    const ideasFor = {};
+    for (const degree of DEGREES.filter(isIntraday)) {
+      if (!items[degree].analysis) continue;
+      ideasFor[degree] = readIdeas({degree, count: items[degree].count, doc, evalMs, contract, memory, candles, missingBetween, zones, now,
+        bigger: (d, joint, i) => { const same = joint && ideasFor[d]?.joint === joint ? ideasFor[d].list[i] : null; return same?.analysis ? same : items[d]; }});
+    }
+    settleIdeas(ideasFor, {memory, now, contract, rolls: doc.rolls});
     const cards = {};
     for (const degree of DEGREES) {
       const it = items[degree], {count} = it;
@@ -255,21 +297,28 @@ export function buildWaveCards({document: doc = null, bars10m = [], barContract 
         else {
           const state = follow({count, analysis: it.analysis, memory, candles, missingBetween, contract, rolls: doc.rolls, evalMs});
           if (state.problem) { it.problem = state.problem; it.analysis = null; card = problemCard(degree, state.problem, count); }
-          else if (!state.broken) card = countCard({degree, count, analysis: it.analysis, state, zones, now, contract});
-          else {
-            const ideas = readIdeas({doc, count, evalMs, contract, memory, candles, missingBetween, zones, now}), show = ideas?.list.find(i => i.id === ideas.showing) ?? null;
+          // Micro broke while this Submicro count was on: the small count inside it is void too (what the live cards do today). Remembered.
+          const top = degree === "submicro" && count.parent?.degree === "micro" ? cards.micro.broken : null;
+          if (!state.problem && !state.broken && top && Date.parse(top.closeAtUtc) >= utcMs(count.publishFromUtc)) {
+            state.broken = {degree, countId: count.id, line: "BIGGER_WAVE", what: "Micro, the bigger wave, broke", price: top.price, side: top.side, contract, close: top.close, closeAtUtc: top.closeAtUtc, startMs: Date.parse(top.closeAtUtc) - CANDLE_MS};
+            memory.data.breaks[it.analysis.key] = state.broken;
+          }
+          if (!state.problem && !state.broken) card = countCard({degree, count, analysis: it.analysis, state, zones, now, contract});
+          else if (!state.problem) {
+            const ideas = ideasFor[degree] ?? null, show = ideas?.list.find(i => i.id === ideas.showing) ?? null;
             const {countId: _c, startMs: _s, ...broken} = state.broken;
             const old = countCard({degree, count, analysis: it.analysis, state, zones: null, now, contract});
             card = {...(show ? show.card : {degree, wave: null, direction: null, levels: [], waves: [], running: null, warnings: [], lookFor: [], notChecked: []}),
               status: show ? (show.state === "PROVEN" ? "PROVEN_BY_PRICE" : "NOT_PROVEN") : "BROKEN",
               broken: {...broken, wave: old.wave, direction: old.direction, start: old.start}, waitingFor: isIntraday(degree) ? "the bot's ideas or a new count" : "Brian's recount",
               ...(show ? {idea: {id: show.id, rank: show.rank, name: show.name, state: show.state, proveLine: show.proveLine, killLine: show.killLine, decidedAtUtc: show.decidedAtUtc}} : {}),
-              ...(ideas ? {ideas: {setId: ideas.setId, madeBy: ideas.madeBy ?? null, showing: ideas.showing, allDead: ideas.allDead, problems: ideas.problems,
+              ...(ideas ? {ideas: {setId: ideas.setId, joint: ideas.joint, madeBy: ideas.madeBy, publishFromUtc: ideas.publishFromUtc, showing: ideas.showing, allDead: ideas.allDead, problems: ideas.problems,
                 list: ideas.list.map(({card: _card, ...facts}) => facts)}} : {})};
           }
         }
       } catch (err) { card = problemCard(degree, issue(9, "the card script failed on this count", String(err?.message ?? err)), count); }
-      cards[degree] = {...card, ...about, asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote}, zonesAvailable: Boolean(zones),
+      // settled = this count may be read as THE count. Never true for a broken, not proven or problem card.
+      cards[degree] = {...card, ...about, settled: card.status === "RUNNING" || card.status === "DONE", asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote}, zonesAvailable: Boolean(zones),
         ...(it.familyNote ? {notChecked: [...(card.notChecked ?? []), it.familyNote]} : {}), ...(it.refused.length ? {refusedCounts: it.refused} : {}), ...SAFE};
     }
     markLineUps(DEGREES.map(d => cards[d]).filter(c => c.levels.length));

@@ -1,0 +1,95 @@
+// Engine 22 wave cards: THE way in for a new count. The Wave Reader (and later Brian's own entry) calls this, and the call itself is the
+// wake-up: it checks, saves and rebuilds the cards before it returns. There is no timer.
+//
+// Not wired to anything yet. It has no route, and it trusts `author`: whoever connects it must make sure only Brian's own entry can say
+// "owner". See PLAN.md.
+//
+// submitCount({submission, bars10m, barContract})   bars10m = the price feed's own 10-minute candles, never prices the model typed.
+//
+// submission = {
+//   author: "bot" | "owner", who: text, reason: text (bot), words: Brian's words (owner), saidAz: "YYYY-MM-DD HH:MM" (owner),
+//   status: "CURRENT"     the count goes on (a wave ended), or Brian's own count
+//           "NOT_PROVEN"  a count broke and these are the ideas, best first
+//           "PROVEN"      price proved an idea; this is that count, live again
+//   replaces: {micro: id, submicro: id}   the counts now in force on the cards being changed, as the caller saw them
+//   counts: {micro?: COUNT, submicro?: COUNT, ...}                     for CURRENT and PROVEN
+//   ideas: [{name, prove: LINE, kill: LINE, counts: {micro?: COUNT, submicro?: COUNT}, boxes: {micro?: [6], submicro?: [6]}}]   1 to 3, for NOT_PROVEN
+//   pickIdea: 1 | 2 | 3                                                instead of counts: take that idea (Brian: any; the bot: only the proven one)
+//   boxes: {micro?: [6], submicro?: [6]}                               the six prices the bot worked out itself (needed from the bot)
+// }
+// COUNT = {pattern: "1-5" | "A-B-C", direction: "UP" | "DOWN" (of wave 1 or A), points: [POINT, ...], parent: {degree, wave}, lastMove?, correction?,
+//          abcLookedFor?}   first point = the start of wave 1 / A, each later point = the end of the next wave (countFile.js has the full format)
+// POINT = {price, contract, at: "YYYY-MM-DD HH:MM" Arizona time, start of the 10-minute candle that printed it}
+// LINE  = {price, contract, side: "ABOVE" | "BELOW"}   a finished 10-minute close past it
+//
+// Answer: {accepted: true, revision, startsAtUtc, cards: {degree: text}, pack, tookMs, notChecked, lookAgain, note}
+//      or {accepted: false, reasons: [every reason], tookMs}. A refusal changes nothing. Never throws.
+import fs from "node:fs";
+import {buildWaveCards} from "./buildWaveCards.js";
+import {defaultMemoryPath, openMemory} from "./cardMemory.js";
+import {countInForce} from "./countFile.js";
+import {boxesOf, defaultStorePath, readCounts, saveCounts} from "./countStore.js";
+import {COUNT_FILE} from "./runWaveCardsShadow.js";
+import {DEGREES, DEGREE_NAMES} from "./waveNames.js";
+import {ZONE_FILE} from "./zones.js";
+
+const STATUSES = ["CURRENT", "NOT_PROVEN", "PROVEN"];
+const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+
+export function submitCount({submission, bars10m = [], barContract = null, env = process.env, nowMs = Date.now(), storePath = undefined, seedPath = COUNT_FILE, memoryPath = undefined, zoneFile = ZONE_FILE, io = fs} = {}) {
+  const began = performance.now(), took = () => Math.round((performance.now() - began) * 10) / 10;
+  const refuse = (...reasons) => ({accepted: false, reasons, tookMs: took()});
+  try {
+    const s = submission;
+    if (!isObj(s)) return refuse("there is no submission");
+    if (!["owner", "bot"].includes(s.author)) return refuse("the submission does not say who made it");
+    if (!STATUSES.includes(s.status)) return refuse(`the status must be one of ${STATUSES.join(", ")}`);
+    const memory = openMemory({file: memoryPath === undefined ? defaultMemoryPath(env) : memoryPath, io});
+    if (memory.status === "UNREADABLE") return refuse("the memory of broken counts cannot be read, so a new count cannot be checked");
+    const store = storePath === undefined ? defaultStorePath(env) : storePath;
+    const now = readCounts({storePath: store, seedPath, lastRevision: memory.data.countRevision ?? 0, io});
+    if (!now.document) return refuse(now.error);
+    const inForce = d => countInForce(now.document, d, nowMs).count, picked = s.pickIdea !== undefined;
+    const build = document => buildWaveCards({document, bars10m, barContract, evaluationTimeMs: nowMs, zonesText: zones(io, zoneFile), memory});
+    const before = build(now.document); // also takes any break up to this minute into the memory
+
+    let counts = {}, boxes = s.boxes;
+    if (s.status === "NOT_PROVEN") {
+      if (!Array.isArray(s.ideas) || !s.ideas.length || s.counts || picked) return refuse("NOT_PROVEN needs ideas, and nothing else");
+    } else if (s.ideas) return refuse("ideas are always NOT_PROVEN");
+    else if (picked) {
+      if (s.counts) return refuse("send counts or pick an idea, not both");
+      const cards = DEGREES.filter(d => before.cards[d].ideas?.list.some(i => i.rank === s.pickIdea && i.state !== "CANNOT_USE"));
+      if (!cards.length) return refuse(`there is no usable idea ${s.pickIdea} on the cards`);
+      for (const d of cards) counts[d] = now.document.ideas.find(x => x.id === before.cards[d].ideas.setId).list[s.pickIdea - 1].count;
+      boxes = boxesOf({counts: cards.map(d => ({...counts[d], degree: d})), by: s.author, words: s.words, reason: s.reason, doc: now.document, bars10m, barContract, nowMs, memory});
+    } else {
+      if (!isObj(s.counts) || !Object.keys(s.counts).length) return refuse("there is no count in the submission");
+      counts = s.counts;
+    }
+    const cards = s.status === "NOT_PROVEN" ? [...new Set(s.ideas.flatMap(i => Object.keys(i?.counts ?? {})))] : Object.keys(counts);
+    const strange = cards.filter(d => !DEGREES.includes(d));
+    if (!cards.length || strange.length) return refuse(strange.length ? `${strange.join(", ")} is not one of the six wave sizes` : "the submission names no card");
+    for (const d of cards) if ((s.replaces?.[d] ?? null) !== (inForce(d)?.id ?? null)) return refuse(`${DEGREE_NAMES[d]}: the count in force is ${inForce(d)?.id ?? "none"}, not ${s.replaces?.[d] ?? "none"}. Look again and resend`);
+    // The status must be true, so nobody downstream can be told a wrong one.
+    if (s.status === "PROVEN" && s.author === "bot") {
+      const not = cards.filter(d => !before.cards[d].ideas?.list.some(i => i.state === "PROVEN"));
+      if (not.length) return refuse(...not.map(d => `${DEGREE_NAMES[d]}: price has not proved an idea, so this is not PROVEN`));
+    }
+    if (s.status === "CURRENT" && s.author === "bot") {
+      const broke = cards.filter(d => before.cards[d].broken);
+      if (broke.length) return refuse(...broke.map(d => `${DEGREE_NAMES[d]}: the count in force is broken. Send ideas (NOT_PROVEN), or the proven one (PROVEN)`));
+    }
+    memory.save(); // the breaks just seen must be on disk before the count they belong to is replaced
+    const saved = saveCounts({storePath: store, seedPath, basedOn: now.revision, bars10m, barContract, memory, nowMs, io,
+      change: {by: s.author, who: s.who ?? null, words: s.words, saidAz: s.saidAz, reason: s.reason, boxes, ideas: s.ideas ?? [], counts: Object.entries(counts).map(([degree, c]) => ({...c, degree}))}});
+    if (!saved.ok) return refuse(...saved.reasons);
+    const after = readCounts({storePath: store, seedPath, io});
+    const pack = build(after.document);
+    memory.data.countRevision = Math.max(memory.data.countRevision ?? 0, saved.revision);
+    memory.save();
+    return {accepted: true, revision: saved.revision, startsAtUtc: saved.startsAtUtc, counts: saved.counts, ideas: saved.ideas, notChecked: saved.notChecked ?? [], lookAgain: saved.lookAgain ?? [], note: saved.note,
+      memory: {status: memory.status, note: memory.note ?? null}, cards: Object.fromEntries(cards.map(d => [d, pack.cards[d].text])), pack, tookMs: took()};
+  } catch (err) { return refuse(`the count could not be submitted (${err?.message ?? err})`); }
+}
+function zones(io, file) { try { return io.readFileSync(file, "utf8"); } catch { return null; } }

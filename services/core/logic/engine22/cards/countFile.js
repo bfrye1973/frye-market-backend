@@ -5,7 +5,8 @@
 //   points: [{price, contract, at: "YYYY-MM-DD HH:MM" Arizona candle start}, ...]   first point = start of wave 1 / A,
 //     every later point = the end of the next wave; the wave after the last point is running. An old point that is not known is
 //     {price: null, note}; a day without a time is "YYYY-MM-DD".
-//   lastMove: {from: point, to: point, label, finished?: "1-5" | "A-B-C"}   what wave A is measured on (needed when A runs),
+//   lastMove: {from: point, to: point, label, finished?: "1-5" | "A-B-C", inside?: [points]}   what wave A is measured on (needed when A
+//     runs). inside = the turns within a finished move: 2 for an a-b-c, 4 for a 1-5,
 //   correction: "ZIGZAG" | "FLAT" | null, diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
 //   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
@@ -84,6 +85,11 @@ export function countProblem(c, doc) {
   if (c.lastMove !== undefined && c.lastMove !== null) for (const [k, n] of [["from", "start"], ["to", "end"]]) {
     const bad = pointProblem(c.lastMove?.[k], `the ${n} of the move wave A is measured on`, doc, publishMs, {});
     if (bad) return bad;
+  }
+  if (c.lastMove?.inside !== undefined) {
+    const need = c.lastMove.finished ? PATTERNS[c.lastMove.finished]?.length - 1 : null;
+    if (!Array.isArray(c.lastMove.inside) || c.lastMove.inside.length !== need) return problem(12, "the last move does not have the right number of turns inside");
+    for (const [i, p] of c.lastMove.inside.entries()) { const bad = pointProblem(p, `turn ${i + 1} inside the last move`, doc, publishMs, {}); if (bad) return bad; }
   }
   if (names[last] === "A" && !c.lastMove) return problem(4, "wave A has no finished move to measure");
   if (![undefined, null, "ZIGZAG", "FLAT"].includes(c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);

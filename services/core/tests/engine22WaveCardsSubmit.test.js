@@ -1,0 +1,274 @@
+// Engine 22 card builder: the way in for new counts (submitCount), the saved counts, and the checks a bot count must pass, because nobody
+// approves it by hand. The example is Brian's own morning of 12/23: Micro C down / Submicro A down from 7398.75 broke on the 06:20 close
+// 7400.25. The candles are made up: straight lines between his points. Temp folder only, no network, no live files. Research only.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {submitCount} from "../logic/engine22/cards/submitCount.js";
+import {readCounts, saveCounts, undoLastCount} from "../logic/engine22/cards/countStore.js";
+import {forgetProcessMemory, openMemory} from "../logic/engine22/cards/cardMemory.js";
+import {COUNT_FILE, runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
+import {globexOpenAtV1} from "../logic/engine22/gate/countGateV1.js";
+import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
+import {readMicroCard} from "../logic/engine3/v8/ai/microCard.js";
+import {readSubmicroLevels} from "../logic/engine29/v2/readSubmicroLevels.js";
+import {cardHealthV1} from "../logic/engine22/health/cardHealthV1.js";
+
+const M10 = 600000, ms = at => Date.parse(`${at.replace(" ", "T")}:00-07:00`), P = (price, at) => ({price, contract: "ESH7", at});
+const A0 = P(7434.5, "2026-12-21 07:30"), A1 = P(7344.25, "2026-12-22 10:30"), B1 = P(7398.75, "2026-12-22 16:10"), B2 = P(7353.75, "2026-12-22 19:30"), B3 = P(7406.5, "2026-12-23 06:30");
+const LATER = P(7390, "2026-12-23 09:00");
+/** Straight-line candles between the points; every point is the exact high or low of its candle. special: {at: {high, low, close}} */
+function candles(points = [A0, A1, B1, B2, P(7397.75, "2026-12-23 06:10"), B3, LATER], special = {"2026-12-23 06:20": {high: 7402.5, low: 7393.25, close: 7400.25}, "2026-12-23 06:30": {high: 7406.5, low: 7390.25, close: 7392}, "2026-12-23 06:40": {high: 7392, low: 7380.75, close: 7385}}) {
+  const out = [];
+  points.slice(1).forEach((b, i) => {
+    const a = points[i], from = ms(a.at), to = ms(b.at), up = b.price > a.price, slots = [];
+    for (let t = from + (i ? M10 : 0); t <= to; t += M10) if (globexOpenAtV1(t)) slots.push(t);
+    for (const t of slots) {
+      const mid = Math.round((a.price + (b.price - a.price) * (t - from) / (to - from)) * 4) / 4, lo = Math.min(a.price, b.price), hi = Math.max(a.price, b.price);
+      const c = {time: t / 1000, high: Math.min(hi - 0.25, mid + 1), low: Math.max(lo + 0.25, mid - 1)};
+      if (t === from || t === to) { const p = t === from ? a.price : b.price, top = p === hi; c.high = top ? p : p + 2; c.low = top ? p - 2 : p; }
+      c.close = c.open = (c.high + c.low) / 2;
+      out.push(c);
+    }
+    void up;
+  });
+  for (const c of out) { const at = new Date(c.time * 1000 - 7 * 3600000).toISOString().slice(0, 16).replace("T", " "); if (special[at]) Object.assign(c, special[at], {open: special[at].close}); }
+  return out;
+}
+const NOW = ms("2026-12-23 06:52"), upTo = (bars, now) => bars.filter(b => b.time * 1000 + M10 <= now);
+const MICRO = {pattern: "A-B-C", direction: "DOWN", points: [A0, A1, B3], parent: {degree: "minute", wave: "2"}};
+const SUB = {pattern: "A-B-C", direction: "DOWN", points: [B3], parent: {degree: "micro", wave: "C"}, lastMove: {from: A1, to: B3, inside: [B1, B2], label: "the Submicro a-b-c up", finished: "A-B-C"}};
+const BOXES = {micro: [7350.75, 7335.5, 7316.25, 7291.75, 7281.75, 7260.5], submicro: [7391.75, 7382.75, 7375.5, 7368, 7357.5, 7344.25]};
+const line = (price, side) => ({price, contract: "ESH7", side});
+const DOWN = {name: "Micro B ended at 7406.50, Micro C down started", prove: line(7353.75, "BELOW"), kill: line(7406.5, "ABOVE"), counts: {micro: MICRO, submicro: SUB}, boxes: BOXES};
+// Micro B still up as a 7398.75, b 7353.75, c running
+const STILL = {name: "Micro B is still going up", prove: line(7406.5, "ABOVE"), kill: line(7353.75, "BELOW"),
+  counts: {micro: {pattern: "A-B-C", direction: "DOWN", points: [A0, A1], parent: {degree: "minute", wave: "2"}}, submicro: {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}}},
+  boxes: {micro: [7365.5, 7378.75, 7389.5, 7400, 7415.25, 7434.5], submicro: [7387.5, 7396.5, 7408.25, 7423, 7429, 7442]}};
+const FORCE = {micro: "micro-20261222c", submicro: "submicro-20261222c"};
+const ideas = (list, o = {}) => ({author: "bot", who: "wave reader", reason: "10m close 7400.25 above 7398.75", status: "NOT_PROVEN", replaces: FORCE, ideas: list, ...o});
+const owner = o => ({author: "owner", who: "test", words: "iam liking idea 2", saidAz: "2026-12-23 06:53", status: "CURRENT", replaces: FORCE, counts: {micro: MICRO, submicro: SUB}, ...o});
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22submit-")), storePath = path.join(dir, "counts.json"), memoryPath = path.join(dir, "memory.json");
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true})); forgetProcessMemory();
+  const all = candles();
+  const send = (submission, now = NOW, bars = all, o = {}) => submitCount({submission, bars10m: upTo(bars, now), barContract: "ESH7", nowMs: now, storePath, memoryPath, ...o});
+  const show = (now = NOW, bars = all, o = {}) => runWaveCardsShadow({env: {ENGINE22_CARD_BUILDER_SHADOW: "on"}, bars10m: upTo(bars, now), barContract: "ESH7", evaluationTimeMs: now, nowMs: now, storePath, memoryPath, ...o});
+  return {dir, storePath, memoryPath, all, send, show, count: () => readCounts({storePath, seedPath: COUNT_FILE})};
+}
+const prices = c => c.levels.map(l => l.price);
+
+test("the morning of 12/23: the old count breaks on both cards; Brian's pick goes in with no code change and both cards switch together", t => {
+  const {send, show} = setup(t);
+  const before = show(ms("2026-12-23 06:29"));
+  assert.deepEqual([before.cards.micro.wrongIf.price, before.cards.micro.status], [7398.75, "RUNNING"]);
+  const broke = show(ms("2026-12-23 06:32"));
+  for (const d of ["micro", "submicro"]) assert.deepEqual([broke.cards[d].status, broke.cards[d].broken.close, broke.cards[d].broken.price, broke.cards[d].settled], ["BROKEN", 7400.25, 7398.75, false]);
+  const r = send(owner());
+  assert.deepEqual(r.reasons, undefined);
+  assert.equal(r.accepted, true);
+  assert.deepEqual([prices(r.pack.cards.micro), prices(r.pack.cards.submicro)], [BOXES.micro, BOXES.submicro]);
+  const live = show(); // what the server's next build reads, from the saved file
+  for (const [d, w] of [["micro", "C"], ["submicro", "A"]]) {
+    assert.deepEqual([live.cards[d].wave, live.cards[d].direction, live.cards[d].status, live.cards[d].wrongIf.price, live.cards[d].settled], [w, "DOWN", "RUNNING", 7406.5, true]);
+    assert.deepEqual(prices(live.cards[d]), BOXES[d]);
+  }
+  assert.deepEqual(live.cards.submicro.levels.slice(0, 3).map(l => l.touched), [true, true, false], "06:40 low 7380.75 reached 7391.75 and 7382.75");
+  assert.deepEqual(live.counts, {source: "STORE", revision: 1, error: null});
+  assert.ok(r.tookMs < 60000);
+});
+
+test("Broken Count Rule: the bot sends ideas; both cards show the best one as NOT PROVEN with its lines, and it is not settled", t => {
+  const {send, show} = setup(t), r = send(ideas([STILL, DOWN]));
+  assert.equal(r.reasons, undefined);
+  const p = show();
+  for (const d of ["micro", "submicro"]) {
+    const c = p.cards[d];
+    assert.deepEqual([c.status, c.settled, c.idea.rank, c.idea.proveLine.price, c.idea.killLine.price, c.ideas.list.length], ["NOT_PROVEN", false, 1, 7406.5, 7353.75, 2]);
+    assert.match(c.text, /NOT PROVEN/);
+  }
+  assert.deepEqual(p.notSettled, ["micro", "submicro"]);
+  assert.deepEqual([p.cards.micro.wave, p.cards.submicro.wave], ["B", "C"]);
+});
+test("a NOT PROVEN card gives today's readers no usable count and no box", t => {
+  const {send, show} = setup(t);
+  send(ideas([DOWN]));
+  const strat = {currentWavelength: show().todayShapes}, m = strat.currentWavelength.ownerNov29LowerDegree;
+  const s = readSubmicroCard({engine22WaveStrategy: strat, now: NOW, r6: true});
+  assert.deepEqual([s.expectation.state, s.expectedSide, s.levels.length], ["CANCELLED", null, 0]);
+  assert.equal(readMicroCard({engine22WaveStrategy: strat, now: NOW}).broken, true);
+  assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now: NOW, barsContract: "ESH7"}).levelCount, 0);
+  for (const d of ["micro", "submicro"]) { assert.equal(cardHealthV1(m[d]).state, "DEAD"); assert.equal(m[d].settled, false); assert.equal(m[d].levels.length, 6, "the boxes are still there to look at"); }
+});
+test("price proves the second idea: the first dies, the second is proven, the bot puts it live again with one call", t => {
+  const {all, send, show} = setup(t);
+  assert.equal(send(ideas([STILL, DOWN])).accepted, true);
+  const drop = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7340, "2026-12-23 08:00"), P(7345, "2026-12-23 09:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))];
+  assert.match(send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 2}, ms("2026-12-23 07:02"), drop).reasons.join(), /price has not proved an idea/);
+  const now = ms("2026-12-23 08:02"), p = show(now, drop);
+  for (const d of ["micro", "submicro"]) assert.deepEqual([p.cards[d].status, p.cards[d].idea.rank, p.cards[d].ideas.list[0].state, p.cards[d].settled], ["PROVEN_BY_PRICE", 2, "DEAD", false]);
+  const wrong = send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 1}, now, drop);
+  assert.equal(wrong.accepted, false, "not the one price proved");
+  const r = send({...ideas([]), ideas: undefined, status: "PROVEN", pickIdea: 2}, now, drop);
+  assert.equal(r.reasons, undefined);
+  const live = show(now, drop);
+  assert.deepEqual([live.cards.micro.status, live.cards.micro.settled, live.cards.micro.madeBy, live.cards.submicro.status], ["RUNNING", true, "bot", "RUNNING"]);
+});
+test("a proven idea that then closes past its kill line is dead, and all ideas dead asks for one alert for both cards", t => {
+  const {all, send, show} = setup(t);
+  send(ideas([DOWN]));
+  const swing = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7340, "2026-12-23 08:00"), P(7420, "2026-12-23 11:00")], {}).filter(b => b.time * 1000 > ms("2026-12-23 06:50"))];
+  assert.equal(show(ms("2026-12-23 08:02"), swing).cards.micro.status, "PROVEN_BY_PRICE");
+  const p = show(ms("2026-12-23 11:12"), swing);
+  assert.deepEqual([p.cards.micro.status, p.cards.micro.ideas.list[0].state, p.cards.micro.ideas.allDead], ["BROKEN", "DEAD", true]);
+  assert.ok(p.cards.micro.ideas.list[0].provenAtUtc);
+  assert.deepEqual(p.alertsNeeded.map(a => a.kind), ["ALL_IDEAS_DEAD"], "one, not two");
+  assert.match(send(ideas([DOWN]), ms("2026-12-23 11:12"), swing).reasons.join(), /already (broken|an idea and died)/);
+});
+test("after a break the bot cannot slip a plain count past the rule; Brian can pick any idea", t => {
+  const {send, show} = setup(t);
+  const plain = {author: "bot", reason: "x", status: "CURRENT", replaces: FORCE, counts: {micro: MICRO, submicro: SUB}, boxes: BOXES};
+  assert.match(send(plain).reasons.join(), /the count in force is broken\. Send ideas/);
+  assert.match(send({...plain, status: "PROVEN"}).reasons.join(), /price has not proved/);
+  // and the same through the saving module itself, for a caller that skips submitCount
+  const {storePath, memoryPath, all} = setup(t), memory = openMemory({file: memoryPath});
+  const direct = saveCounts({storePath, seedPath: COUNT_FILE, basedOn: 0, change: {by: "bot", reason: "x", counts: [{...MICRO, degree: "micro"}, {...SUB, degree: "submicro"}], boxes: BOXES}, bars10m: upTo(all, NOW), barContract: "ESH7", memory, nowMs: NOW});
+  assert.match(direct.reasons.join(), /may write up to 3 ideas/);
+  const two = setup(t);
+  two.send(ideas([STILL, DOWN]));
+  const r = two.send({author: "owner", words: "idea 2", status: "CURRENT", replaces: FORCE, pickIdea: 2});
+  assert.equal(r.reasons, undefined);
+  assert.deepEqual([two.show().cards.micro.status, two.show().cards.micro.madeBy], ["RUNNING", "owner"]);
+  void show;
+});
+
+test("bot counts that are nearly right are refused, and nothing changes", t => {
+  const {send, storePath} = setup(t), wick = /that candle's|not where it (started|ended)/;
+  const with_ = (m, s = {}, o = {}) => ideas([{...DOWN, ...o, counts: {micro: {...MICRO, ...m}, submicro: {...SUB, ...s}}}]);
+  const pt = (p, o) => ({...p, ...o});
+  const cases = [
+    ["a tick high", with_({points: [A0, A1, pt(B3, {price: 7406.75})]}, {points: [pt(B3, {price: 7406.75})], lastMove: {...SUB.lastMove, to: pt(B3, {price: 7406.75})}}), wick],
+    ["one candle early", with_({points: [A0, A1, pt(B3, {at: "2026-12-23 06:20"})]}), wick],
+    ["the older top again", with_({points: [A0, A1, B1]}, {points: [B1], lastMove: {from: A1, to: B1, label: "x"}}), /already broken|not where it ended/],
+    ["a wrong turn inside the last move", with_({}, {lastMove: {...SUB.lastMove, inside: [B1, P(7360, "2026-12-22 19:30")]}}), wick],
+    ["turns missing inside the last move", with_({}, {lastMove: {...SUB.lastMove, inside: [B1]}}), /right number of turns/],
+    ["Submicro belongs to the wrong wave", with_({}, {parent: {degree: "micro", wave: "B"}}), /belongs to Micro wave C/],
+    ["Submicro goes the wrong way", with_({}, {direction: "UP"}), /starts up but Micro wave C goes down|same way/],
+    ["five waves inside a C", with_({}, {pattern: "1-5", lastMove: undefined, abcLookedFor: true}), /always A-B-C/],
+    ["wrong boxes", with_({}, {}, {boxes: {...BOXES, micro: [7350.75, 7335.5, 7316.25, 7291.75, 7281.75, 7260.75]}}), /are not the ones this count gives/],
+    ["no boxes sent", with_({}, {}, {boxes: undefined}), /must send the six boxes/],
+    ["a diagonal", with_({diagonal: {ownerYes: true, words: "yes", zigzagLegs: true}}), /diagonal/],
+    ["no time", with_({points: [A0, A1, pt(B3, {at: "2026-12-23"})]}), /time is missing/],
+    ["the December contract by mistake", with_({points: [A0, A1, pt(B3, {contract: "ESZ6"})]}), /./],
+    ["prove line already passed", ideas([{...DOWN, prove: line(7390, "BELOW")}]), /already closed/],
+    ["lines the wrong way round", ideas([{...DOWN, prove: line(7300, "BELOW"), kill: line(7290, "BELOW")}]), /already closed|cross/],
+    ["no kill line", ideas([{...DOWN, kill: undefined}]), /no usable kill line/],
+    ["one good idea and one bad", ideas([DOWN, {...STILL, boxes: undefined}]), /idea 2: /],
+    ["four ideas", ideas([DOWN, DOWN, STILL, STILL]), /1 to 3 ideas/],
+    ["ideas for different cards", ideas([DOWN, {...STILL, counts: {micro: STILL.counts.micro}}]), /same cards/],
+    ["no reason", ideas([DOWN], {reason: " "}), /did not say why/],
+    ["an old look at the cards", ideas([DOWN], {replaces: {...FORCE, micro: "micro-20261222b"}}), /count in force is micro-20261222c/],
+    ["a Minute count", {author: "bot", reason: "x", status: "CURRENT", replaces: {minute: "minute-20261222"}, counts: {minute: MICRO}}, /only Brian counts Minute/],
+    ["bad author", ideas([DOWN], {author: "Bot"}), /who made it/], ["bad status", ideas([DOWN], {status: "proven"}), /status must be/], ["nothing", null, /no submission/], ["junk", {author: "bot", status: "NOT_PROVEN", ideas: [null]}, /names no card/],
+  ];
+  for (const [name, s, why] of cases) {
+    const r = send(s);
+    assert.equal(r.accepted, false, name);
+    assert.match(r.reasons.join(" | "), why, name);
+    assert.equal(fs.existsSync(storePath), false, name);
+  }
+});
+test("a candle missing since the first new point: a bot count is refused, Brian's goes in and says what was not checked", t => {
+  const {all, send} = setup(t), hole = all.filter(b => b.time * 1000 !== ms("2026-12-23 06:40"));
+  assert.match(send(ideas([DOWN]), NOW, hole).reasons.join(), /1 candle is missing/);
+  assert.equal(send(owner(), NOW, hole).accepted, true);
+  const {send: send2} = setup(t), late = all.filter(b => b.time * 1000 > ms("2026-12-23 06:30")), r = send2(owner(), NOW, late);
+  assert.equal(r.accepted, true);
+  assert.match(r.notChecked.join(), /7406\.50/);
+});
+test("candles in the wrong contract: nobody can save", t => {
+  const {send} = setup(t);
+  assert.match(send(owner(), NOW, undefined, {barContract: "ESZ6"}).reasons.join(), /cannot be checked/);
+});
+
+test("Brian wins: the bot may carry his count on, not change it; it may never blank a card", t => {
+  const {send, show} = setup(t);
+  send(owner());
+  const c = show().cards, force = {micro: c.micro.countId, submicro: c.submicro.countId};
+  const bot = (counts, boxes) => ({author: "bot", reason: "x", status: "CURRENT", replaces: Object.fromEntries(Object.keys(counts).map(d => [d, force[d]])), counts, boxes});
+  const now = ms("2026-12-23 06:55");
+  assert.match(send(bot({submicro: {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}}}, {submicro: STILL.boxes.submicro}), now).reasons.join(), /Only Brian can change it/);
+  assert.match(send(bot({submicro: {blank: true}}), now).reasons.join(), /cannot take a count off/);
+  // wave A ended at the 06:40 low: the same points and one more. B boxes: 25.75 points back up from 7380.75
+  const on = {...SUB, points: [B3, P(7380.75, "2026-12-23 06:40")]}, r = send(bot({submicro: on}, {submicro: [7386.75, 7390.5, 7393.75, 7396.75, 7401, 7406.5]}), now);
+  assert.equal(r.reasons, undefined);
+  assert.deepEqual([show(now).cards.submicro.wave, show(now).cards.submicro.madeBy, show(now).cards.micro.madeBy], ["B", "bot", "owner"]);
+});
+
+test("undo: one step back for both cards at once; it never revives a broken count; the bot cannot undo Brian", t => {
+  const {all, send, show, storePath, memoryPath, count} = setup(t);
+  send(owner());
+  const undo = o => undoLastCount({storePath, seedPath: COUNT_FILE, by: "owner", words: "undo that", bars10m: upTo(all, NOW + 60000), barContract: "ESH7", memory: openMemory({file: memoryPath}), nowMs: NOW + 60000, ...o});
+  assert.match(undo().reasons.join(), /already broken/, "the count before it broke at 06:20");
+  assert.match(undo({by: "bot", reason: "x"}).reasons.join(), /cannot undo Brian/);
+  assert.equal(count().revision, 1);
+  const c = show(NOW).cards, r = send(owner({words: "wave A ended", replaces: {submicro: c.submicro.countId}, counts: {submicro: {...SUB, points: [B3, P(7380.75, "2026-12-23 06:40")]}}}), NOW + 60000);
+  assert.equal(r.reasons, undefined);
+  const back = undo({nowMs: NOW + 120000});
+  assert.equal(back.reasons, undefined);
+  assert.equal(show(NOW + 120000).cards.submicro.wave, "A");
+  const h = count().document.history;
+  assert.deepEqual(h.map(x => x.action), ["SAVE", "SAVE", "UNDO"]);
+  assert.deepEqual([h[0].words, h[0].changes[0].oldCount, h[0].by], ["iam liking idea 2", "micro-20261222c", "owner"], "who, why, old and new are kept");
+});
+
+test("saved counts: a deploy, a restart, a lost file or a full disk never brings older counts back", t => {
+  const {send, show, storePath, memoryPath, dir} = setup(t);
+  send(owner());
+  forgetProcessMemory(); // restart, with a newer seed in the repo
+  const seed = path.join(dir, "seed.json"), doc = JSON.parse(fs.readFileSync(COUNT_FILE, "utf8"));
+  fs.writeFileSync(seed, JSON.stringify({...doc, about: "a newer deploy"}));
+  assert.equal(show(NOW, undefined, {countFile: seed}).cards.micro.wrongIf.price, 7406.5);
+  fs.writeFileSync(storePath, "{half");
+  assert.deepEqual([show().counts.source, show().cards.micro.wrongIf.price], ["STORE_BACKUP", 7406.5]);
+  fs.rmSync(storePath); fs.rmSync(`${storePath}.bak`);
+  const gone = show();
+  assert.equal(gone.alertsNeeded.length, 6);
+  assert.match(gone.counts.error, /saved counts are gone/);
+  const two = setup(t), full = {...fs, writeSync: () => { throw Object.assign(new Error("no space"), {code: "ENOSPC"}); }};
+  assert.match(two.send(owner(), NOW, undefined, {io: full}).reasons.join(), /ENOSPC/);
+  assert.deepEqual(fs.readdirSync(two.dir).filter(f => /counts|tmp|lock/.test(f)), [], "no half file and no lock left behind");
+  assert.match(two.send(owner(), NOW, undefined, {storePath: null}).reasons.join(), /no disk/);
+  void memoryPath;
+});
+test("two saves at once: one goes in, the other is told to look again; a stuck lock clears itself", t => {
+  const {send, storePath} = setup(t);
+  fs.writeFileSync(`${storePath}.lock`, "");
+  assert.match(send(owner()).reasons.join(), /another save is running/);
+  fs.utimesSync(`${storePath}.lock`, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+  assert.equal(send(owner()).accepted, true);
+  assert.match(send(owner(), NOW + 60000).reasons.join(), /the count in force is micro-r1/);
+});
+test("Micro breaking takes the Submicro count inside it along, and a Micro recount alone does not revive it", t => {
+  const {send, show, all} = setup(t);
+  // Submicro moved on inside Micro C, so its own line is not Micro's
+  send(owner()); const c = show().cards;
+  const now = ms("2026-12-23 06:55"), bars = [...upTo(all, ms("2026-12-23 07:00")), ...candles([P(7383, "2026-12-23 06:50"), P(7412, "2026-12-23 08:00"), P(7390, "2026-12-23 09:00")], {}).slice(1)];
+  // Submicro moved on to B up, whose own line is below; then a close above 7406.50 breaks Micro only
+  assert.equal(send(owner({replaces: {submicro: c.submicro.countId}, counts: {submicro: {...SUB, points: [B3, P(7380.75, "2026-12-23 06:40")]}}}), now, bars).reasons, undefined);
+  const p = show(ms("2026-12-23 09:12"), bars);
+  assert.deepEqual([p.cards.micro.status, p.cards.micro.broken.price, p.cards.submicro.status, p.cards.submicro.settled], ["BROKEN", 7406.5, "BROKEN", false]);
+  assert.match(p.cards.submicro.text, /went with Micro, the bigger wave, which broke/);
+  const again = {pattern: "A-B-C", direction: "DOWN", points: [A0, A1, P(7412, "2026-12-23 08:00")], parent: {degree: "minute", wave: "2"}};
+  assert.equal(send(owner({replaces: {micro: p.cards.micro.countId}, counts: {micro: again}}), ms("2026-12-23 09:15"), bars).reasons, undefined);
+  const q = show(ms("2026-12-23 09:15"), bars);
+  assert.deepEqual([q.cards.micro.status, q.cards.submicro.settled], ["RUNNING", false]);
+});
+test("a finished wave 5 that makes wave 3 the shortest is refused on size alone", async () => {
+  const {shortestProblem, wavesOf} = await import("../logic/engine22/cards/waveRules.js");
+  const pts = [1000, 1060, 1030, 1070, 1062, 1112].map((price, i) => ({price, ms: i}));
+  assert.match(shortestProblem(wavesOf({pattern: "1-5", direction: "UP", points: pts})).text, /wave 3 is the shortest/);
+  assert.equal(shortestProblem(wavesOf({pattern: "1-5", direction: "UP", points: pts.slice(0, 5)})), null);
+});

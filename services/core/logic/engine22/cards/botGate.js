@@ -3,13 +3,13 @@
 // nearly right: a top one candle off, a skipped higher high, a smaller wave going the wrong way, boxes that do not match.
 // For Brian's own counts the wave-end findings are only told back to the caller, never a refusal: his word wins.
 import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
-import {CANDLE_MS, candleStartMs} from "./candles.js";
+import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {DEGREES, DEGREE_NAMES, money, patternInside, waveDirection, PATTERNS} from "./waveNames.js";
 import {azText, azTime} from "./countFile.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
 
 export const samePoint = (a, b) => Boolean(a && b && a.price === b.price && a.contract === b.contract && a.at === b.at);
-export const pointsOf = c => [...(c?.points ?? []), c?.lastMove?.from, c?.lastMove?.to, c?.possibleEnd].filter(Boolean);
+export const pointsOf = c => [...(c?.points ?? []), c?.lastMove?.from, ...(c?.lastMove?.inside ?? []), c?.lastMove?.to, c?.possibleEnd].filter(Boolean);
 const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null; };
 
 /** Is every wave's start and end really the lowest and highest price of that wave? A new point must be the exact extreme. A point that was
@@ -17,6 +17,8 @@ const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms
 export function extremeFindings({count, name, known, bars, contract, rolls}) {
   const out = [], first = count.direction, names = PATTERNS[count.pattern], legs = [];
   if (count.lastMove) legs.push({from: count.lastMove.from, to: count.lastMove.to, up: waveDirection(names[0], first) === "DOWN", what: "the last move"});
+  if (count.lastMove?.inside) { const t = [count.lastMove.from, ...count.lastMove.inside, count.lastMove.to]; // the move goes the other way from the first wave
+    t.slice(1).forEach((p, i) => legs.push({from: t[i], to: p, up: (waveDirection(names[0], first) === "DOWN") === (i % 2 === 0), what: `turn ${i + 1} inside the last move`})); }
   count.points.forEach((p, i) => { if (names[i]) legs.push({from: p, to: count.points[i + 1] ?? null, up: waveDirection(names[i], first) === "UP", what: `wave ${names[i]}`}); });
   if (count.points.length === names.length + 1) legs.push({from: count.points.at(-1), to: null, up: waveDirection(names.at(-1), first) === "DOWN", what: `the move after wave ${names.at(-1)}`});
   const isKnown = p => known.some(k => samePoint(k, p));
@@ -39,18 +41,37 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
   return [...new Set(out)];
 }
 
+/** Does this count go on from the other one: the same points and maybe more, or a new count that starts at or after its last point? */
+export function goesOnFrom(count, old) {
+  if (count.pattern === old.pattern && count.direction === old.direction && count.points.length >= old.points.length && old.points.every((p, i) => samePoint(p, count.points[i]))) return true;
+  // A new count may only follow when the old one was in its last wave (it ended later) or was finished.
+  const waves = PATTERNS[old.pattern].length, end = slot(old.points.at(-1)), start = slot(count.points[0]);
+  if (end === null || start === null) return false;
+  return old.points.length === waves ? start > end : old.points.length === waves + 1 && start >= end;
+}
+/** The Broken Count Rule: after a break the bot may only write ideas. A plain count goes live again when price proved that idea. */
+function afterBreak({count, before, ideaCounts, name}) {
+  if (!before.broken) return null;
+  const proven = (before.ideas?.list ?? []).find(i => i.state === "PROVEN"), was = proven ? ideaCounts[proven.id] : null;
+  if (was && goesOnFrom(count, was)) return null;
+  return proven ? `${name}: this count does not go on from idea ${proven.rank}, the one price proved`
+    : `${name}: the count in force is broken. The bot may write up to 3 ideas (NOT PROVEN); a count goes live again when price proves one or Brian picks one`;
+}
+
 /** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it. */
 function overBrian({count, old, oldCard, name}) {
   if (!old || old.blank || !(old.madeBy === "owner" || old.brianCount) || oldCard.broken || oldCard.status === "DONE" || oldCard.status === "PROBLEM") return null;
-  if (count.pattern === old.pattern && count.direction === old.direction && count.points.length >= old.points.length && old.points.every((p, i) => samePoint(p, count.points[i]))) return null;
-  const end = slot(old.points.at(-1)), start = slot(count.points[0]);
-  if (end !== null && start !== null && start > end) return null; // his running wave ended later, and a new count starts there
+  if (goesOnFrom(count, old)) return null; // his running wave ended later, and the count goes on or a new one starts there
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
 }
 
-export function botFindings({count, name, doc, old, pack, oldPack, known, bars, contract, boxes, nowMs}) {
+export function botFindings({count, name, doc, old, pack, oldPack, known, bars, contract, boxes, nowMs, asIdea = false}) {
   const r = [], before = oldPack.cards[count.degree];
-  if (count.blank) return old && !old.blank && !before.broken && before.status !== "DONE" ? [`${name}: the bot cannot take a count away that is still good`] : [];
+  if (count.blank) return old && !old.blank ? [`${name}: the bot cannot take a count off a card. A broken one needs ideas, and only Brian can blank it`] : [];
+  if (!asIdea) {
+    const wait = afterBreak({count, before, name, ideaCounts: Object.fromEntries((doc.ideas ?? []).flatMap(s => (s.list ?? []).map((x, i) => [`${s.id}#${i + 1}`, x.count])))});
+    if (wait) return [wait];
+  }
   const over = overBrian({count, old, oldCard: before, name});
   if (over) r.push(over);
   if (count.diagonal) r.push(`${name}: only Brian can say yes to a diagonal`);
@@ -69,7 +90,7 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   } else if (p) r.push(`${name}: it names a bigger wave that has no usable count`);
   r.push(...extremeFindings({count, name, known, bars, contract, rolls: doc.rolls}));
   // Every candle from the first new price to now must be on hand, or a break could be hiding in the gap.
-  const fresh = pointsOf(count).filter(x => !known.some(k => samePoint(k, x))).map(slot).filter(x => x !== null), last = Math.floor(nowMs / CANDLE_MS) * CANDLE_MS - 2 * CANDLE_MS;
+  const fresh = pointsOf(count).filter(x => !known.some(k => samePoint(k, x))).map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive
   const from = fresh.length ? Math.min(...fresh) : slot(count.points.at(-1)), have = new Set(bars.map(x => x.t));
   let gone = 0;
   if (from !== null) for (let t = from; t <= last; t += CANDLE_MS) if (!have.has(t) && globexOpenAtV1(t)) gone++;

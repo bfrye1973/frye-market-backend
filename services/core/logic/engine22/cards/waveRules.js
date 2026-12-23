@@ -31,6 +31,12 @@ export function legProblem({waves}) {
   return null;
 }
 
+/** Wave 3 the shortest of three finished waves. Sizes are measured on wicks (rule 3), so no candle close is needed. */
+export function shortestProblem({waves}) {
+  const l = ["1", "3", "5"].map(n => len(waves.find(x => x.wave === n)));
+  return l.every(x => x !== null) && checkW3NotShortest(...l) ? problem("wave 3 is the shortest", `waves 1, 3 and 5 are ${l.map(money).join(", ")} points`) : null;
+}
+
 /** A diagonal is allowed only when every check passes and Brian said yes. Returns null when the count claims none. */
 export function diagonalState({diagonal, madeBy}, {waves}) {
   if (!diagonal) return null;

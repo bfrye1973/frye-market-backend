@@ -14,10 +14,12 @@
 import fs from "node:fs";
 import {DEGREES, DEGREE_NAMES, INTRADAY, isIntraday, money} from "./waveNames.js";
 import {CANDLE_MS, candleStartMs} from "./candles.js";
-import {azTime, countInForce, utcMs, validateFile} from "./countFile.js";
+import {azTime, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
 import {comparableFromMs, contractAt, convertPrice} from "./priceFrame.js";
-import {buildWaveCards} from "./buildWaveCards.js";
+import {buildWaveCards, countKey} from "./buildWaveCards.js";
 import {barsForGate, botFindings, extremeFindings, pointsOf, samePoint} from "./botGate.js";
+import {finishedCandles} from "./candles.js";
+import {closedPast} from "./lines.js";
 import {DEFAULT_DIR, replayMemory, writeWhole} from "./cardMemory.js";
 
 export const DEFAULT_STORE_PATH = `${DEFAULT_DIR}/engine22-wave-counts.json`;
@@ -51,8 +53,8 @@ export function readCounts({storePath = null, seedPath = null, lastRevision = 0,
 function wickCheck({count, name, doc, before, candles, contract, bars}) {
   const wrong = [], notSeen = [], known = before.counts.filter(c => !c.blank).flatMap(pointsOf), up = count.direction === "UP";
   const list = [...count.points.map((p, i) => [p, i === 0 ? `the start of wave ${count.pattern === "1-5" ? 1 : "A"}` : `the end of wave ${count.pattern === "1-5" ? i : "ABC"[i - 1]}`, (i % 2 === 1) === up])];
-  const last = list.at(-1)?.[2];
-  if (count.lastMove) list.push([count.lastMove.from, "the start of the last move", !last], [count.lastMove.to, "the end of the last move", last]);
+  const last = list.at(-1)?.[2], began = list[0][2]; // began: is the start of the first wave a top?
+  if (count.lastMove) list.push([count.lastMove.from, "the start of the last move", !began], ...(count.lastMove.inside ?? []).map((p, i) => [p, `turn ${i + 1} inside the last move`, (i % 2 === 0) === began]), [count.lastMove.to, "the end of the last move", began]);
   if (count.possibleEnd) list.push([count.possibleEnd, "the possible end", !last]);
   for (const [p, what, top] of list) {
     if (p.price === null || known.some(k => samePoint(k, p))) continue;
@@ -71,7 +73,7 @@ function wickCheck({count, name, doc, before, candles, contract, bars}) {
 }
 
 /** Checks a finished candidate document by building the cards with it now. Returns {reasons, notChecked, pack}. */
-function checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, boxes}) {
+function checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, boxes, asIdea = false}) {
   const reasons = [...validateFile(doc)], notChecked = [], lookAgain = [], gateBars = [];
   if (reasons.length) return {reasons, notChecked};
   if (memory.status === "UNREADABLE") return {reasons: ["the memory of broken counts cannot be read, so a new count cannot be checked"], notChecked};
@@ -93,15 +95,45 @@ function checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, b
     reasons.push(...w.wrong);
     if (c.madeBy === "bot") reasons.push(...w.notSeen.map(s => `${s}: no candle on hand to check it, and a bot count must be checked`)); else notChecked.push(...w.notSeen);
     const known = before.counts.filter(x => !x.blank).flatMap(pointsOf), gate = {count: c, name, doc, known, bars: gateBars, contract, rolls: doc.rolls};
-    if (c.madeBy === "bot") reasons.push(...botFindings({...gate, old: countInForce(before, c.degree, nowMs).count, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs})); else lookAgain.push(...extremeFindings(gate));
+    if (c.madeBy === "bot") reasons.push(...botFindings({...gate, old: countInForce(before, c.degree, nowMs).count, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs, asIdea})); else lookAgain.push(...extremeFindings(gate));
     const got = card.levels.map(l => l.price), rising = card.direction === "UP";
     if (got.length && (got.length !== 6 || got.some((p, i) => i && (rising ? p <= got[i - 1] : p >= got[i - 1])))) reasons.push(`${name}: the six boxes do not come out in order (${got.map(money).join(", ")})`);
     const sent = boxes?.[c.degree];
     if (Array.isArray(sent) && JSON.stringify(sent) !== JSON.stringify(got)) reasons.push(`${name}: the boxes sent (${sent.map(money).join(", ")}) are not the ones this count gives (${got.map(money).join(", ")})`);
   }
   const mine = new Set(fresh.map(c => c.degree));
-  for (const d of DEGREES) if (!mine.has(d) && pack.cards[d].status === "PROBLEM" && old.cards[d].status !== "PROBLEM") reasons.push(`this would break the ${DEGREE_NAMES[d]} card: ${pack.cards[d].problem.text}. Save both together.`);
+  for (const d of DEGREES) if (!mine.has(d) && pack.cards[d].status === "PROBLEM" && old.cards[d].settled) reasons.push(`this would break the ${DEGREE_NAMES[d]} card: ${pack.cards[d].problem.text}. Save both together.`);
   return {reasons, notChecked, lookAgain, pack};
+}
+
+/** Ideas (the Broken Count Rule): each one is checked as if it were the count, with every check a count gets. Then: is the old count really
+ *  broken, are the prove and kill lines still ahead of price, and was this same idea already dead? */
+function checkIdeas({ideas, doc, before, sets, about, revision, bars10m, barContract, nowMs, memory}) {
+  const reasons = [], notChecked = [], contract = contractAt(doc.rolls, nowMs), degrees = sets.map(s => s.degree);
+  const mem = {...replayMemory(), data: structuredClone(memory.data)}; // the build below fills in what died up to now
+  const now = buildWaveCards({document: before, bars10m, barContract, evaluationTimeMs: nowMs, memory: mem});
+  for (const d of degrees) if (!now.cards[d].broken) reasons.push(`${DEGREE_NAMES[d]}: that count is not broken, so it needs no ideas`);
+  if (reasons.length) return {reasons, notChecked};
+  const deadIds = new Set(Object.entries(mem.data.ideas).filter(([k]) => k.endsWith(":dead")).map(([, f]) => f.id));
+  const lastClose = finishedCandles(bars10m, nowMs).candles.at(-1)?.close ?? null;
+  ideas.forEach((idea, i) => {
+    const say = list => reasons.push(...list.map(x => `idea ${i + 1}: ${x}`));
+    if (typeof idea.name !== "string" || !idea.name.trim()) say(["it has no name"]);
+    const counts = degrees.map(d => ({...idea.counts[d], ...about, degree: d, id: `${d}-idea-r${revision}`, ...(about.madeBy === "bot" ? {replaces: countInForce(before, d, nowMs).count?.id ?? null} : {})}));
+    const seen = checkChange({doc: {...doc, ideas: before.ideas ?? [], counts: [...before.counts, ...counts]}, before, fresh: counts, bars10m, barContract, nowMs, memory, boxes: idea.boxes, asIdea: true});
+    say(seen.reasons); notChecked.push(...(seen.notChecked ?? []));
+    if (seen.reasons.length) return;
+    for (const k of ["prove", "kill"]) {
+      const l = idea[k];
+      if (!l || !["ABOVE", "BELOW"].includes(l.side) || typeof l.price !== "number" || !Number.isInteger(l.price * 4)) { say([`it has no usable ${k} line (price, contract, ABOVE or BELOW)`]); continue; }
+      const price = convertPrice(l.price, l.contract, contract, doc.rolls);
+      if (lastClose !== null && closedPast(lastClose, {side: l.side, price})) say([`the last candle already closed ${money(lastClose)} ${l.side.toLowerCase()} its ${k} line ${money(price)}`]);
+    }
+    for (const c of counts) for (const s of (before.ideas ?? []).filter(s => s.forCount === countInForce(before, c.degree, nowMs).count?.id)) (s.list ?? []).forEach((x, n) => {
+      if (deadIds.has(`${s.id}#${n + 1}`) && countKey({...x.count, degree: c.degree}, doc.rolls) === countKey(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
+    });
+  });
+  return {reasons: [...new Set(reasons)], notChecked};
 }
 
 function withLock(io, storePath, fn) {
@@ -114,7 +146,7 @@ function withLock(io, storePath, fn) {
   }
   try { return fn(); } finally { try { io.unlinkSync(lock); } catch { /* a leftover lock is ignored after 10 seconds */ } }
 }
-function boxesOf({counts, by, words, reason, doc, bars10m, barContract, nowMs, memory}) {
+export function boxesOf({counts, by, words, reason, doc, bars10m, barContract, nowMs, memory}) {
   const d = {...doc, counts: counts.map((c, i) => ({...c, id: `undo-${i}`, madeBy: "owner", words: words ?? reason ?? "undo", publishFromUtc: new Date(nowMs).toISOString(), by}))};
   const pack = buildWaveCards({document: d, bars10m, barContract, evaluationTimeMs: nowMs, memory: {...replayMemory(), data: structuredClone(memory.data)}});
   return Object.fromEntries(counts.map(c => [c.degree, (pack.cards[c.degree].levels ?? []).map(l => l.price)]));
@@ -123,7 +155,9 @@ const no = (...reasons) => ({ok: false, reasons});
 
 /** Save new counts and / or ideas in one step.
  *  change: {by: "owner" | "bot", who, words (owner), saidAz, reason (bot), counts: [{degree, pattern, direction, points, ...} | {degree, blank: true}],
- *           ideas: [{degree, list}], roll: a contract change (owner), boxes: {degree: [six prices]} optional double check}
+ *           ideas: [{name, prove: {price, contract, side}, kill: {...}, counts: {micro?, submicro?}, boxes: {micro?, submicro?}}, ...] best first,
+ *           roll: a contract change (owner), boxes: {degree: [six prices]} (needed from the bot)}
+ *  Counts or ideas, never both in one save.
  *  basedOn: the revision the caller was looking at. Returns {ok, revision, startsAtUtc, notChecked} or {ok: false, reasons}. Never throws. */
 export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barContract, memory, nowMs = Date.now(), io = fs, undoOf = null, restored = new Set()}) {
   try {
@@ -132,7 +166,7 @@ export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barCo
     if (!["owner", "bot"].includes(change?.by)) return no("the save does not say who made it");
     if (change.by === "owner" && !change.words?.trim?.()) return no("the save does not carry Brian's words");
     if (change.by === "bot" && !change.reason?.trim?.()) return no("the bot did not say why");
-    const notBots = change.by === "bot" ? [...(change.counts ?? []), ...(change.ideas ?? [])].filter(c => !INTRADAY.includes(c?.degree)) : [];
+    const notBots = change.by === "bot" ? (change.counts ?? []).filter(c => !INTRADAY.includes(c?.degree)) : [];
     if (notBots.length) return no(...notBots.map(c => `only Brian counts ${DEGREE_NAMES[c?.degree] ?? "that wave"}: the bot may only write Submicro and Micro`));
     if (change.by === "bot" && change.roll) return no("only Brian approves a contract change");
     io.mkdirSync(storePath.slice(0, Math.max(1, storePath.lastIndexOf("/"))), {recursive: true});
@@ -143,22 +177,26 @@ export function saveCounts({storePath, seedPath, change, basedOn, bars10m, barCo
       const revision = now.revision + 1, publishFromUtc = new Date(nowMs).toISOString(), last = Math.max(0, ...before.counts.map(c => utcMs(c.publishFromUtc) ?? 0));
       if (nowMs <= last) return no("the clock is behind the last saved count");
       const about = {madeBy: change.by, words: change.words ?? null, saidAz: change.saidAz ?? null, reason: change.reason ?? null, savedBy: change.who ?? null, publishFromUtc};
-      const list = change.counts ?? [], sets = change.ideas ?? [];
-      if (!list.length && !sets.length && !change.roll) return no("there is nothing to save");
+      const list = change.counts ?? [], given = change.ideas ?? [];
+      if (!list.length && !given.length && !change.roll) return no("there is nothing to save");
+      if (given.length && (list.length || change.roll)) return no("send counts or ideas, not both at once");
+      if (given.length > MAX_IDEAS) return no(`there must be 1 to ${MAX_IDEAS} ideas`);
+      const ideaDegrees = given.length ? Object.keys(given[0]?.counts ?? {}).sort() : [];
+      if (given.length && (!ideaDegrees.length || ideaDegrees.some(d => !isIntraday(d)) || given.some(g => Object.keys(g?.counts ?? {}).sort().join() !== ideaDegrees.join()))) return no("every idea must give a count for the same cards: Micro, Submicro or both");
       if (new Set(list.map(c => c?.degree)).size !== list.length || list.some(c => !DEGREES.includes(c?.degree))) return no("each count must name a different one of the six wave sizes");
       const inForce = d => countInForce(before, d, nowMs).count;
       const fresh = list.map(({brianCount: _x, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`, ...(change.by === "bot" ? {replaces: inForce(c.degree)?.id ?? null} : {}), ...(restored.has(c.degree) ? {brianCount: true} : {})}));
-      if (sets.some(s => !isIntraday(s?.degree) || !inForce(s.degree))) return no("ideas are only for a Submicro or Micro count in force");
-      const ideas = sets.map(s => ({id: `${s.degree}-ideas-r${revision}`, forCount: (fresh.find(c => c.degree === s.degree) ?? inForce(s.degree)).id, list: s.list, ...about}));
+      if (ideaDegrees.some(d => !inForce(d))) return no("ideas are only for a Submicro or Micro count in force");
+      const ideas = ideaDegrees.map(d => ({id: `${d}-ideas-r${revision}`, degree: d, joint: `ideas-r${revision}`, forCount: inForce(d).id, list: given.map(({name, prove, kill, counts}) => ({name, prove, kill, count: counts[d]})), ...about}));
       const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id}));
       const doc = {...before, revision, rolls: change.roll ? [...before.rolls, change.roll] : before.rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas],
         history: [...(before.history ?? []), {revision, atUtc: publishFromUtc, action: undoOf ? "UNDO" : "SAVE", ...(undoOf ? {undoOf} : {}), by: change.by, who: change.who ?? null, words: change.words ?? null, reason: change.reason ?? null,
           changes, ideas: ideas.map(i => i.id), ...(change.roll ? {roll: change.roll} : {})}]};
-      const check = checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, boxes: change.boxes});
-      for (const s of ideas) {
-        const seen = check.pack?.cards[s.forCount.split("-")[0]]?.ideas;
-        if (!check.reasons.length && !(seen?.setId === s.id)) check.reasons.push(`${s.id}: that count is not broken, so it needs no ideas`);
-        else if (seen?.problems.length) check.reasons.push(...seen.problems.map(p => `${s.id}: ${p}`));
+      const check = given.length ? checkIdeas({ideas: given, doc, before, sets: ideas, about, revision, bars10m, barContract, nowMs, memory})
+        : checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, boxes: change.boxes});
+      if (given.length && !check.reasons.length) { // and the real thing: every idea must also be usable on the card it will be shown on
+        const shown = buildWaveCards({document: doc, bars10m, barContract, evaluationTimeMs: nowMs, memory: {...replayMemory(), data: structuredClone(memory.data)}});
+        for (const s of ideas) { const i = shown.cards[s.degree].ideas; if (i?.setId !== s.id || i.problems.length) check.reasons.push(...(i?.problems.length ? i.problems : ["the ideas do not show on the card"]).map(p => `${DEGREE_NAMES[s.degree]}: ${p}`)); }
       }
       if (check.reasons.length) return no(...check.reasons);
       const out = JSON.stringify(doc);
@@ -189,7 +227,7 @@ export function undoLastCount({storePath, seedPath, by, who = null, words = null
       const {id: _i, madeBy: _m, words: _w, saidAz: _s, reason: _r, savedBy: _b, publishFromUtc: _p, replaces: _q, brianCount: _h, ...what} = old;
       return what;
     });
-    // An undo repeats a count that was already accepted, so its own boxes are the comparison.
+    // An undo repeats counts that were already accepted, so there are no boxes from the caller to compare.
     const boxes = boxesOf({counts, by, words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
     return saveCounts({storePath, seedPath, basedOn: now.revision, change: {by, who, words, reason, counts, boxes}, bars10m, barContract, memory, nowMs, io, undoOf: h.revision, restored});
   } catch (err) { return no(`the undo failed (${err?.message ?? err})`); }

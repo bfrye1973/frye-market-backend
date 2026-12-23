@@ -32,7 +32,8 @@ export function renderCardText(c) {
     if (c.idea) out.push(`${name} ${/^\d$/.test(c.wave) ? "WAVE " : ""}${c.wave} ${c.direction}: ${c.idea.state === "PROVEN" ? "PROVEN BY PRICE, waiting for the new count" : "NOT PROVEN"}`,
       `Idea ${c.idea.rank}: ${c.idea.name}`, `Proven if: ${close(c.idea.proveLine)}`, `Dead if: ${close(c.idea.killLine)}`, ...wavePart(c));
     else out.push(`${name}: COUNT BROKEN`);
-    out.push(`The old count broke: ${/^\d$/.test(b.wave) ? "wave " : ""}${b.wave} ${b.direction}, 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ.`);
+    if (b.line === "BIGGER_WAVE") out.push(`The old count went with Micro, the bigger wave, which broke: 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ.`);
+    else out.push(`The old count broke: ${/^\d$/.test(b.wave) ? "wave " : ""}${b.wave} ${b.direction}, 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ.`);
     if (c.ideas?.allDead) out.push("Every idea is dead.");
     if (!c.idea) out.push(`No boxes. Waiting for ${c.waitingFor}.`);
   }

@@ -2,7 +2,8 @@
 // chart, the two-lane cards, the dashboard). Read-only translation; nothing is worked out here. Used only side by side until Brian switches.
 // Different from today, on purpose: `price` is already in the chart's contract, so there is no contractRoll block (displayPrice = price).
 // A card with a problem has no active wave, so every reader says "not read". A broken or not-proven card carries ownerCountStatus
-// INVALIDATED_CONFIRMED, which today's readers already treat as "count not usable".
+// INVALIDATED_CONFIRMED, which today's readers already treat as "count not usable", settled: false, and boxes marked displayOnly, which today's
+// shared reader never hands on as a level.
 import {DEGREE_NAMES, isPullback, money, readerWave} from "./waveNames.js";
 const LOWER = ["minor", "minute", "micro", "submicro"];
 const azParts = ms => { if (!Number.isFinite(ms)) return {dateAz: null, timeAz: null}; const s = new Date(ms - 7 * 3600000).toISOString(); return {dateAz: s.slice(0, 10), timeAz: s.slice(11, 16)}; };
@@ -11,7 +12,7 @@ const lineOf = (l, contract, extra) => ({price: l.price, displayPrice: l.price, 
 
 export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   const contract = c.asOf?.contract ?? null, flags = {researchOnly: true, noExecution: true, noPermissionCreated: true};
-  const base = {degree: c.degree, activeWave: null, direction: null, levels: [], text: c.text, publishFromUtc: c.publishFromUtc ?? null, publishedAtUtc: c.publishFromUtc ?? null, madeBy: c.madeBy ?? null, ...flags,
+  const base = {degree: c.degree, activeWave: null, direction: null, levels: [], text: c.text, publishFromUtc: c.publishFromUtc ?? null, publishedAtUtc: c.publishFromUtc ?? null, madeBy: c.madeBy ?? null, settled: c.settled === true, ...flags,
     contractGuard: {status: "OK", anchorContract: contract, barContract: contract}, cardStatus: c.status};
   if (c.status === "PROBLEM") return {...base, stage: "CARD_PROBLEM", status: "PROBLEM", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — ${c.problem.text}`, problem: c.problem, alertNeeded: true, ownerCountStatus: null};
   if (c.status === "NO_COUNT") return {...base, stage: "NO_OWNER_COUNT", status: "NO_OWNER_COUNT", headline: `${DEGREE_NAMES[c.degree]} — no count`};
@@ -23,7 +24,7 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
     key: `${isPullback(c.wave) ? "r" : "e"}${Math.round(l.ratio * 1000)}`, ratio: l.ratio, label: l.ratio.toFixed(3), price: l.price, displayPrice: l.price, displayContract: contract, status: l.touched ? "TOUCHED" : "WATCH",
     touchEvidenceAvailable: l.touched, touchEvidenceType: l.touched ? "COMPLETED_10M_CANDLE" : null, levelType: `${active}_${isPullback(c.wave) ? "RETRACEMENT" : "EXTENSION"}`, notWaveEnding: true, cConfirms: null,
     ...(l.touched ? {touchedAt: l.touch.atUtc, touchedAtUtc: l.touch.atUtc, touchBarStartUtc: l.touch.candleStartUtc, touchEvidence: {verified: true, evidenceClass: "COMPLETED_CANDLE", price: l.touch.price}} : {}),
-    ...(l.showOnly ? {displayOnly: true} : {}), ...(l.isLimit ? {isHardLimit: true} : {}), ...(l.notAllowed ? {notAllowed: true, notAllowedBecause: l.notAllowedBecause} : {}),
+    ...(l.showOnly || !usable ? {displayOnly: true} : {}), ...(l.isLimit ? {isHardLimit: true} : {}), ...(l.notAllowed ? {notAllowed: true, notAllowedBecause: l.notAllowedBecause} : {}),
     ...(l.zone ? {zoneMatch: l.zone} : {}), ...(l.linesUpWith.length ? {linesUpWith: l.linesUpWith} : {})}));
   const wrong = lineOf(c.wrongIf, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
   const up = c.waves.length ? c.waves[0].direction === "UP" : c.direction === "UP";
