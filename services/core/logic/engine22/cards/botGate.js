@@ -6,7 +6,7 @@ import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper on
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {DEGREES, DEGREE_NAMES, money, patternInside, waveDirection, PATTERNS} from "./waveNames.js";
 import {azText, azTime} from "./countFile.js";
-import {brianPointsOf, keepsCount, namedPoints, sameCount, samePoint} from "./countPoints.js";
+import {brianPartOf, keepsCount, namedPoints, sameCount, samePoint, typeMatters} from "./countPoints.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
 
 const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null; };
@@ -38,7 +38,7 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
 }
 
 /** Does this count go on from the other one: it keeps everything of it and maybe has more points, or it starts where that one ended? */
-export const goesOnFrom = (count, old) => keepsCount(count, old, old.points.length) || startsAfter(count, old);
+export const goesOnFrom = (count, old) => keepsCount(count, old) || startsAfter(count, old);
 function startsAfter(count, old) {
   // A new count may only follow when the old one was in its last wave (it ended later) or was finished.
   const waves = PATTERNS[old.pattern].length, end = slot(old.points.at(-1)), start = slot(count.points[0]);
@@ -57,9 +57,9 @@ function afterBreak({count, before, ideaCounts, name}) {
 /** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it, or how it is read (its
  *  type, its limits, the move it is measured on, the bigger wave). A wave end the bot added itself it may take back. */
 function overBrian({count, old, oldCard, name}) {
-  const his = brianPointsOf(old);
+  const his = brianPartOf(old);
   if (!his || oldCard.broken || oldCard.status === "DONE" || oldCard.status === "PROBLEM") return null;
-  if (keepsCount(count, old, his) && (count.points.length > his || old.points.length > his)) return null;
+  if (keepsCount(count, old, his) && (count.points.length > his.points || old.points.length > his.points)) return null;
   if (startsAfter(count, old)) return null;
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
 }
@@ -86,11 +86,12 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
     if (wait) return [wait];
   }
   if (!asIdea && old && !old.blank && sameCount(count, old)) return [`${name}: this is the same count again, it changes nothing`];
-  const over = overBrian({count, old, oldCard: before, name}), carried = Boolean(count.brianPoints); // Brian's count, only taken further
+  const over = overBrian({count, old, oldCard: before, name}), carried = Boolean(count.brianPart); // Brian's count, only taken further
   if (over) r.push(over);
   if (count.diagonal && !carried) r.push(`${name}: only Brian can say yes to a diagonal`);
   const fresh = namedPoints(count).filter(x => !known(x.point, x.role)).map(x => x.point);
   for (const p of fresh) if (p.price === null) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
+  if (typeMatters(count) && !count.correction && !(count.brianPart?.points > 1)) r.push(`${name}: it must say ZIGZAG or FLAT, because that decides how far wave B may go`);
   if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where wave ${PATTERNS[count.pattern][0]} starts`);
   if (count.lastMove && !carried && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small}));

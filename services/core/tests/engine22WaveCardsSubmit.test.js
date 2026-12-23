@@ -46,7 +46,7 @@ const line = (price, side) => ({price, contract: "ESH7", side});
 const DOWN = {name: "Micro B ended at 7406.50, Micro C down started", prove: line(7353.75, "BELOW"), kill: line(7406.5, "ABOVE"), counts: {micro: MICRO, submicro: SUB}, boxes: BOXES};
 // Micro B still up as a 7398.75, b 7353.75, c running
 const STILL = {name: "Micro B is still going up", prove: line(7406.5, "ABOVE"), kill: line(7353.75, "BELOW"),
-  counts: {micro: {pattern: "A-B-C", direction: "DOWN", points: [A0, A1], parent: {degree: "minute", wave: "2"}}, submicro: {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}}},
+  counts: {micro: {pattern: "A-B-C", direction: "DOWN", points: [A0, A1], correction: "ZIGZAG", parent: {degree: "minute", wave: "2"}}, submicro: {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}}},
   boxes: {micro: [7365.5, 7378.75, 7389.5, 7400, 7415.25, 7434.5], submicro: [7387.5, 7396.5, 7408.25, 7423, 7429, 7442]}};
 const FORCE = {micro: "micro-20261222c", submicro: "submicro-20261222c"};
 const ideas = (list, o = {}) => ({author: "bot", who: "wave reader", reason: "10m close 7400.25 above 7398.75", status: "NOT_PROVEN", replaces: FORCE, ideas: list, ...o});
@@ -208,7 +208,7 @@ test("Brian wins: the bot may carry his count on, not change it; it may never bl
   assert.match(send(bot({submicro: {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}}}, {submicro: STILL.boxes.submicro}), now).reasons.join(), /Only Brian can change it/);
   assert.match(send(bot({submicro: {blank: true}}), now).reasons.join(), /cannot take a count off/);
   // wave A ended at the 06:40 low: the same points and one more. B boxes: 25.75 points back up from 7380.75
-  const on = {...SUB, points: [B3, P(7380.75, "2026-12-23 06:40")]}, r = send(bot({submicro: on}, {submicro: [7386.75, 7390.5, 7393.75, 7396.75, 7401, 7406.5]}), now);
+  const on = {...SUB, correction: "ZIGZAG", points: [B3, P(7380.75, "2026-12-23 06:40")]}, r = send(bot({submicro: on}, {submicro: [7386.75, 7390.5, 7393.75, 7396.75, 7401, 7406.5]}), now);
   assert.equal(r.reasons, undefined);
   assert.deepEqual([show(now).cards.submicro.wave, show(now).cards.submicro.madeBy, show(now).cards.micro.madeBy], ["B", "bot", "owner"]);
 });
@@ -305,7 +305,7 @@ test("three counts in a row: 7398.75 breaks, 7406.50 breaks on the 07:40 close 7
   assert.equal(send(owner(), NOW, bars).reasons, undefined);
   const at = ms("2026-12-23 07:52"), broke = show(at, bars).cards;
   for (const d of ["micro", "submicro"]) assert.deepEqual([broke[d].status, broke[d].broken.close, broke[d].broken.price], ["BROKEN", 7408.5, 7406.5]);
-  const up = {micro: {...STILL.counts.micro, correction: "ZIGZAG"}, submicro: STILL.counts.submicro};
+  const up = STILL.counts;
   const r = send(owner({words: "Yes, you are correct. Price ran to 7413.", saidAz: "2026-12-23 07:59", replaces: {micro: broke.micro.countId, submicro: broke.submicro.countId}, counts: up}), at, bars);
   assert.equal(r.reasons, undefined);
   const c = show(at, bars).cards;
@@ -342,29 +342,29 @@ test("the bot cannot take Brian's count over by sending it again, and his points
   const {bot, now, count} = afterBrian(t);
   assert.match(bot({submicro: SUB}, {submicro: BOXES.submicro}).reasons?.join() ?? "accepted", /same count again, it changes nothing/);
   assert.match(bot({micro: MICRO, submicro: SUB}, BOXES).reasons?.join() ?? "accepted", /changes nothing/);
-  assert.equal(bot({submicro: {...SUB, points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
-  assert.equal(count().document.counts.at(-1).brianPoints, 1);
+  assert.equal(bot({submicro: {...SUB, correction: "ZIGZAG", points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
+  assert.deepEqual(count().document.counts.at(-1).brianPart, {points: 1, correction: null});
   // The start is Brian's point, also now that the count in force carries the bot's name.
   const other = {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}};
   assert.match(bot({submicro: other}, {submicro: STILL.boxes.submicro}, now + 60000).reasons.join(), /Only Brian can change it/);
   // The wave end the bot added is its own: it may take that back, and Brian's mark is still there.
   assert.equal(bot({submicro: SUB}, {submicro: BOXES.submicro}, now + 120000).reasons, undefined);
-  assert.equal(count().document.counts.at(-1).brianPoints, 1);
+  assert.deepEqual(count().document.counts.at(-1).brianPart, {points: 1, correction: null});
 });
 test("the bot cannot loosen how Brian's count is read: type, bigger wave, last move, possible end", t => {
   const {bot} = afterBrian(t, owner({counts: {micro: {...MICRO, correction: "ZIGZAG"}, submicro: SUB}}));
-  const no = /Only Brian can change it/, on = {...SUB, points: [B3, LOW]};
+  const no = /Only Brian can change it/, on = {...SUB, correction: "ZIGZAG", points: [B3, LOW]};
   assert.match(bot({micro: {...MICRO, correction: "FLAT"}}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no);
   assert.match(bot({micro: MICRO}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no, "leaving the type out is a flat");
   assert.match(bot({submicro: {...SUB, possibleEnd: LOW}}, {submicro: BOXES.submicro}).reasons?.join() ?? "accepted", no);
-  assert.match(bot({submicro: {...on, correction: "FLAT"}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
+  assert.match(bot({micro: {...MICRO, points: [...MICRO.points, LOW], correction: "FLAT"}}, {micro: []}).reasons?.join() ?? "accepted", no);
   assert.match(bot({submicro: {...on, lastMove: undefined}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
   assert.match(bot({submicro: {...on, parent: null}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
   assert.equal(bot({submicro: on}, {submicro: B_BOXES}).reasons, undefined);
 });
 test("the bot may take Brian's count further when he left the turns of the last move out", t => {
   const bare = {...SUB, lastMove: {from: A1, to: B3, label: "the move up"}}, {bot} = afterBrian(t, owner({counts: {micro: MICRO, submicro: bare}}));
-  assert.equal(bot({submicro: {...bare, points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
+  assert.equal(bot({submicro: {...bare, correction: "ZIGZAG", points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
 });
 test("the starting counts use the Primary wave 1 top Brian confirmed (the owner file says which), and no known time is missing", () => {
   const anchors = JSON.parse(fs.readFileSync(new URL("../data/engine22/owner-anchors.json", import.meta.url), "utf8")), all = v => (v && typeof v === "object" ? [v, ...Object.values(v).flatMap(all)] : []);
@@ -375,7 +375,7 @@ test("the starting counts use the Primary wave 1 top Brian confirmed (the owner 
 test("a submission may only hold what belongs there, and not more than it needs", t => {
   const {send, storePath} = setup(t), micro = o => ideas([{...DOWN, counts: {...DOWN.counts, micro: {...MICRO, ...o}}}]);
   const cases = [
-    ["a mark that says Brian counted it", micro({brianPoints: 3}), /does not belong there: brianPoints/],
+    ["a mark that says Brian counted it", micro({brianPart: {points: 3}}), /does not belong there: brianPart/],
     ["a permission slipped in", micro({permission: "GO"}), /does not belong there: permission/],
     ["a field on a point", micro({points: [A0, A1, {...B3, wick: true}]}), /does not belong there: wick/],
     ["a field on a line", ideas([{...DOWN, prove: {...DOWN.prove, touch: true}}]), /does not belong there: touch/],
@@ -422,4 +422,14 @@ test("rule 22: the lines of a bot idea sit on the high or low of a finished swin
   assert.match(his.lookAgain.join(), /idea 1: its proven-if line 7384\.00 is not the low/);
   const two = setup(t);
   assert.equal(two.send(ideas([STILL, DOWN])).reasons, undefined, "7406.50 and 7353.75 are both real swings");
+});
+test("the bot must say zigzag or flat where it decides how far wave B may go; Brian's count without it keeps the flat limit and says so", t => {
+  const {send, show} = setup(t), untyped = {...STILL.counts.micro, correction: undefined}, must = /Micro: it must say ZIGZAG or FLAT/;
+  assert.match(send(ideas([{...STILL, counts: {...STILL.counts, micro: untyped}}])).reasons?.join() ?? "accepted", must);
+  assert.equal(send(ideas([DOWN])).reasons, undefined, "wave B ended inside wave A, so the type changes nothing");
+  const r = send(owner({counts: {...STILL.counts, micro: untyped}}), NOW + 60000);
+  assert.equal(r.reasons, undefined);
+  const c = show(NOW + 60000).cards.micro;
+  assert.equal(c.limit.price, 7490.25, "1.618 x 90.25 up from 7344.25");
+  assert.match(c.text, /Zigzag or flat is not said: wave B may go as far as a flat, 1\.618 x wave A\./);
 });

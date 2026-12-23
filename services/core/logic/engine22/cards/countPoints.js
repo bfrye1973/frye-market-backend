@@ -27,10 +27,18 @@ export function knownPoints(counts, degree) {
 const none = (a, b) => (a ?? null) === null && (b ?? null) === null;
 const sameMove = (a, b) => none(a, b) || Boolean(a && b && samePoint(a.from, b.from) && samePoint(a.to, b.to) && (a.finished ?? null) === (b.finished ?? null) && a.label === b.label
   && (a.inside ?? []).length === (b.inside ?? []).length && (a.inside ?? []).every((p, i) => samePoint(p, b.inside[i])));
-/** Does this count keep the other one: its first `n` points and everything that says how it is read? */
-export const keepsCount = (count, old, n) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= n && old.points.slice(0, n).every((p, i) => samePoint(p, count.points[i]))
-  && sameMove(count.lastMove, old.lastMove) && ["correction", "diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
-export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b, b.points.length) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
+/** Zigzag or flat only changes a line while B runs, or when B ended past the start of A (then it cannot be a zigzag). */
+export function typeMatters({pattern, direction, points}) {
+  if (pattern !== "A-B-C" || points.length < 2) return false;
+  const [start, , b] = points;
+  return !b || (b.price !== null && start.price !== null && b.contract === start.contract && (direction === "UP" ? b.price < start.price : b.price > start.price));
+}
+const wholeOf = c => ({points: c.points.length, correction: c.correction ?? null});
+/** Does this count keep `part` of the other one: its first points, its type, and everything else that says how it is read? A type that was
+ *  left out before wave A had even ended is still open: the bot that ends wave A must name it. */
+export const keepsCount = (count, old, part = wholeOf(old)) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= part.points && old.points.slice(0, part.points).every((p, i) => samePoint(p, count.points[i]))
+  && sameMove(count.lastMove, old.lastMove) && ((part.points < 2 && !part.correction) || (count.correction ?? null) === part.correction) && ["diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
+export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
   && (a.abcLookedFor === true) === (b.abcLookedFor === true);
-/** How many of a count's points are Brian's: all of a count he made; the first `brianPoints` of one the bot only took further. */
-export const brianPointsOf = c => (!c || c.blank ? 0 : c.madeBy === "owner" ? c.points.length : c.brianPoints ?? 0);
+/** What of a count is Brian's: all of a count he made, the marked part of one the bot only took further, or null. */
+export const brianPartOf = c => (!c || c.blank ? null : c.madeBy === "owner" ? wholeOf(c) : c.brianPart ?? null);

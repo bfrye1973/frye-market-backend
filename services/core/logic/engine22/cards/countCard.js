@@ -1,6 +1,7 @@
 // Engine 22 wave cards: the card for a count that passed its checks.
 import {closedPast} from "./lines.js";
 import {DEGREES, DEGREE_NAMES, flip, isPullback, nextWave} from "./waveNames.js";
+import {FLAT_B_LIMIT} from "./waveRules.js";
 import {zoneMatch} from "./zones.js";
 
 /** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
@@ -37,6 +38,7 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
   const next = done ? (last.wave === "5" ? "A" : null) : nextWave(running.wave);
   const look = [];
   if (running && (running.wave === "2" || running.wave === "4")) look.push(`Wave ${running.wave} is running: look for A-B-C.`);
+  if (running?.wave === "B" && !count.correction) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
   if (done && last.wave === "5") look.push("Five waves are done: look for A-B-C.");
   if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
   return {

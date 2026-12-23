@@ -15,7 +15,7 @@ import fs from "node:fs";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
 import {buildWith, checkChange, checkIdeas, lookAt} from "./checkSave.js";
 import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
-import {brianPointsOf, keepsCount} from "./countPoints.js";
+import {brianPartOf, keepsCount} from "./countPoints.js";
 import {CHANGE, COUNT, shapeProblems} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES, INTRADAY, isIntraday} from "./waveNames.js";
 
@@ -93,9 +93,9 @@ function nextDocument({change, before, revision, nowMs, undoOf, restored}) {
   const publishFromUtc = new Date(nowMs).toISOString(), {by, who = null, words = null, saidAz = null, reason = null, counts = [], ideas: given = [], roll} = change, inForce = d => countInForce(before, d, nowMs).count;
   const about = {madeBy: by, words, saidAz, reason, savedBy: who, publishFromUtc};
   // The mark on Brian's points stays when the bot takes his count further, and comes back when the bot steps back to it.
-  const his = c => { const old = inForce(c.degree), n = brianPointsOf(old); return restored.get(c.degree) ?? (n && !c.blank && keepsCount(c, old, n) ? n : 0); };
-  const fresh = counts.map(({brianPoints: _x, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`,
-    ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null, ...(his(c) ? {brianPoints: his(c)} : {})} : {})}));
+  const his = c => { const old = inForce(c.degree), part = brianPartOf(old); return restored.get(c.degree) ?? (part && !c.blank && keepsCount(c, old, part) ? part : null); };
+  const fresh = counts.map(({brianPart: _x, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`,
+    ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null, ...(his(c) ? {brianPart: his(c)} : {})} : {})}));
   const ideas = Object.keys(given[0]?.counts ?? {}).sort().map(d => ({id: `${d}-ideas-r${revision}`, degree: d, joint: `ideas-r${revision}`, forCount: inForce(d)?.id ?? null,
     list: given.map(({name, prove, kill, counts: c}) => ({name, prove, kill, count: c[d]})), ...about}));
   const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id}));
@@ -154,7 +154,7 @@ export function undoLastCount({storePath, by, who = null, words = null, reason =
     if (h.action === "UNDO") return no("the last change was already an undo");
     if (by === "bot" && h.by !== "bot") return no("the bot cannot undo Brian's count");
     // A count Brian made stays his when the bot steps back to it.
-    const restored = new Map(h.changes.map(c => [c.degree, brianPointsOf(now.document.counts.find(x => x.id === c.oldCount))]));
+    const restored = new Map(h.changes.map(c => [c.degree, brianPartOf(now.document.counts.find(x => x.id === c.oldCount))]));
     const counts = h.changes.map(c => {
       const old = now.document.counts.find(x => x.id === c.oldCount);
       if (!old) return {degree: c.degree, blank: true};
