@@ -104,17 +104,17 @@ test("Broken Count Rule: the bot sends ideas; both cards show the best one as NO
 });
 test("a NOT PROVEN card gives today's readers no usable count and no box", t => {
   for (const idea of [DOWN, DOWN_ZIG]) {
-  const {send, show} = setup(t);
-  assert.equal(send(ideas([idea])).reasons, undefined);
-  const strat = {currentWavelength: show().todayShapes}, m = strat.currentWavelength.ownerNov29LowerDegree;
-  const s = readSubmicroCard({engine22WaveStrategy: strat, now: NOW, r6: true});
-  assert.deepEqual([s.expectation.state, s.expectedSide, s.levels.length], ["CANCELLED", null, 0]);
-  const read = readMicroCard({engine22WaveStrategy: strat, now: NOW});
-  if (idea === DOWN) assert.deepEqual([read.active, m.micro.newShape.wave, m.micro.newShape.settled], [READ_NOTHING.active, "Y", false]); else assert.equal(read.broken, true);
-  const road = strat.currentWavelength.ownerWaveRoadmap; // read by Trader View and Engine 6's advice without a status check
-  for (const d of ["micro", "submicro"]) assert.deepEqual([road[d].activeWave, road[d].direction, road[d].stage, road[d].levels.length], [null, null, "COUNT_NOT_PROVEN", 0]);
-  assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now: NOW, barsContract: "ESH7"}).levelCount, 0);
-  for (const d of ["micro", "submicro"]) { assert.equal(cardHealthV1(m[d]).state, "DEAD"); assert.equal(m[d].settled, false); assert.equal((m[d].newShape?.boxes ?? m[d].levels).length, idea === DOWN_ZIG && d === "submicro" ? 0 : 6, "the boxes are still there to look at"); }
+    const {send, show} = setup(t);
+    assert.equal(send(ideas([idea])).reasons, undefined);
+    const strat = {currentWavelength: show().todayShapes}, m = strat.currentWavelength.ownerNov29LowerDegree;
+    const s = readSubmicroCard({engine22WaveStrategy: strat, now: NOW, r6: true});
+    assert.deepEqual([s.expectation.state, s.expectedSide, s.levels.length], ["CANCELLED", null, 0]);
+    const read = readMicroCard({engine22WaveStrategy: strat, now: NOW});
+    if (idea === DOWN) assert.deepEqual([read.active, m.micro.newShape.wave, m.micro.newShape.settled], [READ_NOTHING.active, "Y", false]); else assert.equal(read.broken, true);
+    const road = strat.currentWavelength.ownerWaveRoadmap; // read by Trader View and Engine 6's advice without a status check
+    for (const d of ["micro", "submicro"]) assert.deepEqual([road[d].activeWave, road[d].direction, road[d].stage, road[d].levels.length], [null, null, "COUNT_NOT_PROVEN", 0]);
+    assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now: NOW, barsContract: "ESH7"}).levelCount, 0);
+    for (const d of ["micro", "submicro"]) { assert.equal(cardHealthV1(m[d]).state, "DEAD"); assert.equal(m[d].settled, false); assert.equal((m[d].newShape?.boxes ?? m[d].levels).length, idea === DOWN_ZIG && d === "submicro" ? 0 : 6, "the boxes are still there to look at"); }
   }
 });
 /** After 07:00 price drops to 7340.00 at 08:00, past 7353.75. */
@@ -395,10 +395,10 @@ test("the bot cannot take Brian's count over by sending it again, and his points
 test("the bot cannot loosen how Brian's count is read: type, bigger wave, last move, possible end", t => {
   const no = /Only Brian can change it/, on = {...SUB_C, correction: "ZIGZAG", points: [B3, LOW]};
   {
-  const {bot} = afterBrian(t, owner({counts: {micro: {...ABC, correction: "ZIGZAG"}, submicro: SUB_C}}));
-  assert.match(bot({micro: {...ABC, correction: "FLAT"}}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", /a flat needs at least 90%/);
-  assert.match(bot({micro: ABC}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no, "leaving the type out is a flat");
-  assert.match(bot({micro: {...ABC, points: [...ABC.points, LOW], correction: "FLAT"}}, {micro: []}).reasons?.join() ?? "accepted", /a flat needs at least 90%/);
+    const {bot} = afterBrian(t, owner({counts: {micro: {...ABC, correction: "ZIGZAG"}, submicro: SUB_C}}));
+    assert.match(bot({micro: {...ABC, correction: "FLAT"}}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", /a flat needs at least 90%/);
+    assert.match(bot({micro: ABC}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no, "leaving the type out is a flat");
+    assert.match(bot({micro: {...ABC, points: [...ABC.points, LOW], correction: "FLAT"}}, {micro: []}).reasons?.join() ?? "accepted", /a flat needs at least 90%/);
   }
   const {bot} = afterBrian(t);
   assert.match(bot({submicro: {...SUB_C, possibleEnd: LOW}}, {submicro: BOXES.submicro}).reasons?.join() ?? "accepted", no);
