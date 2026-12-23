@@ -1709,3 +1709,9 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-22 — Engine 22 Recorder (18:46 AZ run): Micro C DOWN + Submicro A DOWN (NOT MERGED)
+- Owner in the Recorder session ~18:50–18:55 AZ: "Wave C  submicro ended", "B major ended"; picked yes to: Submicro C end 7398.75 (12/22 16:10 wick), Micro B done with C DOWN running, Submicro A DOWN from 7398.75.
+- MICRO C DOWN: c = a (Micro A 90.25) from 7398.75: 7343.00 / 7327.75 / 7308.50 / 7284.00 / 7274.00 / 7252.75. SUBMICRO A DOWN: retrace of Submicro C 7368.00 -> 7398.75: 7391.50 / 7387.00 / 7383.50 / 7379.75 / 7374.50 / 7368.00. Both wrong if a 10m close above 7398.75 (ESH7).
+- Decision `micro-c-submicro-a-20261222`, test `engine22MicroCSubmicroA1222.test.js`. Same 176 test failures as main (pre-existing), +7 new passing. The owner lane on Micro will read "W1 UP" as expected-next (code default after C); the card text says "owner to say".
+- Next: reviewer on the head SHA, owner "merge N"; at merge set effectiveFromUtc = merge + ~5 min.
