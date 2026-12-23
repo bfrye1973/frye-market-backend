@@ -330,3 +330,39 @@ test("known means the same job too: an old possible end is new when it is called
   const known = knownPoints([{...MICRO, degree: "micro", points: [A0, A1], possibleEnd: B3}, {...SUB, degree: "submicro"}], "micro");
   assert.deepEqual([known(A1, "end of A bottom"), known(B3, "possible end of B top"), known(B3, "end of B top"), known(B3, "start of A top"), known(B2, "last move turn 2 of 2 bottom")], [true, true, false, false, false]);
 });
+const LOW = P(7380.75, "2026-12-23 06:40"), B_BOXES = [7386.75, 7390.5, 7393.75, 7396.75, 7401, 7406.5];
+/** Brian's count goes in, then the bot sends counts for the cards named. */
+function afterBrian(t, first = owner()) {
+  const s = setup(t); assert.equal(s.send(first).reasons, undefined);
+  const now = ms("2026-12-23 06:55"), bot = (counts, boxes, at = now) => { const c = s.show(at).cards;
+    return s.send({author: "bot", reason: "x", status: "CURRENT", replaces: Object.fromEntries(Object.keys(counts).map(d => [d, c[d].countId])), counts, boxes}, at); };
+  return {...s, now, bot, inForce: (d, at = now + 600000) => s.show(at).cards[d]};
+}
+test("the bot cannot take Brian's count over by sending it again, and his points stay his after the bot took it further", t => {
+  const {bot, now, count} = afterBrian(t);
+  assert.match(bot({submicro: SUB}, {submicro: BOXES.submicro}).reasons?.join() ?? "accepted", /same count again, it changes nothing/);
+  assert.match(bot({micro: MICRO, submicro: SUB}, BOXES).reasons?.join() ?? "accepted", /changes nothing/);
+  assert.equal(bot({submicro: {...SUB, points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
+  assert.equal(count().document.counts.at(-1).brianPoints, 1);
+  // The start is Brian's point, also now that the count in force carries the bot's name.
+  const other = {pattern: "A-B-C", direction: "UP", points: [A1, B1, B2], parent: {degree: "micro", wave: "B"}};
+  assert.match(bot({submicro: other}, {submicro: STILL.boxes.submicro}, now + 60000).reasons.join(), /Only Brian can change it/);
+  // The wave end the bot added is its own: it may take that back, and Brian's mark is still there.
+  assert.equal(bot({submicro: SUB}, {submicro: BOXES.submicro}, now + 120000).reasons, undefined);
+  assert.equal(count().document.counts.at(-1).brianPoints, 1);
+});
+test("the bot cannot loosen how Brian's count is read: type, bigger wave, last move, possible end", t => {
+  const {bot} = afterBrian(t, owner({counts: {micro: {...MICRO, correction: "ZIGZAG"}, submicro: SUB}}));
+  const no = /Only Brian can change it/, on = {...SUB, points: [B3, LOW]};
+  assert.match(bot({micro: {...MICRO, correction: "FLAT"}}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no);
+  assert.match(bot({micro: MICRO}, {micro: BOXES.micro}).reasons?.join() ?? "accepted", no, "leaving the type out is a flat");
+  assert.match(bot({submicro: {...SUB, possibleEnd: LOW}}, {submicro: BOXES.submicro}).reasons?.join() ?? "accepted", no);
+  assert.match(bot({submicro: {...on, correction: "FLAT"}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
+  assert.match(bot({submicro: {...on, lastMove: undefined}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
+  assert.match(bot({submicro: {...on, parent: null}}, {submicro: B_BOXES}).reasons?.join() ?? "accepted", no);
+  assert.equal(bot({submicro: on}, {submicro: B_BOXES}).reasons, undefined);
+});
+test("the bot may take Brian's count further when he left the turns of the last move out", t => {
+  const bare = {...SUB, lastMove: {from: A1, to: B3, label: "the move up"}}, {bot} = afterBrian(t, owner({counts: {micro: MICRO, submicro: bare}}));
+  assert.equal(bot({submicro: {...bare, points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
+});

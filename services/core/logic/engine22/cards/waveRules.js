@@ -38,10 +38,10 @@ export function shortestProblem({waves}) {
 }
 
 /** A diagonal is allowed only when every check passes and Brian said yes. Returns null when the count claims none. */
-export function diagonalState({diagonal, madeBy}, {waves}) {
+export function diagonalState({diagonal, madeBy, brianPoints}, {waves}) {
   if (!diagonal) return null;
   const w = Object.fromEntries(waves.map(x => [x.wave, x])), failed = [];
-  if (!(diagonal.ownerYes === true && typeof diagonal.words === "string" && diagonal.words.trim() && madeBy === "owner")) failed.push("Brian has not said yes");
+  if (!(diagonal.ownerYes === true && typeof diagonal.words === "string" && diagonal.words.trim() && (madeBy === "owner" || brianPoints > 0))) failed.push("Brian has not said yes");
   if (diagonal.zigzagLegs !== true) failed.push("its legs were not checked as zigzags");
   const l = ["1", "2", "3", "4", "5"].map(n => len(w[n]));
   if (l[0] !== null && l[2] !== null && !(l[2] < l[0])) failed.push("wave 3 is not shorter than wave 1");

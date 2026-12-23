@@ -6,7 +6,7 @@ import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper on
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {DEGREES, DEGREE_NAMES, money, patternInside, waveDirection, PATTERNS} from "./waveNames.js";
 import {azText, azTime} from "./countFile.js";
-import {namedPoints, samePoint} from "./countPoints.js";
+import {brianPointsOf, keepsCount, namedPoints, sameCount, samePoint} from "./countPoints.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
 
 const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null; };
@@ -37,9 +37,9 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
   return [...new Set(out)];
 }
 
-/** Does this count go on from the other one: the same points and maybe more, or a new count that starts at or after its last point? */
-export function goesOnFrom(count, old) {
-  if (count.pattern === old.pattern && count.direction === old.direction && count.points.length >= old.points.length && old.points.every((p, i) => samePoint(p, count.points[i]))) return true;
+/** Does this count go on from the other one: it keeps everything of it and maybe has more points, or it starts where that one ended? */
+export const goesOnFrom = (count, old) => keepsCount(count, old, old.points.length) || startsAfter(count, old);
+function startsAfter(count, old) {
   // A new count may only follow when the old one was in its last wave (it ended later) or was finished.
   const waves = PATTERNS[old.pattern].length, end = slot(old.points.at(-1)), start = slot(count.points[0]);
   if (end === null || start === null) return false;
@@ -54,10 +54,13 @@ function afterBreak({count, before, ideaCounts, name}) {
     : `${name}: the count in force is broken. The bot may write up to 3 ideas (NOT PROVEN); a count goes live again when price proves one or Brian picks one`;
 }
 
-/** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it. */
+/** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it, or how it is read (its
+ *  type, its limits, the move it is measured on, the bigger wave). A wave end the bot added itself it may take back. */
 function overBrian({count, old, oldCard, name}) {
-  if (!old || old.blank || !(old.madeBy === "owner" || old.brianCount) || oldCard.broken || oldCard.status === "DONE" || oldCard.status === "PROBLEM") return null;
-  if (goesOnFrom(count, old)) return null; // his running wave ended later, and the count goes on or a new one starts there
+  const his = brianPointsOf(old);
+  if (!his || oldCard.broken || oldCard.status === "DONE" || oldCard.status === "PROBLEM") return null;
+  if (keepsCount(count, old, his) && (count.points.length > his || old.points.length > his)) return null;
+  if (startsAfter(count, old)) return null;
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
 }
 
@@ -82,13 +85,14 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
     const wait = afterBreak({count, before, name, ideaCounts: Object.fromEntries((doc.ideas ?? []).flatMap(s => (s.list ?? []).map((x, i) => [`${s.id}#${i + 1}`, x.count])))});
     if (wait) return [wait];
   }
-  const over = overBrian({count, old, oldCard: before, name});
+  if (!asIdea && old && !old.blank && sameCount(count, old)) return [`${name}: this is the same count again, it changes nothing`];
+  const over = overBrian({count, old, oldCard: before, name}), carried = Boolean(count.brianPoints); // Brian's count, only taken further
   if (over) r.push(over);
-  if (count.diagonal) r.push(`${name}: only Brian can say yes to a diagonal`);
+  if (count.diagonal && !carried) r.push(`${name}: only Brian can say yes to a diagonal`);
   const fresh = namedPoints(count).filter(x => !known(x.point, x.role)).map(x => x.point);
   for (const p of fresh) if (p.price === null) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
   if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where wave ${PATTERNS[count.pattern][0]} starts`);
-  if (count.lastMove && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
+  if (count.lastMove && !carried && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
   // The bigger wave: the next size up that has a usable count, its running wave, and the way that wave goes.

@@ -1,4 +1,5 @@
 // Engine 22 wave cards: the points of one count, each with its job: the start, the end of a wave, a turn of the last move, a possible end.
+import {isDeepStrictEqual} from "node:util";
 import {PATTERNS} from "./waveNames.js";
 
 export const samePoint = (a, b) => Boolean(a && b && a.price === b.price && a.contract === b.contract && a.at === b.at);
@@ -22,3 +23,14 @@ export function knownPoints(counts, degree) {
   const old = counts.filter(c => c.degree === degree && !c.blank).flatMap(namedPoints);
   return (point, role) => old.some(k => k.role === role && samePoint(k.point, point));
 }
+
+const none = (a, b) => (a ?? null) === null && (b ?? null) === null;
+const sameMove = (a, b) => none(a, b) || Boolean(a && b && samePoint(a.from, b.from) && samePoint(a.to, b.to) && (a.finished ?? null) === (b.finished ?? null) && a.label === b.label
+  && (a.inside ?? []).length === (b.inside ?? []).length && (a.inside ?? []).every((p, i) => samePoint(p, b.inside[i])));
+/** Does this count keep the other one: its first `n` points and everything that says how it is read? */
+export const keepsCount = (count, old, n) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= n && old.points.slice(0, n).every((p, i) => samePoint(p, count.points[i]))
+  && sameMove(count.lastMove, old.lastMove) && ["correction", "diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
+export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b, b.points.length) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
+  && (a.abcLookedFor === true) === (b.abcLookedFor === true);
+/** How many of a count's points are Brian's: all of a count he made; the first `brianPoints` of one the bot only took further. */
+export const brianPointsOf = c => (!c || c.blank ? 0 : c.madeBy === "owner" ? c.points.length : c.brianPoints ?? 0);
