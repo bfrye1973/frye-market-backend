@@ -64,9 +64,9 @@ function brokenNow({count, analysis: a, rec, mine, memory, contract, rolls, eval
 function bookLineWarnings({lines}, look) {
   const out = [], stays = "Brian's count stays";
   for (const l of lines.finishedWarn) {
-    const {broken} = checkLine(l, look.mine), past = `${capital(waveText(l.limited))} went past ${l.what} ${money(l.price)}`;
-    if (broken) out.push(`${past}, 10-minute close ${money(broken.close)}. The book does not allow that; ${stays}.`);
-    else if (!candlesFor(look.mine, l).length) out.push(`${past}, and the candles to check the close are missing. The book does not allow a close there; ${stays}.`);
+    const {broken} = checkLine(l, look.mine), what = capital(l.brokenWords);
+    if (broken) out.push(`${what}: 10-minute close ${money(broken.close)} past ${money(l.price)}. The book does not allow that; ${stays}.`);
+    else if (!candlesFor(look.mine, l).length) out.push(`${what}: ${money(l.end)} past ${money(l.price)}, and the candles to check the close are missing; ${stays}.`);
   }
   const l = lines.warnLine, hit = l && firstClosePast(l, look).hit;
   if (hit) out.push(`${capital(waveText(l.limited))} closed past ${l.what} ${money(l.price)}, 10-minute close ${money(hit.close)}. The book does not allow that; ${stays}.`);
