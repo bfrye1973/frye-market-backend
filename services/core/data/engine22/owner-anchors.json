@@ -982,8 +982,8 @@
         "micro",
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-23T03:30:00Z",
-      "effectiveFromUtcNote": "Placeholder (20:30 AZ). The Engine 22 Recorder sets it at merge to the merge time + about 5 minutes (never a past time, P3). Before it the 12/22 Micro B UP / Submicro C UP cards show (earlier views unchanged).",
+      "effectiveFromUtc": "2026-12-23T02:49:00Z",
+      "effectiveFromUtcNote": "Set by the Engine 22 Recorder at merge (owner 19:4x AZ: \"Sir you don't need to do a test run you just merge it asap\"; picked this PR over #1065 and \"Merge now\" with price in the zone): merge time + about 5 minutes. Before it the 12/22 Micro B UP / Submicro C UP cards show (earlier views unchanged).",
       "publishFromUtc": "2026-12-23T02:29:00Z",
       "publishFromUtcNote": "Decision time (owner 'Yes to both', ~19:29 AZ, in the Recorder session); the cards' publishFromUtc / publishedAtUtc.",
       "status": "OWNER_APPROVED",
