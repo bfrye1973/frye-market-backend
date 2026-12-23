@@ -1,0 +1,77 @@
+// Engine 22 wave cards: one count checked on its own and against the card of the wave it belongs to, before any candle is looked at.
+import {createHash} from "node:crypto";
+import {azText, azTime} from "./countFile.js";
+import {boxesFor, ratiosFor} from "./fibs.js";
+import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
+import {DEGREES, DEGREE_NAMES, isPullback, money, patternInside} from "./waveNames.js";
+import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
+
+const DAY = 24 * 3600000;
+export const sha = x => createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 24);
+export const issue = (rule, what, detail = null) => ({rule, text: `Problem: ${what}`, ...(detail ? {detail} : {})});
+
+/** The identity of a count: what was counted, not who published it, when, or under which id. */
+export const countKey = (c, rolls) => {
+  const base = baseContract(rolls);
+  return sha([c.degree, c.pattern, c.direction, c.points.map(p => [p.price === null ? null : convertPrice(p.price, p.contract, base, rolls), p.at ?? null])]);
+};
+
+/** One file point in the chart's contract, with its time. afterMs: candles must start after this (a day without a time ends that day). */
+export function place(p, contract, rolls) {
+  const at = azTime(p.at);
+  return {price: p.price === null ? null : convertPrice(p.price, p.contract, contract, rolls), ms: at?.ms ?? null, exact: at?.exact === true,
+    afterMs: at ? (at.exact ? at.ms : at.ms + DAY - 1) : null, comparableMs: p.price === null ? -Infinity : comparableFromMs(p.contract, contract, rolls)};
+}
+
+/** The turns inside the last move must be waves too (rule 12: a finished a-b-c, or a finished 1-5). */
+function insideProblem(move, contract, doc) {
+  if (!move?.inside) return null;
+  const points = [move.from, ...move.inside, move.to].map(p => place(p, contract, doc.rolls));
+  if (points[0].price === null || points.at(-1).price === null) return null;
+  const shape = wavesOf({pattern: move.finished, direction: points[0].price < points.at(-1).price ? "UP" : "DOWN", points}), bad = legProblem(shape) ?? shortestProblem(shape);
+  return bad ? {...bad, detail: `inside the last move: ${bad.text.replace(/^Problem: /, "")}${bad.detail ? `, ${bad.detail}` : ""}`, text: "Problem: the last move is not counted right", rule: 12} : null;
+}
+
+/** Count + rules -> everything a card needs before candles are looked at. {problem} stops the card. */
+export function analyse(count, doc, contract) {
+  const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = wavesOf({...count, points: pts});
+  const bad = legProblem(shape) ?? shortestProblem(shape) ?? insideProblem(count.lastMove, contract, doc);
+  if (bad) return {problem: bad};
+  const lines = countLines(count, shape), {running, waves} = shape;
+  if (lines.diagonal && !lines.diagonal.allowed) return {problem: issue(2, "this is marked a diagonal but does not pass", lines.diagonal.failed.join("; "))};
+  const w = Object.fromEntries(waves.map(x => [x.wave, x]));
+  let ruler = null, swing = null;
+  if (running && running.wave !== "1") {
+    if (running.wave === "A") {
+      const from = place(count.lastMove.from, contract, doc.rolls), to = place(count.lastMove.to, contract, doc.rolls);
+      if (from.price === null || to.price === null) return {problem: issue(4, "the move wave A is measured on has no price")};
+      if (to.price !== running.from.price) return {problem: issue(4, "wave A does not start where the last move ended", `${money(running.from.price)} and ${money(to.price)}`)};
+      if (from.price === to.price || (from.price < to.price) !== (running.direction === "DOWN")) return {problem: issue(4, "wave A goes the same way as the move it is measured on")};
+      swing = {from, to, name: count.lastMove.label};
+    } else if (isPullback(running.wave)) { const p = waves.at(-1); swing = {from: p.from, to: p.to, name: `${DEGREE_NAMES[count.degree]} wave ${p.wave}`}; }
+    else { const p = w[running.wave === "C" ? "A" : "1"]; swing = {from: p.from, to: p.to, name: `${DEGREE_NAMES[count.degree]} wave ${p.wave}`}; }
+    if (swing.from.price === null || swing.to.price === null) return {problem: issue(4, `${swing.name} has no price, so the boxes cannot be measured`)};
+    const length = Math.abs(swing.to.price - swing.from.price);
+    if (!(length > 0)) return {problem: issue(4, `${swing.name} has no size, so the boxes cannot be measured`)};
+    ruler = {from: swing.from.price, to: swing.to.price, points: length, name: swing.name, contract};
+  }
+  const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
+  return {pts, shape, lines, ruler, swing, boxes, key: countKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+}
+
+/** Rules 5, 12 and 17: a card against the card of the wave it belongs to. */
+export function familyProblem(small, bigger) {
+  const p = small.count.parent;
+  if (!p || !bigger?.analysis || bigger.count.blank) return {note: p ? `${DEGREE_NAMES[p.degree]} has no usable count to check against` : "the bigger wave it belongs to is not named"};
+  const b = bigger.analysis.shape, mine = small.analysis, name = `${DEGREE_NAMES[p.degree]} wave ${p.wave}`;
+  const wave = b.running?.wave === p.wave ? b.running : b.waves.find(x => x.wave === p.wave);
+  const nextUp = DEGREES.indexOf(small.degree) - DEGREES.indexOf(p.degree) === 1;
+  if (nextUp && patternInside(p.wave) !== small.count.pattern) return {problem: issue(12, `${DEGREE_NAMES[small.degree]} is counted ${small.count.pattern} inside ${name}, which is always ${patternInside(p.wave)}`)};
+  const a = mine.swing, c = bigger.analysis.swing;
+  if (a && c && a.from.price === c.from.price && a.to.price === c.to.price) return {problem: issue(5, `the boxes are measured on ${DEGREE_NAMES[p.degree]}'s move, not on ${DEGREE_NAMES[small.degree]}'s own`)};
+  if (!wave) return {note: `the ${DEGREE_NAMES[p.degree]} card no longer has a wave ${p.wave}`};
+  const start = mine.pts[0];
+  if (start.afterMs === null || wave.from.ms === null) return {note: `the start times of this count and ${name} are not both on file`};
+  if (start.afterMs < wave.from.ms) return {problem: issue(17, `${DEGREE_NAMES[small.degree]} starts before ${name}, the wave it belongs to`, `${azText(start.ms)} and ${azText(wave.from.ms)} Arizona time`)};
+  return {};
+}

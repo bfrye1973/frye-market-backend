@@ -1,0 +1,51 @@
+// Engine 22 wave cards: the card for a count that passed its checks.
+import {closedPast} from "./lines.js";
+import {DEGREES, DEGREE_NAMES, flip, isPullback, nextWave} from "./waveNames.js";
+import {zoneMatch} from "./zones.js";
+
+/** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
+ *  go where Micro B may not go. get(degree) = {count, analysis} of a bigger wave, or null. */
+export function biggerLimits(count, get) {
+  const out = [];
+  for (let c = count, i = 0; c?.parent && i < DEGREES.length; i++) {
+    const up = get(c.parent.degree), run = up?.analysis?.shape.running;
+    if (!run || run.wave !== c.parent.wave) break;
+    const l = up.analysis.lines.limit;
+    if (l) out.push({...l, what: `${l.what}, the limit of ${DEGREE_NAMES[c.parent.degree]} wave ${run.wave}`});
+    c = up.count;
+  }
+  return out;
+}
+/** The boxes with their marks. A box past a line this wave, or the bigger wave it is part of, may not close past stays visible, marked
+ *  "not allowed". */
+function levelsOf(a, rec, zones, wave, above) {
+  const own = a.lines.limit;
+  return a.boxes.map(b => {
+    const t = rec.touches[String(b.ratio)] ?? null, limit = own && closedPast(b.price, own) ? own : above.find(l => closedPast(b.price, l)) ?? null, notAllowed = Boolean(limit);
+    return {ratio: b.ratio, price: b.price, touched: Boolean(t), touch: t, isLimit: Boolean(own && b.price === own.price),
+      showOnly: notAllowed || (isPullback(wave) && b.ratio === 1), notAllowed, ...(notAllowed ? {notAllowedBecause: `past ${limit.what}`} : {}),
+      zone: notAllowed || !zones ? null : zoneMatch(b.price, zones), linesUpWith: []};
+  });
+}
+export const away = (price, now) => (Number.isFinite(now) ? Math.abs(price - now) : null);
+
+/** The card for a count that passed its checks. */
+export function countCard({degree, count, analysis: a, state, zones, now, contract, above = []}) {
+  const {running, waves, done} = a.shape, last = waves.at(-1) ?? null, wave = running ?? last;
+  const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave, above), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
+  const wrong = a.lines.wrongIf, line = l => ({price: l.price, side: l.side, what: l.what, pointsAway: away(l.price, now)});
+  const next = done ? (last.wave === "5" ? "A" : null) : nextWave(running.wave);
+  const look = [];
+  if (running && (running.wave === "2" || running.wave === "4")) look.push(`Wave ${running.wave} is running: look for A-B-C.`);
+  if (done && last.wave === "5") look.push("Five waves are done: look for A-B-C.");
+  if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
+  return {
+    degree, status: done ? "DONE" : "RUNNING", wave: wave.wave, direction: wave.direction, start: wave.from, end: done ? last.to : null,
+    pattern: count.pattern, waves, running, ruler: a.ruler, levels,
+    nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
+    allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null,
+    furthest: state.rec.furthest, checkedSince: {wholeWave: state.rec.wholeWave, fromUtc: state.rec.checkedFromUtc, toUtc: state.rec.checkedToUtc},
+    expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: count.possibleEnd ? {price: a.possibleEnd.price, ms: a.possibleEnd.ms, passed: Boolean(running && a.possibleEnd.price !== null && state.rec.furthest && (running.direction === "UP" ? state.rec.furthest.price > a.possibleEnd.price : state.rec.furthest.price < a.possibleEnd.price))} : null,
+    lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun], contract,
+  };
+}

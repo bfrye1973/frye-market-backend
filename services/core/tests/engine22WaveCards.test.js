@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import {buildWaveCards, countKey} from "../logic/engine22/cards/buildWaveCards.js";
+import {countKey} from "../logic/engine22/cards/analyseCount.js";
+import {buildWaveCards} from "../logic/engine22/cards/buildWaveCards.js";
 import {boxPrice, ratiosFor} from "../logic/engine22/cards/fibs.js";
 import {replayMemory} from "../logic/engine22/cards/cardMemory.js";
 import {validateFile, countInForce} from "../logic/engine22/cards/countFile.js";

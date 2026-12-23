@@ -62,7 +62,7 @@ export function submitCount({submission, bars10m = [], barContract = null, env =
       const cards = DEGREES.filter(d => before.cards[d].ideas?.list.some(i => i.rank === s.pickIdea && i.state !== "CANNOT_USE"));
       if (!cards.length) return refuse(`there is no usable idea ${s.pickIdea} on the cards`);
       for (const d of cards) counts[d] = now.document.ideas.find(x => x.id === before.cards[d].ideas.setId).list[s.pickIdea - 1].count;
-      boxes = boxesOf({counts: cards.map(d => ({...counts[d], degree: d})), by: s.author, words: s.words, reason: s.reason, doc: now.document, bars10m, barContract, nowMs, memory});
+      boxes = boxesOf({counts: cards.map(d => ({...counts[d], degree: d})), words: s.words, reason: s.reason, doc: now.document, bars10m, barContract, nowMs, memory});
     } else {
       if (!isObj(s.counts) || !Object.keys(s.counts).length) return refuse("there is no count in the submission");
       counts = s.counts;
