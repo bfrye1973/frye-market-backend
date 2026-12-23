@@ -16,7 +16,7 @@ const FLAT_LEGS = Object.freeze({A: 3, B: 3, C: 5});
 export const CORRECTIONS = Object.freeze({
   ZIGZAG: {label: "zigzag", inside: Object.freeze({A: 5, B: 3, C: 5}), cPasses: true},
   FLAT: {label: "flat", inside: FLAT_LEGS, flat: true},
-  REGULAR_FLAT: {label: "regular flat", inside: FLAT_LEGS, flat: true, bPasses: false, cPasses: true},
+  REGULAR_FLAT: {label: "regular flat", inside: FLAT_LEGS, flat: true, cPasses: true},
   EXPANDING_FLAT: {label: "expanding flat", inside: FLAT_LEGS, flat: true, bPasses: true, cPasses: true},
   RUNNING_FLAT: {label: "running flat", inside: FLAT_LEGS, flat: true, bPasses: true, cPasses: false},
 });
@@ -119,3 +119,6 @@ export function isBrians(count, wave) {
   if (!count.brianPart) return false;
   return wave === null || PATTERNS[count.pattern].indexOf(wave) + 1 < count.brianPart.points;
 }
+/** Did Brian himself name the type of this A-B-C (zigzag, flat)? When the bot takes his count further and names it, it is the bot's word. */
+export const typeIsBrians = ({madeBy, brianPart}) => madeBy !== "bot" || Boolean(brianPart?.correction);
+export const isFlatType = count => typeOf(count)?.flat === true;

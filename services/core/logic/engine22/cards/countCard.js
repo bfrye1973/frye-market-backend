@@ -46,7 +46,7 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
   const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave, above, count), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
   const flat = state.flatOnly ?? null, wrong = flat?.open ? flat.line : a.lines.wrongIf, line = l => ({price: l.price, side: l.side, what: l.what, pointsAway: away(l.price, now)});
   const next = nextWave(count.pattern, wave.wave), notSaid = count.pattern === "A-B-C" && !count.correction && a.legsInA === null;
-  const look = [];
+  const type = a.legsInA === 5 ? "ZIGZAG" : count.correction ?? null, look = []; // five smaller waves inside A make it a zigzag, whatever it was called
   if (running && (running.wave === "2" || running.wave === "4")) look.push(`Wave ${running.wave} is running: look for A-B-C.`);
   if (running?.wave === "B" && notSaid) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
   else if (notSaid && waves.length > 1) look.push("Zigzag or flat is not said, so where wave C must end is not checked.");
@@ -56,10 +56,10 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
   if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
   return {
     degree, status: done ? "DONE" : "RUNNING", wave: wave.wave, direction: wave.direction, start: wave.from, end: done ? last.to : null,
-    pattern: count.pattern, correction: count.correction ?? null, shape: shapeLabel(count), waves, running, ruler: a.ruler, levels,
+    pattern: count.pattern, correction: type, shape: shapeLabel({...count, correction: type}), waves, running, ruler: a.ruler, levels,
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
     allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null, bookLimit: a.lines.warnLine ? line(a.lines.warnLine) : null,
-    flatOnly: flat && {...flat, start: line(flat.start), line: line(flat.line)}, threeOrFive: state.threeOrFive ?? null,
+    flatOnly: flat && {...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, flatNotSeen: a.flatNotSeen === true,
     furthest: state.rec.furthest, checkedSince: state.checked,
     expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
     lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun, ...a.bookNotes], contract,

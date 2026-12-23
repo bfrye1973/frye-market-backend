@@ -12,17 +12,18 @@
 // - The repo file is only a first seed, taken over once by startCounts.js. The newest revision seen is remembered with the breaks, so a lost
 //   file, an old copy or a deploy cannot bring older counts back: the cards then show a problem.
 import fs from "node:fs";
+import {pointsKey} from "./analyseCount.js";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
 import {buildWith, checkChange, checkIdeas, countOnCard, lookAt} from "./checkSave.js";
 import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
-import {brianPartOf, keepsCount} from "./countPoints.js";
+import {brianPartOf, keepsCount, sameSoFar} from "./countPoints.js";
+import {withFileLock} from "./fileLock.js";
 import {validateRolls} from "./priceFrame.js";
 import {ideaCount} from "./readIdeas.js";
 import {CHANGE, COUNT, shapeProblems} from "./submissionShape.js";
 import {DEGREES, DEGREE_NAMES, INTRADAY, isIntraday} from "./waveNames.js";
 
 export const DEFAULT_STORE_PATH = `${DEFAULT_DIR}/engine22-wave-counts.json`;
-export const LOCK_STALE_MS = 10000;
 export function defaultStorePath(env = process.env, exists = fs.existsSync) {
   if (typeof env?.ENGINE22_COUNT_STORE_PATH === "string" && env.ENGINE22_COUNT_STORE_PATH.trim()) return env.ENGINE22_COUNT_STORE_PATH.trim();
   return exists(DEFAULT_DIR) ? DEFAULT_STORE_PATH : null;
@@ -53,14 +54,8 @@ export function readCounts({storePath = null, seedPath = null, lastRevision = 0,
 export const lostMemory = (memory, counts) => (memory.status === "NEW" && counts.revision > 0 ? Object.assign(memory, {status: "LOST", note: "the memory files are gone"}) : memory);
 
 export function withLock(io, storePath, fn) {
-  const lock = `${storePath}.lock`;
-  for (let i = 0; ; i++) {
-    try { io.closeSync(io.openSync(lock, "wx")); break; } catch (err) {
-      if (err?.code !== "EEXIST" || i > 0) return {ok: false, reasons: [err?.code === "EEXIST" ? "another save is running, try again" : `the counts cannot be saved here (${err?.code ?? err})`]};
-      try { if (Date.now() - io.statSync(lock).mtimeMs < LOCK_STALE_MS) return {ok: false, reasons: ["another save is running, try again"]}; io.unlinkSync(lock); } catch { /* it just went away */ }
-    }
-  }
-  try { return fn(); } finally { try { io.unlinkSync(lock); } catch { /* a leftover lock is ignored after 10 seconds */ } }
+  const {done, value, busy, error} = withFileLock(io, storePath, fn);
+  return done ? value : {ok: false, reasons: [busy ? "another save is running, try again" : `the counts cannot be saved here (${error?.code ?? error})`]};
 }
 /** The six boxes each count gives, for counts that were accepted before (undo, picking an idea). */
 export function boxesOf({counts, words, reason, doc, ...look}) {
@@ -78,6 +73,7 @@ function refuseCaller(change) {
   if (change.words || change.saidAz) return no("the bot cannot send words of Brian's");
   const notBots = (change.counts ?? []).filter(c => !INTRADAY.includes(c?.degree));
   if (notBots.length) return no(...notBots.map(c => `only Brian counts ${DEGREE_NAMES[c?.degree] ?? "that wave"}: the bot may only write Submicro and Micro`));
+  if ([...(change.counts ?? []), ...(change.ideas ?? []).flatMap(i => Object.values(i?.counts ?? {}))].some(c => c?.bringBack)) return no("only Brian can bring a broken count back");
   return change.roll ? no("only Brian approves a contract change") : null;
 }
 /** Why the contents cannot be saved together, or null. */
@@ -87,20 +83,27 @@ function refuseShape({counts = [], ideas = [], roll}) {
   if (ideas.length && (counts.length || roll)) return no("send counts or ideas, not both at once");
   if (ideas.length > MAX_IDEAS) return no(`there must be 1 to ${MAX_IDEAS} ideas`);
   if (ideas.length && (!degrees.length || degrees.some(d => !isIntraday(d)) || ideas.some(g => cards(g).join() !== degrees.join()))) return no("every idea must give a count for the same cards: Micro, Submicro or both");
+  if (ideas.some(i => Object.values(i?.counts ?? {}).some(c => c?.bringBack))) return no("a broken count is brought back as a count, not as an idea");
   if (new Set(counts.map(c => c?.degree)).size !== counts.length || counts.some(c => !DEGREES.includes(c?.degree))) return no("each count must name a different one of the six wave sizes");
   return null;
+}
+/** What Brian said about a count, kept with it: which points are his, when he said how they are read, and when he brought it back after a break. */
+const marksOf = c => (!c || c.blank ? {} : {part: brianPartOf(c), saidUtc: c.madeBy === "owner" ? c.publishFromUtc : c.brianSaidUtc, broughtBackUtc: c.broughtBackUtc});
+/** The marks of a new entry. They stay when the bot takes his count further, and come back when someone steps back to it (restored). */
+function marksFor(c, {by, was, restored}) {
+  if (c.blank) return {};
+  const {part, saidUtc, broughtBackUtc} = restored ?? marksOf(was), his = by === "bot" && part && (restored || keepsCount(c, was, part));
+  return {...(his ? {brianPart: part, ...(saidUtc ? {brianSaidUtc: saidUtc} : {})} : {}), ...(broughtBackUtc && (restored || sameSoFar(c, was)) ? {broughtBackUtc} : {})};
 }
 /** The next file: everything before, plus the new entries and one history line. */
 function nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored}) {
   const publishFromUtc = new Date(nowMs).toISOString(), {by, who = null, words = null, saidAz = null, reason = null, counts = [], ideas: given = [], roll} = change, inForce = d => countInForce(before, d, nowMs).count;
   const about = {madeBy: by, words, saidAz, reason, savedBy: who, publishFromUtc};
-  // The mark on Brian's points stays when the bot takes his count further, and comes back when the bot steps back to it.
-  const his = c => { const was = countOnCard(before, old.cards[c.degree], nowMs), part = brianPartOf(was); return restored.get(c.degree) ?? (part && !c.blank && keepsCount(c, was, part) ? part : null); };
-  const fresh = counts.map(({brianPart: _x, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`,
-    ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null, ...(his(c) ? {brianPart: his(c)} : {})} : {})}));
+  const fresh = counts.map(({bringBack, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`, ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null} : {}),
+    ...marksFor(c, {by, was: countOnCard(before, old.cards[c.degree], nowMs), restored: restored.get(c.degree)}), ...(bringBack ? {broughtBackUtc: publishFromUtc} : {})}));
   const ideas = Object.keys(given[0]?.counts ?? {}).sort().map(d => ({id: `${d}-ideas-r${revision}`, degree: d, joint: `ideas-r${revision}`, forCount: inForce(d)?.id ?? null,
     list: given.map(({name, prove, kill, counts: c}) => ({name, prove, kill, count: c[d]})), ...about}));
-  const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id, ...(old.cards[c.degree].provenByPrice ? {provenIdea: old.cards[c.degree].provenByPrice.id} : {})}));
+  const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id, ...(c.broughtBackUtc === publishFromUtc ? {broughtBack: true} : {}), ...(old.cards[c.degree].provenByPrice ? {provenIdea: old.cards[c.degree].provenByPrice.id} : {})}));
   const line = {revision, atUtc: publishFromUtc, action: undoOf ? "UNDO" : "SAVE", ...(undoOf ? {undoOf} : {}), by, who, words, reason, changes, ideas: ideas.map(i => i.id), ...(roll ? {roll} : {})};
   return {about, fresh, ideas, doc: {...before, revision, rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas], history: [...(before.history ?? []), line]}};
 }
@@ -111,6 +114,7 @@ export function writeStore(io, storePath, doc) {
   try { writeWhole(io, `${storePath}.bak`, out); return null; } catch (err) { return `saved, but the backup copy failed (${err?.code ?? err})`; }
 }
 
+const isBrokenOnFile = (c, rolls, memory) => Array.isArray(c.points) && Object.values(memory.data.breaks).some(b => b.points === pointsKey(c, rolls));
 /** Save new counts, ideas or a contract change in one step.
  *  change: {by: "owner" | "bot", who, words (owner), saidAz, reason (bot), counts: [{degree, pattern, direction, points, ...} | {degree, blank: true}],
  *           ideas: [{name, prove: {price, contract, side}, kill: {...}, counts: {micro?, submicro?}, boxes: {micro?, submicro?}}, ...] best first,
@@ -136,6 +140,8 @@ export function saveCounts({storePath, change, basedOn, bars10m, barContract, me
       if (wrong.length) return no(...wrong);
       const look = lookAt({bars10m, barContract, nowMs, memory}, rolls);
       if (look.why) return no(look.why);
+      const strange = (change.counts ?? []).filter(c => c.bringBack && !isBrokenOnFile(c, rolls, memory));
+      if (strange.length) return no(...strange.map(c => `${DEGREE_NAMES[c.degree]}: no count with these points is broken, so there is nothing to bring back`));
       const old = buildWith(before, look), revision = now.revision + 1, {about, fresh, ideas, doc} = nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored});
       if (ideas.some(i => !i.forCount)) return no("ideas are only for a Submicro or Micro count in force");
       const check = ideas.length ? checkIdeas({ideas: change.ideas, doc, before, old, sets: ideas, about, revision, look}) : checkChange({doc, before, old, fresh, look, boxes: change.boxes});
@@ -159,14 +165,14 @@ export function undoLastCount({storePath, by, who = null, words = null, reason =
     if (by === "bot" && h.by !== "bot") return no("the bot cannot undo Brian's count");
     // A count Brian made stays his when the bot steps back to it.
     const was = c => (c.provenIdea ? ideaCount(now.document, c.provenIdea) : now.document.counts.find(x => x.id === c.oldCount));
-    const restored = new Map(h.changes.map(c => [c.degree, brianPartOf(was(c))]));
+    const restored = new Map(h.changes.map(c => [c.degree, marksOf(was(c))]));
     const counts = h.changes.map(c => {
       const old = was(c);
       if (!old) return {degree: c.degree, blank: true};
       return Object.fromEntries(Object.entries(old).filter(([k]) => Object.hasOwn(COUNT, k)));
     });
     // An undo repeats counts that were already accepted, so there are no boxes from the caller to compare.
-    const boxes = boxesOf({counts, words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
+    const boxes = boxesOf({counts: counts.map(c => ({...c, ...(restored.get(c.degree).broughtBackUtc ? {broughtBackUtc: restored.get(c.degree).broughtBackUtc} : {})})), words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
     return saveCounts({storePath, basedOn: now.revision, change: {by, who, words, reason, counts, boxes}, bars10m, barContract, memory, nowMs, io, undoOf: h.revision, restored});
   } catch (err) { return no(`the undo failed (${err?.message ?? err})`); }
 }

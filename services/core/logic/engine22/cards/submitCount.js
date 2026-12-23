@@ -20,7 +20,8 @@
 //   boxes: {micro?: [6], submicro?: [6]}                               the six prices the bot worked out itself (needed from the bot)
 // }
 // COUNT = {pattern: "1-5" | "A-B-C" | "W-X-Y" | "W-X-Y-X-Z" | "a-b-c-d-e", direction: "UP" | "DOWN" (of its first wave), points: [POINT, ...],
-//          parent: {degree, wave}, lastMove?, correction?, abcLookedFor?}
+//          parent: {degree, wave}, lastMove?, correction?, abcLookedFor?, bringBack?}
+//          bringBack: true = Brian looked at a broken count and it stands again, from this moment on (Brian only, breakRecord.js)
 //          correction = "ZIGZAG" | "FLAT" | "REGULAR_FLAT" | "EXPANDING_FLAT" | "RUNNING_FLAT": the bot must say it from the end of wave A on
 //          (FLAT = the kind is not known yet). The second X is called "X2". First point = the start of the first wave, each later point = the end of the next wave (countFile.js has the full format)
 // POINT = {price, contract, at: "YYYY-MM-DD HH:MM" Arizona time, start of the 10-minute candle that printed it}

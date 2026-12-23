@@ -1,6 +1,6 @@
 // Engine 22 wave cards: the one exception to the wrong-if line (Brian, 12/23 11:07, 11:17 and 11:31), and what a card says about it.
 // A running wave 2, 4 or B may itself be a flat: once its inside wave A is finished, the inside B may close past the start of the bigger wave,
-// up to 1.618 x that A. What is inside is read from the saved count of the next size down, never guessed.
+// up to 1.618 x that A. What is inside is read from the count of the next size down, never guessed.
 //   - A of five waves is a zigzag: no exception, the start is the line. How many it has comes from legsInA (smallWaves.js); when nobody can tell,
 //     the count stays alive with a warning and is not settled for trading.
 //   - No exception while the inside A runs, or when the inside count is not known or does not start where this wave starts.
@@ -27,14 +27,15 @@ export function flatInside(it, small) {
   if (!as || !A || A.direction !== run.direction || A.from.price !== run.from.price || !known(run.from) || !known(A.to)) return null;
   if (B && !(B.to.price !== null && closedPast(B.to.price, start))) return null;
   const {price, side} = limitFor("B", {A}, {direction: small.count.direction, correction: null});
-  return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree],
+  return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, smallDegree: small.degree, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree],
+    inside: {degree: small.degree, pattern: "A-B-C", direction: small.count.direction, madeBy: "owner", points: small.count.points.slice(0, 2)},
     line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`}};
 }
-/** The wrong-if line as pieces in time. hit(analysis) = the first close past the smaller wave's own wrong-if line: a B that fell back past the
+/** The wrong-if line as pieces in time. hit(analysis, degree) = the first close past the smaller wave's own wrong-if line: a B that fell back past the
  *  end of A is over, or its count is wrong, so from there on the start is the line again. */
 export function wrongIfPieces({flat, lines: {wrongIf}}, hit) {
   if (!flat) return [wrongIf];
-  const toMs = flat.toMs ?? (flat.bRunning ? hit(flat.small)?.startMs ?? null : null);
+  const toMs = flat.toMs ?? (flat.bRunning ? hit(flat.small, flat.smallDegree)?.startMs ?? null : null);
   return [{...wrongIf, toMs: flat.fromMs}, {...flat.line, toMs}, ...(toMs === null ? [] : [{...wrongIf, fromMs: toMs}])];
 }
 /** The start of A as a line for this count's own wave B, only while nobody can tell whether A has three or five smaller waves: with three B may
@@ -50,19 +51,20 @@ const azAt = utc => `${new Date(Date.parse(utc) - 7 * 3600000).toISOString().sli
 const closeOf = c => (c.close === null ? "" : `: 10-minute close ${money(c.close)} at ${azAt(c.closeAtUtc)}`);
 const Name = wave => { const s = waveText(wave); return s[0].toUpperCase() + s.slice(1); };
 const NOT_TOLD = "Nobody can tell yet whether wave A has three or five smaller waves. With five this count is broken";
-/** flat = {open, notTold, closedPast, pastNow, start, line, as, inside} (followCount.js), wick = a wick past the start, revived = a break this undoes. */
-export function flatWarnings({flat, wick, revived, wave}) {
-  const out = [];
-  if (flat?.closedPast) {
-    const room = flat.open ? `It is still good only as ${flat.as}, up to ${money(flat.line.price)}${flat.pastNow ? "" : "; price is back inside the start now"}`
-      : `It was good only as ${flat.as}, and the ${flat.inside} wave B is over, so the start is the line again`;
-    out.push(`${Name(wave)} closed past the start ${money(flat.start.price)}${closeOf(flat.closedPast)}. ${room}.${flat.notTold ? ` ${NOT_TOLD}.` : ""}`);
-  } else if (wick) out.push(`A candle wicked past the start ${money(flat.start.price)} (${money(wick.price)}) and closed back. The count is still good.`);
-  if (revived) out.push(`This count was shown as broken: 10-minute close ${money(revived.close)} past ${money(revived.price)} at ${azAt(revived.closeAtUtc)}. That close is inside the line ${money(flat.line.price)}, so the count is back, only as ${flat.as}.`);
-  return out;
+/** flat = what flatNow in followCount.js says, wick = a wick past the start. */
+export function flatWarnings({flat, wick, wave}) {
+  if (wick) return [`A candle wicked past the start ${money(flat.start.price)} (${money(wick.price)}) and closed back. The count is still good.`];
+  if (!flat?.closedPast) return [];
+  const room = flat.gone ? `That was allowed as ${flat.as}, and the smaller waves are counted another way now, so this count needs a new look`
+    : flat.open ? `It is still good only as ${flat.as}, up to ${money(flat.line.price)}${flat.pastNow ? "" : "; price is back inside the start now"}`
+      : `It was good only as ${flat.as}, and the ${flat.insideName} wave B is over, so the start is the line again`;
+  return [`${Name(wave)} closed past the start ${money(flat.start.price)}${closeOf(flat.closedPast)}. ${room}.${flat.notTold && !flat.gone ? ` ${NOT_TOLD}.` : ""}`];
 }
 export const openQuestionWarning = q => `Wave B closed past the start of wave A ${money(q.start)}${closeOf(q.closedPast)}. It is still good only as a flat${q.limit === null ? "" : `, up to ${money(q.limit)}`}. ${NOT_TOLD}.`;
-/** Why a card past one of these starts may not be read as settled, or []. */
-export const flatNotSettled = ({wave, flatOnly: f, threeOrFive: q}) => [
-  ...(f?.closedPast && (f.open || f.notTold) ? [`${waveText(wave)} closed past its start, so it is good only as ${f.as}`] : []),
-  ...(q ? ["wave B closed past the start of wave A, and nobody can tell whether A has three or five smaller waves"] : [])];
+export const FLAT_NOT_SEEN = "The bot calls this a flat, but nobody can see three smaller waves inside wave A, so that is not known.";
+/** Why a card may not be read as settled while a flat is not sure, or []. */
+export const flatNotSettled = ({wave, flatOnly: f, threeOrFive: q, flatNotSeen}) => [
+  ...(!f?.closedPast ? [] : f.gone ? [`${waveText(wave)} closed past its start, which was allowed as ${f.as}, and the smaller waves are counted another way now`]
+    : f.open || f.notTold ? [`${waveText(wave)} closed past its start, so it is good only as ${f.as}`] : []),
+  ...(q ? ["wave B closed past the start of wave A, and nobody can tell whether A has three or five smaller waves"] : []),
+  ...(flatNotSeen && !q ? ["the bot calls it a flat, and nobody can see three smaller waves inside wave A"] : [])];

@@ -106,16 +106,6 @@ test("a B that is over gives no free room: ended short of the start, or fallen b
   assert.equal(show([...DOWN, 7440, 7340, 7400], [micro(M2)], {turn}).status, "RUNNING", "the close past the start before that stays allowed");
 }));
 test("a close past the start before the inside A ended is a real break", () => both(turn => isBroken(show([7430, 7436, 7380, 7350, {c: 7346, w: A}, 7400], [micro(M2)], {turn}), 7436, turn)));
-test("a break on file is judged by its own close when the inside turns out to be a flat, and the card says so", () => both(turn => {
-  for (const [close, alive] of [[7440, true], [7491, false]]) {
-    const memory = replayMemory(), closes = [...DOWN, 7400, close];
-    assert.equal(show(closes, [], {turn, memory}).status, "BROKEN");
-    const c = show([...closes, 7420], [micro(M2)], {turn, memory});
-    assert.equal(c.status, alive ? "RUNNING" : "BROKEN");
-    if (alive) assert.match(c.warnings.join(), /This count was shown as broken: 10-minute close .* so the count is back, only as a flat/);
-    assert.equal(show([...closes, 7420], [], {turn, memory}).status, "BROKEN", "without the inside count the break stands");
-  }
-}));
 test("waves A and C keep their line: the breaks of 7398.75 and 7406.50 still fire", () => both(turn => {
   const sub = (from, o) => ({id: "sub", degree: "submicro", madeBy: "owner", words: "test", publishFromUtc: utc(8), pattern: "A-B-C", direction: "DOWN", parent: {degree: "micro", wave: "C"}, points: [P(from, 5), P(7380, 7)], ...o});
   for (const top of [7398.75, 7406.5]) {

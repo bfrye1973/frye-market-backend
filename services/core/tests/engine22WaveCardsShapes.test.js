@@ -46,7 +46,8 @@ function shape(count, {good = [], wrong = []}, o = {}) {
     for (const list of good) for (const by of ["bot", "owner"]) {
       const c = show(count, list, {by, way, ...o});
       assert.ok(["RUNNING", "DONE"].includes(c.status), `${by} ${way} ${JSON.stringify(list)} ${c.problem?.text}`);
-      assert.deepEqual(c.warnings.filter(w => !/wicked past/.test(w)), [], `${by} ${JSON.stringify(list)}`);
+      const said = c.warnings.filter(w => !/wicked past/.test(w)), notKnown = by === "bot" && /FLAT/.test(count.correction ?? "");
+      assert.deepEqual([said.length, said.every(w => /nobody can/i.test(w)), c.settled || !notKnown], notKnown ? [1, true, false] : [0, true, true], `a bot's word FLAT is no proof: ${by} ${JSON.stringify(list)} ${said}`);
     }
     for (const [list, why] of wrong) {
       const bot = show(count, list, {way, ...o}), his = show(count, list, {by: "owner", way, ...o});
@@ -129,7 +130,7 @@ test("a wave that is still running is never judged by a rule about its end", () 
   both(way => { for (const by of ["bot", "owner"]) for (const [count, list, tail] of [
     [abc("ZIGZAG"), [1100, 1000, 1050], 1010], [abc("RUNNING_FLAT"), [1100, 1000, 1120], 990], [abc("REGULAR_FLAT"), [1100, 1000], 1020], [abc("EXPANDING_FLAT"), [1100, 1000], 1050], [{pattern: "W-X-Y"}, [1100, 1000, 1080], 1010]]) {
     const c = show(count, list, {by, way, tail});
-    assert.deepEqual([c.status, c.warnings], ["RUNNING", []], `${count.correction ?? count.pattern}`);
+    assert.deepEqual([c.status, c.warnings.filter(w => !(by === "bot" && /FLAT/.test(count.correction ?? "") && /nobody can/i.test(w)))], ["RUNNING", []], `${count.correction ?? count.pattern}`);
   } });
 });
 test("a book line on a running wave: a wick only warns, a close breaks a bot count, and Brian's count stays with a warning", () => {

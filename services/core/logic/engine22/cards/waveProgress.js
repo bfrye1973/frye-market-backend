@@ -5,6 +5,7 @@ import {addSeen} from "./coverage.js";
 import {candlesFor} from "./lines.js";
 import {convertPrice} from "./priceFrame.js";
 
+/** room (only when it was used): the closes past the start of the wave that were allowed because it may be a flat (followCount.js). */
 export const emptyWave = (up, contract) => ({up, contract, touches: {}, furthest: null, wickOnly: {}, wicks: {}, closes: {highest: null, lowest: null}, seen: []});
 /** A remembered wave in today's contract (only its prices move). */
 export function waveInContract(rec, contract, rolls) {
@@ -12,7 +13,8 @@ export function waveInContract(rec, contract, rolls) {
   const move = p => (typeof p === "number" ? convertPrice(p, rec.contract, contract, rolls) : p);
   const each = o => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, v && typeof v === "object" ? {...v, price: move(v.price)} : v]));
   return {...rec, contract, furthest: rec.furthest ? {...rec.furthest, price: move(rec.furthest.price)} : null, touches: each(rec.touches), wicks: each(rec.wicks),
-    closes: Object.fromEntries(Object.entries(rec.closes ?? {}).map(([k, v]) => [k, v && {...v, close: move(v.close)}]))};
+    closes: Object.fromEntries(Object.entries(rec.closes ?? {}).map(([k, v]) => [k, v && {...v, close: move(v.close)}])),
+    ...(rec.room ? {room: {...rec.room, first: {...rec.room.first, close: move(rec.room.first.close)}}} : {})};
 }
 export function followWave({rec, start, up, boxes, candles, missingBetween}) {
   const mine = candlesFor(candles, {fromMs: start.afterMs}), out = {...rec, touches: {...rec.touches}, closes: {...rec.closes}};

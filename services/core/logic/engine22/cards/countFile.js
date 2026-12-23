@@ -9,6 +9,8 @@
 //     when it runs). inside = the turns within a finished move: 2 for an a-b-c, 4 for a 1-5,
 //   correction (A-B-C only): "ZIGZAG" | "FLAT" (kind not known yet) | "REGULAR_FLAT" | "EXPANDING_FLAT" | "RUNNING_FLAT" | null,
 //   diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
+//   broughtBackUtc: when Brian brought this count back after a break, brianSaidUtc: when he said how a count the bot now carries is read (both are
+//     written by countStore.js, never sent),
 //   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
 import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS, startsCorrection, waveText} from "./waveNames.js";
@@ -73,6 +75,7 @@ export function countProblem(c, doc) {
   if (c.madeBy !== "owner" && c.madeBy !== "bot") return problem(8, "this count does not say who made it");
   if (c.madeBy === "owner" && !text(c.words)) return problem(8, "this count does not carry Brian's words");
   if (c.madeBy === "bot" && !text(c.reason)) return problem(8, "this bot count does not say why it was made");
+  if (["broughtBackUtc", "brianSaidUtc"].some(k => c[k] !== undefined && (utcMs(c[k]) === null || utcMs(c[k]) > publishMs || (c.madeBy === "bot" && !c.brianPart)))) return problem(8, "the mark that Brian brought this count back is wrong");
   if (c.blank === true) return null;
   const names = Object.hasOwn(PATTERNS, c.pattern) ? PATTERNS[c.pattern] : null;
   if (!names) return problem(2, `the pattern is not ${Object.keys(PATTERNS).join(", ").replace(/, ([^,]*)$/, " or $1")}`, `${c.pattern}`);

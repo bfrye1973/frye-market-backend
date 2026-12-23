@@ -2,7 +2,7 @@
 // where its own saved counts have the points. Where they do not, the card says "small waves not checked". Nothing here is guessed.
 import {ideaCount} from "./readIdeas.js";
 import {baseContract, convertPrice} from "./priceFrame.js";
-import {fitsInside, insideWords, isBrians, wavesInside} from "./shapeRules.js";
+import {fitsInside, insideWords, typeIsBrians, wavesInside} from "./shapeRules.js";
 import {utcMs} from "./countFile.js";
 import {DEGREES, DEGREE_NAMES, PATTERNS, waveText} from "./waveNames.js";
 
@@ -27,12 +27,13 @@ export function smallHistory({doc, evalMs, rolls}, degree, now) {
   return (from, to) => history.map(s => shownInside(s, from, to, same)).find(Boolean) ?? null;
 }
 /** Does wave A of this A-B-C hold five smaller waves (a zigzag) or three (a flat)? 5, 3, or null when nobody can tell. What the smaller counts show
- *  comes before what a bot called it; a zigzag stays a zigzag, and Brian's own word stays. show = smallHistory of this count. */
+ *  counts. A bot's word FLAT is no proof: without the smaller waves it is null, always so on Submicro, which has nothing smaller. A zigzag stays a zigzag
+ *  (the strict side), and Brian's own word stays. show = smallHistory of this count. */
 export function legsInA(count, show) {
   if (count.pattern !== "A-B-C") return null;
   const said = wavesInside(count, "A"), seen = count.points.length > 1 ? show(count.points[0], count.points[1]) : null;
-  if (said === 5 || (said !== null && isBrians(count, null))) return said;
-  return seen ? (seen === "1-5" ? 5 : 3) : said;
+  if (said === 5 || (said !== null && typeIsBrians(count))) return said;
+  return seen ? (seen === "1-5" ? 5 : 3) : null;
 }
 /** Writes card.smallWaves: [{wave, seen: pattern | null, fits}] for the finished waves, and a warning where the number is wrong. A new bot
  *  count with a wrong number is refused before it is saved (botGate.js). */

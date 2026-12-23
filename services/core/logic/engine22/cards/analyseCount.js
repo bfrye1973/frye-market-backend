@@ -1,9 +1,10 @@
 // Engine 22 wave cards: one count checked on its own and against the card of the wave it belongs to, before any candle is looked at.
 import {createHash} from "node:crypto";
+import {forgivenMs} from "./breakRecord.js";
 import {azText, azTime} from "./countFile.js";
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
-import {endFindings, insideWords, isBrians, oldPageAgrees, rightNumberInside, wavesInside} from "./shapeRules.js";
+import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumberInside, typeIsBrians, wavesInside} from "./shapeRules.js";
 import {DEGREES, DEGREE_NAMES, isPullback, money, rulerWave, startsCorrection, waveText} from "./waveNames.js";
 import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 
@@ -17,7 +18,9 @@ export const countKey = (c, rolls) => {
   return sha([c.degree, c.pattern, c.direction, c.points.map(p => [p.price === null ? null : convertPrice(p.price, p.contract, base, rolls), p.at ?? null])]);
 };
 
-/** The same count read with other limits (zigzag or flat, a diagonal) is another reading: a break is remembered per reading. */
+/** The points alone, whatever the shape is called: what a break belongs to (breakRecord.js). */
+export const pointsKey = (c, rolls) => countKey({...c, pattern: null}, rolls);
+/** The same count read with other limits (zigzag or flat, a diagonal) is another reading. Only Brian may read a broken count again. */
 export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true]);
 
 /** One file point in the chart's contract, with its time. afterMs: candles must start after this (a day without a time ends that day). */
@@ -71,7 +74,8 @@ export function analyse(asCounted, doc, contract, legsInA = null) {
   }
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
   const possibleEnd = count.possibleEnd ? place(count.possibleEnd, contract, doc.rolls) : null;
-  return {pts, shape, lines, legsInA, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), breakKey: readingKey(count, doc.rolls), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  const flatNotSeen = legsInA === null && waves.length > 0 && isFlatType(count) && !typeIsBrians(count);
+  return {pts, shape, lines, legsInA, flatNotSeen, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), points: pointsKey(count, doc.rolls), reading: readingKey(count, doc.rolls), forgivenMs: forgivenMs(count), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rule 12, as the book has it: five or three smaller waves, by the shape of the bigger wave. Wrong in a bot count is a problem. On Brian's own
@@ -85,6 +89,14 @@ function insideBigger(small, bigger, name) {
   } else if (wavesInside(bigger.count, wave) === null) analysis.bookNotes.push(`five or three waves inside ${name}: its shape is not said`);
   return null;
 }
+/** A small count goes the way of the wave it is in. A bot count that does not is a problem; Brian's own is warned. */
+function wrongWay({degree, count, analysis}, wave, name) {
+  if (count.direction === wave.direction) return null;
+  const text = `${DEGREE_NAMES[degree]} starts ${count.direction.toLowerCase()} but ${name} goes ${wave.direction.toLowerCase()}`;
+  if (!isBrians(count, null)) return issue(12, text);
+  analysis.bookWarnings.push(`${text}.`);
+  return null;
+}
 /** Rules 5, 12 and 17: a card against the card of the wave it belongs to. */
 export function familyProblem(small, bigger) {
   const p = small.count.parent;
@@ -92,7 +104,7 @@ export function familyProblem(small, bigger) {
   const b = bigger.analysis.shape, mine = small.analysis, name = `${DEGREE_NAMES[p.degree]} ${waveText(p.wave)}`;
   const wave = b.running?.wave === p.wave ? b.running : b.waves.find(x => x.wave === p.wave);
   const nextUp = DEGREES.indexOf(small.degree) - DEGREES.indexOf(p.degree) === 1;
-  const inside = nextUp ? insideBigger(small, bigger, name) : null;
+  const inside = (wave ? wrongWay(small, wave, name) : null) ?? (nextUp ? insideBigger(small, bigger, name) : null);
   if (inside) return {problem: inside};
   const a = mine.swing, c = bigger.analysis.swing;
   if (a && c && a.from.price === c.from.price && a.to.price === c.to.price) return {problem: issue(5, `the boxes are measured on ${DEGREE_NAMES[p.degree]}'s move, not on ${DEGREE_NAMES[small.degree]}'s own`)};

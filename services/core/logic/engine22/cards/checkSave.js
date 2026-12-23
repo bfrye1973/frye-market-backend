@@ -1,6 +1,6 @@
 // Engine 22 wave cards: every check a new count or idea must pass before it is saved. A candidate file is checked by building the cards with
 // it, so the saved count and the shown card can never follow different rules. Nothing here writes.
-import {readingKey} from "./analyseCount.js";
+import {pointsKey, readingKey} from "./analyseCount.js";
 import {barsForGate, botFindings, extremeFindings} from "./botGate.js";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
@@ -39,15 +39,15 @@ function boxFindings(name, card, sent) {
   if (Array.isArray(sent) && JSON.stringify(sent) !== JSON.stringify(got)) out.push(`${name}: the boxes sent (${list(sent)}) are not the ones this count gives (${list(got)})`);
   return out;
 }
-/** One new count. Returns {reasons, notChecked, lookAgain}. */
 /** The count a card shows: the idea price proved, or the newest saved one. */
 export const countOnCard = (document, card, nowMs) => (card.provenByPrice ? ideaCount(document, card.provenByPrice.id) : countInForce(document, card.degree, nowMs).count);
+/** One new count. Returns {reasons, notChecked, lookAgain}. */
 function checkOne(c, {doc, before, pack, old, look, boxes, asIdea}) {
   const {nowMs, contract, finished} = look, name = DEGREE_NAMES[c.degree], card = pack.cards[c.degree], stop = why => ({reasons: [`${name}: ${why}`]});
   const refused = countInForce(doc, c.degree, nowMs).refused.find(r => r.id === c.id), inForce = countOnCard(before, old.cards[c.degree], nowMs);
   if (refused) return stop(refused.reason);
   if (card.status === "PROBLEM") return stop(`${card.problem.text.replace(/^Problem: /, "")}${card.problem.detail ? ` (${card.problem.detail})` : ""}`);
-  if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}`);
+  if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}. ${c.madeBy === "bot" ? "The same points under another name are the same count" : "To bring it back, say so (bringBack)"}`);
   if (c.blank) return {reasons: c.madeBy === "bot" ? botFindings({count: c, name, old: inForce, oldPack: old}) : []};
   const known = knownPoints([...before.counts, inForce].filter(Boolean), c.degree), w = wickCheck({count: c, name, doc, known, look}), bot = c.madeBy === "bot";
   const gate = {count: c, name, doc, known, bars: barsForGate(finished), contract, rolls: doc.rolls};
@@ -104,7 +104,8 @@ export function checkIdeas({ideas, doc, before, old, sets, about, revision, look
     say(lines.bad);
     if (about.madeBy === "bot") say(lines.notSwing); else lookAgain.push(...lines.notSwing.map(x => `idea ${i + 1}: ${x}`));
     for (const c of counts) for (const s of (before.ideas ?? []).filter(s => s.forCount === inForce(c.degree)?.id)) (s.list ?? []).forEach((x, n) => {
-      if (deadIds.has(`${s.id}#${n + 1}`) && readingKey({...x.count, degree: c.degree}, doc.rolls) === readingKey(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
+      const same = c.madeBy === "bot" ? pointsKey : readingKey; // another name for the same points is no new count, unless Brian says it
+      if (deadIds.has(`${s.id}#${n + 1}`) && same({...x.count, degree: c.degree}, doc.rolls) === same(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
     });
   });
   if (!reasons.length) reasons.push(...ideasOnCards(doc, sets, look));

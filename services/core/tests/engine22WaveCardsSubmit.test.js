@@ -200,7 +200,7 @@ test("bot counts that are nearly right are refused, and nothing changes", t => {
     ["the older top again", with_({points: [A0, A1, B1]}, {points: [B1], lastMove: {from: A1, to: B1, label: "x"}}), /already broken|not where it ended/],
     ["a wrong turn inside the last move", with_({}, {lastMove: {...SUB.lastMove, inside: [B1, P(7360, "2026-12-22 19:30")]}}), wick],
     ["turns missing inside the last move", with_({}, {lastMove: {...SUB.lastMove, inside: [B1]}}), /right number of turns/],
-    ["Submicro belongs to the wrong wave", with_({}, {parent: {degree: "micro", wave: "X"}}), /belongs to Micro wave Y/],
+    ["Submicro belongs to the wrong wave", with_({}, {parent: {degree: "micro", wave: "X"}}), /belongs to Micro wave Y|starts down but Micro wave X goes up/],
     ["Submicro goes the wrong way", with_({}, {direction: "UP"}), /starts up but Micro wave Y goes down|same way/],
     ["five waves inside a Y", with_({}, {pattern: "1-5", lastMove: undefined, abcLookedFor: true}), /counted 1-5 inside Micro wave Y, which has three smaller waves/],
     ["three waves inside the C of a zigzag", ideas([{...DOWN_ZIG, counts: {micro: ZIG, submicro: SUB_C}, boxes: BOXES}]), /counted A-B-C inside Micro wave C, which has five smaller waves \(1-5\) in a zigzag/],

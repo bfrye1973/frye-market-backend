@@ -22,4 +22,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test services/core/tests/engine22WaveCards.test.js services/core/tests/engine22WaveCardsMemory.test.js services/core/tests/engine22WaveCardsSwitch.test.js services/core/tests/engine22WaveCardsSubmit.test.js services/core/tests/engine22CardReadersGuard.test.js
+      # By pattern, so a new card test file can never be left out.
+      - run: node --test services/core/tests/engine22WaveCards*.test.js services/core/tests/engine22CardReadersGuard.test.js

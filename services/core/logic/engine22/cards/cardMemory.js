@@ -1,7 +1,5 @@
 // Engine 22 wave cards: what must outlive a restart. Breaks, green boxes, the furthest price of a wave, proven / dead ideas.
-// A break is keyed by the count's own content and the limits it was read with (readingKey in analyseCount.js), never by its id or publish time, so
-// publishing the same
-// count again cannot clear it. What is kept is a fact: a close and its time. Nothing here ever deletes a break.
+// What a break belongs to, and that it stays, is breakRecord.js. What is kept is a fact: a close and its time. Nothing here ever deletes a break.
 //
 // Where: ENGINE22_CARD_STATE_PATH, else DEFAULT_PATH when that disk is mounted, else this process only.
 // - Restart: the file is read again.
@@ -11,18 +9,21 @@
 // - Both gone: status NEW. Fine once, when the counts are started (startCounts.js). With saved counts there it means LOST: a problem on every card.
 // - Both unreadable: status UNREADABLE, the files are left as they are, and the builder shows a problem on every card (it cannot know what
 //   was broken).
-// Two processes writing at once: every save merges with what is on disk; entries are only ever added, first one kept.
+// Two processes writing at once: one waits for the other (fileLock.js), then joins its own with what is on disk. Entries are only ever added, first
+// one kept. When the wait is too long the data goes to the spare file, like any write that failed.
 // Never throws.
 import {createHash} from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {joinSeen} from "./coverage.js";
+import {withFileLock} from "./fileLock.js";
 import {waveInContract} from "./waveProgress.js";
 
 export const MEMORY_SCHEMA = "engine22.waveCardMemory.v1";
 export const DEFAULT_DIR = "/var/data/replay";
 export const DEFAULT_PATH = `${DEFAULT_DIR}/engine22-wave-card-memory.json`;
+const LOCK_WAIT_MS = 3000; // a write takes milliseconds
 const inProcess = new Map(); // path -> data; survives a failed write, not a restart
 const empty = () => ({schema: MEMORY_SCHEMA, countRevision: 0, breaks: {}, waves: {}, ideas: {}});
 export const spareFile = file => path.join(os.tmpdir(), `spare-${createHash("sha256").update(path.resolve(file)).digest("hex").slice(0, 16)}-wave-card-memory.json`);
@@ -42,7 +43,7 @@ function sameContract(a, b, rolls) {
   if (a.contract === b.contract) return [a, b];
   const [older, newer] = lastLook(a) <= lastLook(b) ? [a, b] : [b, a];
   if (rolls) return [waveInContract(older, newer.contract, rolls), newer];
-  return [newer, {...newer, touches: Object.fromEntries(Object.entries(older.touches ?? {}).map(([k, v]) => [k, {...v, price: null}]))}];
+  return [newer, {...newer, ...(older.room ? {room: older.room} : {}), touches: Object.fromEntries(Object.entries(older.touches ?? {}).map(([k, v]) => [k, {...v, price: null}]))}];
 }
 function mergeWave(x, y, rolls) {
   if (!x) return y;
@@ -51,7 +52,8 @@ function mergeWave(x, y, rolls) {
   const touches = {...a.touches};
   for (const [k, v] of Object.entries(b.touches ?? {})) touches[k] = earlier(touches[k], v);
   const further = !a.furthest ? b.furthest : !b.furthest ? a.furthest : (a.up ? a.furthest.price >= b.furthest.price : a.furthest.price <= b.furthest.price) ? a.furthest : b.furthest;
-  return {...a, touches, furthest: further ?? null, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
+  const rooms = [a.room, b.room].filter(Boolean).sort((p, q) => p.first.startMs - q.first.startMs), room = rooms.length ? {room: {...rooms[0], lastMs: Math.max(...rooms.map(r => r.lastMs))}} : {};
+  return {...a, ...room, touches, furthest: further ?? null, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
     closes: {highest: furthestClose(a.closes?.highest, b.closes?.highest, 1), lowest: furthestClose(a.closes?.lowest, b.closes?.lowest, -1)}, seen: joinSeen([...(a.seen ?? []), ...(b.seen ?? [])])};
 }
 export function mergeMemory(a, b, rolls = null) {
@@ -99,19 +101,26 @@ export function openMemory({file = null, io = fs} = {}) {
   const spare = readOne(io, spareFile(file)), held = [inProcess.get(file), spare.state === "OK" ? spare.data : null].filter(Boolean);
   const isNew = disk.isNew && !held.length, mem = {status: isNew ? "NEW" : "SAVED", note: disk.note, data: held.reduce((x, y) => mergeMemory(x, y), disk.data)};
   const settled = () => { inProcess.delete(file); if (spare.state !== "MISSING") try { io.unlinkSync(spareFile(file)); } catch { /* read again next run; merging it twice is harmless */ } };
+  // Read, join and write as one step, or a break another process wrote in between would be lost.
+  const mergeAndWrite = () => {
+    const now = readDisk(io, file);
+    if (now.status === "UNREADABLE") throw new Error(now.note);
+    const data = mergeMemory(now.data, mem.data, mem.rolls), out = JSON.stringify(data);
+    if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data, mem.rolls))) { settled(); mem.status = "SAVED"; return {saved: true, changed: false}; }
+    if (now.mainBad) { try { io.renameSync(file, `${file}.corrupt`); } catch { /* kept in place; the rename below replaces it */ } }
+    writeWhole(io, file, out);
+    writeWhole(io, `${file}.bak`, out);
+    settled();
+    Object.assign(mem, {data, status: "SAVED", note: isNew ? null : mem.note});
+    return {saved: true, changed: true};
+  };
   mem.save = () => {
     inProcess.set(file, mem.data);
     try {
-      const now = readDisk(io, file);
-      if (now.status === "UNREADABLE") throw new Error(now.note);
-      const data = mergeMemory(now.data, mem.data, mem.rolls), out = JSON.stringify(data);
-      if (now.status === "SAVED" && !now.note && out === JSON.stringify(mergeMemory(now.data, now.data, mem.rolls))) { settled(); mem.status = "SAVED"; return {saved: true, changed: false}; }
-      if (now.mainBad) { try { io.renameSync(file, `${file}.corrupt`); } catch { /* kept in place; the rename below replaces it */ } }
-      writeWhole(io, file, out);
-      writeWhole(io, `${file}.bak`, out);
-      settled();
-      Object.assign(mem, {data, status: "SAVED", note: isNew ? null : mem.note});
-      return {saved: true, changed: true};
+      io.mkdirSync(path.dirname(file), {recursive: true});
+      const {done, value, busy, error} = withFileLock(io, file, mergeAndWrite, {waitMs: LOCK_WAIT_MS});
+      if (!done) throw busy ? new Error("another writer holds it") : error;
+      return value;
     } catch (err) {
       mem.status = "NOT_SAVED";
       mem.note = `the memory could not be saved (${err?.code ?? err?.message ?? err}); kept in a spare file and tried again next run`;

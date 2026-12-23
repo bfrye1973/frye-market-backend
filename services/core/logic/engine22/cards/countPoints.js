@@ -40,5 +40,7 @@ export const keepsCount = (count, old, part = wholeOf(old)) => count.pattern ===
   && sameMove(count.lastMove, old.lastMove) && ((part.points < 2 && !part.correction) || (count.correction ?? null) === part.correction) && ["diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
 export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
   && (a.abcLookedFor === true) === (b.abcLookedFor === true);
+/** Is one of these the other one with only waves added at its end? */
+export const sameSoFar = (a, b) => (a.points.length >= b.points.length ? keepsCount(a, b) : keepsCount(b, a));
 /** What of a count is Brian's: all of a count he made, the marked part of one the bot only took further, or null. */
 export const brianPartOf = c => (!c || c.blank ? null : c.madeBy === "owner" ? wholeOf(c) : c.brianPart ?? null);
