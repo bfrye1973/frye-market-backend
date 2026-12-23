@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {buildWaveCards} from "../logic/engine22/cards/buildWaveCards.js";
 import {smallerWavesMissing} from "../logic/engine22/cards/botGate.js";
 import {diagonalState, wavesOf} from "../logic/engine22/cards/waveRules.js";
-import {fitsInside, oftenEndsAt, wavesInside} from "../logic/engine22/cards/shapeRules.js";
+import {endFindings, fitsInside, oftenEndsAt, wavesInside} from "../logic/engine22/cards/shapeRules.js";
 import {legacyPacks} from "../logic/engine22/cards/legacyShapes.js";
 import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {readSubmicroLevels} from "../logic/engine29/v2/readSubmicroLevels.js";
@@ -205,6 +205,13 @@ test("today's readers get no wave, no direction and no box from a shape they do 
       assert.equal(readSubmicroLevels({engine22WaveStrategy: strat, now, barsContract: "BBB1"}).levelCount, 0);
     }
   });
+});
+test("Micro B of 12/22 to 12/23: its pullback 7398.75 to 7353.75 is 82.6%, so it is a zigzag or a W-X-Y and no flat", () => {
+  const go = (count, prices) => endFindings({direction: "UP", ...count}, wavesOf({pattern: "A-B-C", direction: "UP", ...count, points: prices.map(price => ({price, ms: 0}))})).map(f => f.text);
+  const inner = [7344.25, 7398.75, 7353.75], done = [...inner, 7406.5];
+  for (const type of ["FLAT", "REGULAR_FLAT", "EXPANDING_FLAT", "RUNNING_FLAT"]) assert.match(go(abc(type), inner).join(), /wave B came back 82\.6% of wave A/, type);
+  assert.deepEqual([go(abc("ZIGZAG"), done), go({pattern: "W-X-Y"}, done)], [[], []]);
+  assert.match(go(abc("ZIGZAG"), [...inner, 7398.75]).join(), /did not pass/);
 });
 test("the format: a type belongs to an A-B-C only, and every pattern name is checked", () => {
   assert.match(show({pattern: "1-5", correction: "FLAT"}, [1100, 1000]).text, /FLAT is a type of A-B-C, and this count is 1-5/);
