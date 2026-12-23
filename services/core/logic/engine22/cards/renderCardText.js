@@ -28,6 +28,7 @@ function wavePart(c) {
   if (c.expectedNext) out.push(`Next: ${waveText(c.expectedNext.wave)} ${c.expectedNext.direction}`);
   return out;
 }
+const brokePart = b => `This count broke before: 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ. Brian counted it again.`;
 const provenPart = p => `Price proved this count: idea ${p.rank}, 10-minute close ${money(p.close)} ${p.line.side.toLowerCase()} ${money(p.line.price)} at ${azHm(p.atUtc)} AZ.`;
 export function renderCardText(c) {
   const name = DEGREE_NAMES[c.degree].toUpperCase(), belongs = c.parent ? `Part of ${DEGREE_NAMES[c.parent.degree] ?? c.parent.degree} ${waveText(c.parent.wave)}. ` : "",
@@ -36,7 +37,7 @@ export function renderCardText(c) {
   if (c.status === "PROBLEM") out.push(name, c.problem.text + (c.problem.detail ? ` (${c.problem.detail})` : ""), "No boxes until this is fixed.");
   else if (c.status === "NO_COUNT") out.push(name, "No count yet. No boxes.");
   else if (c.status === "RUNNING" || c.status === "DONE") out.push(`${name} ${title(c.wave, c.pattern)} ${c.direction}${c.status === "DONE" ? " DONE" : ""}`, `${belongs}${by}`,
-    ...(c.provenByPrice ? [provenPart(c.provenByPrice)] : []), ...wavePart(c));
+    ...(c.provenByPrice ? [provenPart(c.provenByPrice)] : []), ...(c.brokeBefore ? [brokePart(c.brokeBefore)] : []), ...wavePart(c));
   else {
     const b = c.broken;
     if (c.idea) out.push(`${name} ${title(c.wave, c.pattern)} ${c.direction}: NOT PROVEN`,

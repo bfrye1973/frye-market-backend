@@ -28,7 +28,7 @@ export function flatInside(it, small) {
   if (B && !(B.to.price !== null && closedPast(B.to.price, start))) return null;
   const {price, side} = limitFor("B", {A}, {direction: small.count.direction, correction: null});
   return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, smallDegree: small.degree, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree],
-    inside: {degree: small.degree, pattern: "A-B-C", direction: small.count.direction, madeBy: "owner", points: small.count.points.slice(0, 2)},
+    inside: {degree: small.degree, pattern: "A-B-C", direction: small.count.direction, points: small.count.points.slice(0, 2)},
     line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`}};
 }
 /** The wrong-if line as pieces in time. hit(analysis, degree) = the first close past the smaller wave's own wrong-if line: a B that fell back past the

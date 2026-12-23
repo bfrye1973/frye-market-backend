@@ -1,6 +1,6 @@
 // Engine 22 wave cards: one count followed through the finished candles and the memory: broken or not, green boxes, warnings.
 import {issue} from "./analyseCount.js";
-import {breakInContract, breakOnFile, rememberBreak, stillCounts} from "./breakRecord.js";
+import {breakInContract, breakOnFile, brianSaidMs, brokeBefore, rememberBreak, stillCounts} from "./breakRecord.js";
 import {CANDLE_MS, closeTimeUtc} from "./candles.js";
 import {utcMs} from "./countFile.js";
 import {samePoint} from "./countPoints.js";
@@ -97,18 +97,29 @@ function bookLineWarnings({lines}, look) {
   if (hit) out.push(`${capital(waveText(l.limited))} closed past ${l.what} ${money(l.price)}, 10-minute close ${money(hit.close)}. The book does not allow that; ${stays}.`);
   return out;
 }
+/** The closes that were allowed because this wave may be a flat, while the smaller waves no longer show that flat: the count needs a new look of Brian's.
+ *  His look is this same count sent again after the doubt came up. It is remembered, and it holds for every close allowed up to then.
+ *  Returns {inDoubt, looked, marks: what to remember}. */
+function newLook(before, count, flat, evalMs) {
+  const {lastMs, first, acceptedMs, doubt: old} = before ?? {}, accepted = Number.isFinite(acceptedMs) ? {acceptedMs} : {};
+  if (!before || (flat && first.startMs > floorCandle(flat.fromMs))) return {inDoubt: false, looked: false, marks: accepted};
+  if (lastMs <= (acceptedMs ?? -Infinity)) return {inDoubt: false, looked: true, marks: accepted};
+  const doubt = old?.forMs === lastMs ? old : {forMs: lastMs, sinceMs: evalMs};
+  return (brianSaidMs(count) ?? -Infinity) >= doubt.sinceMs ? {inDoubt: false, looked: true, marks: {acceptedMs: lastMs}} : {inDoubt: true, looked: false, marks: {...accepted, doubt}};
+}
 /** What the flat exception did for this count: {flat, wick, room}. flat = null when it was never used, else {as, start, closedPast: the first close
  *  past the start, open: the line up to 1.618 is the wrong-if line now, pastNow: price is still past the start, gone: the smaller waves no longer
- *  show the flat that allowed that close}. room = what to remember: which closes were allowed, and by which inside A. */
-function flatNow({flat, lines}, pieces, look) {
+ *  show the flat that allowed that close, and Brian has not looked since}. room = what to remember (waveProgress.js). */
+function flatNow({flat, lines}, count, pieces, look) {
   const {rec, mine} = look, start = flat?.start ?? lines.wrongIf, last = mine.at(-1), counts = c => stillCounts(look.analysis, c), before = rec.room && counts(rec.room.first) ? rec.room : null;
   const toMs = flat ? pieces[1].toMs : null, {closes, wick} = flat ? closesPast({...start, fromMs: flat.fromMs, toMs}, look, c => !counts(c)) : {closes: [], wick: null};
-  const first = [before?.first, closes[0]].filter(Boolean).sort((x, y) => x.startMs - y.startMs)[0] ?? null, gone = Boolean(before) && (!flat || before.first.startMs <= floorCandle(flat.fromMs));
-  const room = first && {first: {close: first.close, closeAtUtc: first.closeAtUtc, startMs: first.startMs}, lastMs: Math.max(before?.lastMs ?? 0, closes.at(-1)?.startMs ?? 0), as: before?.as ?? flat.as, inside: before?.inside ?? flat.inside};
-  if (!flat && !first) return {flat: null, wick: null, room: null};
-  const open = Boolean(flat) && toMs === null, pastNow = Boolean(first && last) && closedPast(last.close, start);
-  return {room, wick: first ? null : rec.wicks.FLAT_START ?? wick, flat: {as: gone ? before.as : flat.as, insideName: flat?.insideName ?? null, open, gone, notTold: flat?.notTold === true, pastNow, start, line: flat?.line ?? null,
-    closedPast: first && {close: first.close, closeAtUtc: first.closeAtUtc}}};
+  const first = [before?.first, closes[0]].filter(Boolean).sort((x, y) => x.startMs - y.startMs)[0] ?? null, {inDoubt: gone, looked, marks} = newLook(before, count, flat, look.evalMs);
+  const room = first && {first: {close: first.close, closeAtUtc: first.closeAtUtc, startMs: first.startMs}, lastMs: Math.max(before?.lastMs ?? 0, closes.at(-1)?.startMs ?? 0), as: before?.as ?? flat.as, inside: before?.inside ?? flat.inside, ...marks};
+  const shown = looked ? closes[0] ?? null : first; // what Brian looked at is not told again
+  if (!flat && !shown) return {flat: null, wick: null, room};
+  const open = Boolean(flat) && toMs === null, pastNow = Boolean(shown && last) && closedPast(last.close, start);
+  return {room, wick: shown ? null : rec.wicks.FLAT_START ?? wick, flat: {as: gone ? before.as : flat.as, insideName: flat?.insideName ?? null, open, gone, notTold: flat?.notTold === true, pastNow, start, line: flat?.line ?? null,
+    closedPast: shown && {close: shown.close, closeAtUtc: shown.closeAtUtc}}};
 }
 /** This count's own B closed past the start of its A while nobody can tell what A is (flats.js): {start, limit, closedPast}, or null. A finished B whose
  *  candles are no longer on hand is taken by where it ended. */
@@ -136,9 +147,10 @@ export function follow({count, analysis: a, memory, candles, missingBetween, con
   memory.data.waves[a.key] = rec;
   if (broken) return {rec, broken, flatOnly: null, threeOrFive: null, warnings: [...done.warnings, ...a.bookWarnings], checked};
   look.rec = rec;
-  const {flat, wick, room} = flatNow(a, live, look), threeOrFive = threeOrFiveNow(count, a, look);
+  const {flat, wick, room} = flatNow(a, count, live, look), threeOrFive = threeOrFiveNow(count, a, look);
   memory.data.waves[a.key] = {...rec, ...(room ? {room} : {}), ...(wick ? {wicks: {...rec.wicks, FLAT_START: wick}} : {})};
   const warnings = [...flatWarnings({flat, wick, wave: running?.wave}), ...(threeOrFive ? [openQuestionWarning(threeOrFive)] : []), ...(a.flatNotSeen && !threeOrFive ? [FLAT_NOT_SEEN] : []),
     ...done.warnings, ...wickWarnings(live, rec, a.flat), ...bookLineWarnings(a, look), ...a.bookWarnings];
-  return {rec, broken: null, flatOnly: flat, threeOrFive, warnings, checked};
+  const was = brokeBefore({count, analysis: a, memory, evalMs});
+  return {rec, broken: null, flatOnly: flat, threeOrFive, warnings, checked, brokeBefore: was && breakInContract(was, contract, rolls)};
 }

@@ -6,12 +6,12 @@ import {oftenEndsAt, shapeLabel} from "./shapeRules.js";
 import {zoneMatch} from "./zones.js";
 
 /** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
- *  go where Micro B may not go. get(degree) = {count, analysis} of a bigger wave, or null. */
+ *  go where Micro B may not go. A broken Minute, or bigger, limits nothing any more. get(degree) = {count, analysis, broken} of a bigger wave, or null. */
 export function biggerLimits(count, get) {
   const out = [];
   for (let c = count, i = 0; c?.parent && i < DEGREES.length; i++) {
     const up = get(c.parent.degree), run = up?.analysis?.shape.running;
-    if (!run || run.wave !== c.parent.wave) break;
+    if (!run || up.broken || run.wave !== c.parent.wave) break;
     const l = up.analysis.lines.limit;
     if (l) out.push({...l, what: `${l.what}, the limit of ${DEGREE_NAMES[c.parent.degree]} wave ${run.wave}`});
     c = up.count;
@@ -59,7 +59,7 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
     pattern: count.pattern, correction: type, shape: shapeLabel({...count, correction: type}), waves, running, ruler: a.ruler, levels,
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
     allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null, bookLimit: a.lines.warnLine ? line(a.lines.warnLine) : null,
-    flatOnly: flat && {...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, flatNotSeen: a.flatNotSeen === true,
+    flatOnly: flat && {...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, brokeBefore: state.brokeBefore ?? null, flatNotSeen: a.flatNotSeen === true,
     furthest: state.rec.furthest, checkedSince: state.checked,
     expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
     lookFor: look, warnings: state.warnings, notChecked: [...a.lines.notRun, ...a.bookNotes], contract,

@@ -45,6 +45,11 @@ function sameContract(a, b, rolls) {
   if (rolls) return [waveInContract(older, newer.contract, rolls), newer];
   return [newer, {...newer, ...(older.room ? {room: older.room} : {}), touches: Object.fromEntries(Object.entries(older.touches ?? {}).map(([k, v]) => [k, {...v, price: null}]))}];
 }
+/** What was allowed past the start of one wave, from two records, the earlier first (waveProgress.js). */
+function mergeRoom(rooms) {
+  const accepted = rooms.map(r => r.acceptedMs).filter(Number.isFinite), [doubt] = rooms.map(r => r.doubt).filter(Boolean).sort((p, q) => q.forMs - p.forMs || p.sinceMs - q.sinceMs), {doubt: _d, acceptedMs: _a, ...first} = rooms[0];
+  return {...first, lastMs: Math.max(...rooms.map(r => r.lastMs)), ...(doubt ? {doubt} : {}), ...(accepted.length ? {acceptedMs: Math.max(...accepted)} : {})};
+}
 function mergeWave(x, y, rolls) {
   if (!x) return y;
   if (!y) return x;
@@ -52,7 +57,7 @@ function mergeWave(x, y, rolls) {
   const touches = {...a.touches};
   for (const [k, v] of Object.entries(b.touches ?? {})) touches[k] = earlier(touches[k], v);
   const further = !a.furthest ? b.furthest : !b.furthest ? a.furthest : (a.up ? a.furthest.price >= b.furthest.price : a.furthest.price <= b.furthest.price) ? a.furthest : b.furthest;
-  const rooms = [a.room, b.room].filter(Boolean).sort((p, q) => p.first.startMs - q.first.startMs), room = rooms.length ? {room: {...rooms[0], lastMs: Math.max(...rooms.map(r => r.lastMs))}} : {};
+  const rooms = [a.room, b.room].filter(Boolean).sort((p, q) => p.first.startMs - q.first.startMs), room = rooms.length ? {room: mergeRoom(rooms)} : {};
   return {...a, ...room, touches, furthest: further ?? null, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
     closes: {highest: furthestClose(a.closes?.highest, b.closes?.highest, 1), lowest: furthestClose(a.closes?.lowest, b.closes?.lowest, -1)}, seen: joinSeen([...(a.seen ?? []), ...(b.seen ?? [])])};
 }

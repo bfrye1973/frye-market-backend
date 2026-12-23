@@ -6,12 +6,12 @@ import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper on
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
 import {shownInside, smallHistory} from "./smallWaves.js";
-import {DEGREES, DEGREE_NAMES, money, PATTERNS, waveText} from "./waveNames.js";
-import {azText, azTime} from "./countFile.js";
+import {DEGREES, DEGREE_NAMES, isIntraday, money, PATTERNS, waveText} from "./waveNames.js";
+import {azText, candleOf} from "./countFile.js";
 import {brianPartOf, keepsCount, namedPoints, sameCount, samePoint, typeMatters} from "./countPoints.js";
 import {comparableFromMs, convertPrice} from "./priceFrame.js";
 
-const slot = p => { const at = azTime(p.at); return at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null; };
+const slot = p => candleOf(p.at);
 
 /** Is every wave's start and end really the lowest and highest price of that wave? A new point must be the exact extreme. A point that was
  *  already on file may have been wicked past (rule 18: a wick only warns), but a finished wave may not hold a close past its own start. */
@@ -81,6 +81,21 @@ export function smallerWavesMissing({count, name, known, small, show = () => nul
   return out;
 }
 
+/** The bigger wave a bot count must name: the next size up that has a usable count, and that count's running wave, direction and shape.
+ *  Rule 24 (Brian, 12/23 13:08: "Minute wave breaking should not stop automated trading"): a broken Minute, or a bigger one, is still the wave to
+ *  name, but its direction and shape were wrong, so they refuse nothing. The same when its card has a problem: then nobody knows what it is, and
+ *  the small card is not settled anyway (buildWaveCards.js). */
+function biggerWaveFindings({count, name, pack, carried}) {
+  const p = count.parent, waiting = d => !isIntraday(d) && (pack.cards[d].broken || pack.cards[d].status === "PROBLEM");
+  const bigger = DEGREES.slice(0, DEGREES.indexOf(count.degree)).reverse().find(d => pack.cards[d].running || waiting(d));
+  if (!bigger) return p ? [`${name}: it names a bigger wave that has no usable count`] : [];
+  const up = pack.cards[bigger], run = up.running, named = run?.wave ?? up.broken?.wave ?? null, wave = `${DEGREE_NAMES[bigger]}${named ? ` ${waveText(named)}` : ""}`;
+  if (p?.degree !== bigger || (named && p.wave !== named)) return [`${name}: it must say it belongs to ${wave}, the bigger wave ${run ? "running now" : up.broken ? "on file, also while that count is broken" : "on file, also while that card has a problem"}`];
+  if (!run) return [];
+  return [...(count.direction !== run.direction ? [`${name}: it starts ${count.direction.toLowerCase()} but ${wave} goes ${run.direction.toLowerCase()}`] : []),
+    ...(!carried && !fitsInside(up, run.wave, count.pattern) ? [`${name}: it is counted ${count.pattern}, but ${wave} has ${insideWords(up, run.wave)}`] : [])];
+}
+
 export function botFindings({count, name, doc, old, pack, oldPack, known, bars, contract, boxes, nowMs, asIdea = false, small = null}) {
   const r = [], before = oldPack.cards[count.degree];
   if (count.blank) return old && !old.blank ? [`${name}: the bot cannot take a count off a card. A broken one needs ideas, and only Brian can blank it`] : [];
@@ -99,17 +114,7 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   if (count.lastMove && !carried && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small, show: smallHistory({doc, evalMs: nowMs, rolls: doc.rolls}, "micro", small)}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
-  // The bigger wave: the next size up that has a usable count, its running wave, and the way that wave goes.
-  const bigger = DEGREES.slice(0, DEGREES.indexOf(count.degree)).reverse().find(d => pack.cards[d].running), p = count.parent;
-  if (bigger) {
-    const run = pack.cards[bigger].running, wave = `${DEGREE_NAMES[bigger]} ${waveText(run.wave)}`;
-    if (p?.degree !== bigger || p?.wave !== run.wave) r.push(`${name}: it must say it belongs to ${wave}, the bigger wave running now`);
-    else {
-      if (count.direction !== run.direction) r.push(`${name}: it starts ${count.direction.toLowerCase()} but ${wave} goes ${run.direction.toLowerCase()}`);
-      const up = pack.cards[bigger];
-      if (!carried && !fitsInside(up, run.wave, count.pattern)) r.push(`${name}: it is counted ${count.pattern}, but ${wave} has ${insideWords(up, run.wave)}`);
-    }
-  } else if (p) r.push(`${name}: it names a bigger wave that has no usable count`);
+  r.push(...biggerWaveFindings({count, name, pack, carried}));
   r.push(...extremeFindings({count, name, known, bars, contract, rolls: doc.rolls}));
   // Every candle from the first new price to now must be on hand, or a break could be hiding in the gap.
   const times = fresh.map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive

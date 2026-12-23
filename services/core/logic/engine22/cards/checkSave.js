@@ -5,7 +5,7 @@ import {barsForGate, botFindings, extremeFindings} from "./botGate.js";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
-import {azText, azTime, countInForce, validateFile} from "./countFile.js";
+import {azText, azTime, candleOf, countInForce, validateFile} from "./countFile.js";
 import {knownPoints, namedPoints} from "./countPoints.js";
 import {lineFindings} from "./proofLines.js";
 import {ideaCount} from "./readIdeas.js";
@@ -21,8 +21,9 @@ function wickCheck({count, name, doc, known, look}) {
   const wrong = [], notSeen = [], {byStart, first, finished, contract} = look;
   for (const {point: p, role, what, top} of namedPoints(count)) {
     if (p.price === null || known(p, role)) continue;
-    const at = azTime(p.at), t = at?.exact ? Math.floor(at.ms / CANDLE_MS) * CANDLE_MS : null, price = convertPrice(p.price, p.contract, contract, doc.rolls);
+    const t = candleOf(p.at), price = convertPrice(p.price, p.contract, contract, doc.rolls);
     const label = `${name}, ${what} ${money(p.price)}${p.contract === contract ? "" : ` ${p.contract}, which is ${money(price)} ${contract}`} (${p.at ?? "no time"})`;
+    if (t !== null && t !== azTime(p.at).ms) { wrong.push(`${label}: no 10-minute candle starts at that time. Give the start of its candle, ${azText(t)}`); continue; }
     if (t === null || t < first || t < comparableFromMs(p.contract, contract, doc.rolls)) { notSeen.push(label); continue; }
     const c = byStart.get(t);
     if (!c) { wrong.push(`${label}: no finished candle printed at that time`); continue; }
@@ -47,7 +48,7 @@ function checkOne(c, {doc, before, pack, old, look, boxes, asIdea}) {
   const refused = countInForce(doc, c.degree, nowMs).refused.find(r => r.id === c.id), inForce = countOnCard(before, old.cards[c.degree], nowMs);
   if (refused) return stop(refused.reason);
   if (card.status === "PROBLEM") return stop(`${card.problem.text.replace(/^Problem: /, "")}${card.problem.detail ? ` (${card.problem.detail})` : ""}`);
-  if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}. ${c.madeBy === "bot" ? "The same points under another name are the same count" : "To bring it back, say so (bringBack)"}`);
+  if (card.broken) return stop(`this count is already broken, a 10-minute candle closed ${money(card.broken.close)} ${card.broken.side.toLowerCase()} ${money(card.broken.price)}. ${c.madeBy === "bot" ? "The same points under another name are the same count, also on another card" : "To bring it back, say so (bringBack)"}`);
   if (c.blank) return {reasons: c.madeBy === "bot" ? botFindings({count: c, name, old: inForce, oldPack: old}) : []};
   const known = knownPoints([...before.counts, inForce].filter(Boolean), c.degree), w = wickCheck({count: c, name, doc, known, look}), bot = c.madeBy === "bot";
   const gate = {count: c, name, doc, known, bars: barsForGate(finished), contract, rolls: doc.rolls};

@@ -13,6 +13,7 @@
 //     written by countStore.js, never sent),
 //   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
+import {CANDLE_MS} from "./candles.js";
 import {DEGREES, DEGREE_NAMES, INTRADAY, PATTERNS, startsCorrection, waveText} from "./waveNames.js";
 import {validateRolls} from "./priceFrame.js";
 import {CORRECTIONS} from "./shapeRules.js";
@@ -33,6 +34,9 @@ export function azTime(at) {
   if (+m[2] > 23 || +m[3] > 59) return null;
   return {ms: day + (7 + +m[2]) * 3600000 + +m[3] * 60000, exact: true};
 }
+/** The start of the 10-minute candle a point is in, or null when it has no exact time. This is THE time of a point: the check of its price and the
+ *  record of breaks both use it, so 08:30 and 08:35 can never be one candle to the one and two counts to the other. */
+export const candleOf = at => { const t = azTime(at); return t?.exact ? Math.floor(t.ms / CANDLE_MS) * CANDLE_MS : null; };
 export const azText = ms => new Date(ms - 7 * 3600000).toISOString().slice(0, 16).replace("T", " ");
 
 /** File-level checks. Anything here makes every card a problem: we cannot tell which card the bad entry was meant for. */

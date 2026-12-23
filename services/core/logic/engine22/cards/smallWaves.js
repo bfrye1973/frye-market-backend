@@ -41,11 +41,11 @@ export function checkSmallWaves(items, cards, market) {
   for (const degree of DEGREES) {
     const card = cards[degree], {count} = items[degree], next = DEGREES[DEGREES.indexOf(degree) + 1];
     if ((card.status !== "RUNNING" && card.status !== "DONE") || count.points.length < 2) continue;
-    const show = smallHistory(market, degree, next ? items[next].count : null);
+    const show = smallHistory(market, degree, next ? items[next].count : null), as = {...count, correction: card.correction}; // the shape the card shows
     card.smallWaves = card.waves.map(({wave}, i) => {
       const seen = show(count.points[i], count.points[i + 1]);
-      return {wave, seen, fits: seen ? fitsInside(count, wave, seen) : null};
+      return {wave, seen, fits: seen ? fitsInside(as, wave, seen) : null};
     });
-    for (const s of card.smallWaves) if (s.fits === false) card.warnings = [...card.warnings, `${waveText(s.wave)[0].toUpperCase()}${waveText(s.wave).slice(1)} should have ${insideWords(count, s.wave)}, and the ${DEGREE_NAMES[next]} count shows ${s.seen}.`];
+    for (const s of card.smallWaves) if (s.fits === false) card.warnings = [...card.warnings, `${waveText(s.wave)[0].toUpperCase()}${waveText(s.wave).slice(1)} should have ${insideWords(as, s.wave)}, and the ${DEGREE_NAMES[next]} count shows ${s.seen}.`];
   }
 }

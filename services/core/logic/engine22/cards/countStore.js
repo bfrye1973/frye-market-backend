@@ -114,7 +114,7 @@ export function writeStore(io, storePath, doc) {
   try { writeWhole(io, `${storePath}.bak`, out); return null; } catch (err) { return `saved, but the backup copy failed (${err?.code ?? err})`; }
 }
 
-const isBrokenOnFile = (c, rolls, memory) => Array.isArray(c.points) && Object.values(memory.data.breaks).some(b => b.points === pointsKey(c, rolls));
+const isBrokenOnFile = (c, rolls, memory) => Array.isArray(c.points) && Object.values(memory.data.breaks).some(b => b.degree === c.degree && b.points === pointsKey(c, rolls));
 /** Save new counts, ideas or a contract change in one step.
  *  change: {by: "owner" | "bot", who, words (owner), saidAz, reason (bot), counts: [{degree, pattern, direction, points, ...} | {degree, blank: true}],
  *           ideas: [{name, prove: {price, contract, side}, kill: {...}, counts: {micro?, submicro?}, boxes: {micro?, submicro?}}, ...] best first,
@@ -141,7 +141,7 @@ export function saveCounts({storePath, change, basedOn, bars10m, barContract, me
       const look = lookAt({bars10m, barContract, nowMs, memory}, rolls);
       if (look.why) return no(look.why);
       const strange = (change.counts ?? []).filter(c => c.bringBack && !isBrokenOnFile(c, rolls, memory));
-      if (strange.length) return no(...strange.map(c => `${DEGREE_NAMES[c.degree]}: no count with these points is broken, so there is nothing to bring back`));
+      if (strange.length) return no(...strange.map(c => `${DEGREE_NAMES[c.degree]}: no count with these points is broken, so there is nothing to bring back. To say it is still good, send it again without bringBack`));
       const old = buildWith(before, look), revision = now.revision + 1, {about, fresh, ideas, doc} = nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored});
       if (ideas.some(i => !i.forCount)) return no("ideas are only for a Submicro or Micro count in force");
       const check = ideas.length ? checkIdeas({ideas: change.ideas, doc, before, old, sets: ideas, about, revision, look}) : checkChange({doc, before, old, fresh, look, boxes: change.boxes});

@@ -5,7 +5,7 @@
 // Pure apart from filling `memory.data`; the caller opens and saves the memory. Never throws.
 import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
 import {analyse, familyProblem, issue, sha} from "./analyseCount.js";
-import {rememberBreak} from "./breakRecord.js";
+import {breakOnFile, rememberBreak} from "./breakRecord.js";
 import {CANDLE_MS, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
 import {biggerLimits, countCard} from "./countCard.js";
@@ -49,8 +49,9 @@ function lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalM
 }
 
 const nextDown = degree => DEGREES[DEGREES.indexOf(degree) + 1] ?? null;
-/** The count in force for each size, checked on its own and against the bigger wave. */
-function readCountsInForce({doc, evalMs, contract, legsInA}) {
+/** The count in force for each size, checked on its own and against the bigger wave. broken (Minute and up) = its break is on file: then the smaller
+ *  counts are not held against it (rule 24). */
+function readCountsInForce({doc, evalMs, contract, legsInA, memory}) {
   const items = {};
   for (const degree of DEGREES) {
     const pick = countInForce(doc, degree, evalMs);
@@ -61,7 +62,7 @@ function readCountsInForce({doc, evalMs, contract, legsInA}) {
     if (!it.count || it.problem || it.count.blank) continue;
     try {
       const a = analyse(it.count, doc, contract, legsInA(it.count, items[nextDown(degree)]?.count));
-      if (a.problem) it.problem = a.problem; else it.analysis = a;
+      if (a.problem) it.problem = a.problem; else Object.assign(it, {analysis: a, broken: !isIntraday(degree) && breakOnFile({count: it.count, analysis: a, memory, evalMs}) !== null});
     } catch (err) { it.problem = issue(9, "the count could not be read", String(err?.message ?? err)); }
   }
   for (const degree of DEGREES.slice(1)) { // big to small, so a small wave is checked against a bigger one that passed
@@ -149,11 +150,17 @@ function label(card, it, {now, contract, last, candleNote, zones, memory}, bigge
     zonesAvailable: Boolean(zones), ...(familyNote ? {notChecked: [...(card.notChecked ?? []), familyNote]} : {}), ...(refused.length ? {refusedCounts: refused} : {}), ...SAFE};
 }
 
+/** The nearest bigger wave of this count whose count is broken, or null. */
+function brokenAbove(count, items, cards) {
+  for (let p = count?.parent; p; p = items[p.degree].count?.parent) if (cards[p.degree].broken) return p.degree;
+  return null;
+}
 /** Rule 14: a small count finished (its last wave ended, or a new one started after it finished) while its bigger wave still runs. */
 function askAboutBiggerWaves(items, cards) {
   for (const degree of DEGREES.slice(1)) {
-    const it = items[degree], card = cards[degree], p = it.count?.parent, up = p ? items[p.degree] : null, done = card.status === "DONE";
-    if (p && cards[p.degree].broken) card.warnings = [...card.warnings, `${DEGREE_NAMES[p.degree]}, the bigger wave, has a broken count.`];
+    const it = items[degree], card = cards[degree], p = it.count?.parent, up = p ? items[p.degree] : null, done = card.status === "DONE", broke = brokenAbove(it.count, items, cards);
+    const alone = broke && !isIntraday(broke) && (done || card.status === "RUNNING"); // rule 24
+    if (broke) card.warnings = [...card.warnings, `${DEGREE_NAMES[broke]}, the bigger wave, has a broken count.${alone ? " This count stands on its own." : ""}`];
     if (!done && card.status !== "RUNNING") continue;
     const running = up?.analysis?.shape.running;
     if (!running || running.wave !== p.wave || cards[p.degree].status !== "RUNNING") continue;
@@ -181,17 +188,26 @@ function wholeProblem(doc, documentError, evaluationTimeMs, evalMs, memory) {
   return memory.status === "LOST" ? issue(7, "the saved list of broken counts is gone", "a count that broke earlier could look good again") : null;
 }
 
+/** All six cards, big to small. */
+function sixCards(market) {
+  const {ideas, now: items, saved} = countsNow(readCountsInForce(market), market), cards = {};
+  for (const degree of DEGREES) {
+    const card = oneCard(degree, {ideas, now: items, saved, cards, market});
+    checkFamilyAgain(items[degree], card, items, cards);
+    cards[degree] = label(card, items[degree], market, cards);
+  }
+  return {items, cards, brokeJustNow: DEGREES.some(d => !isIntraday(d) && cards[d].broken && !items[d].broken)};
+}
+
 export function buildWaveCards({document: doc = null, documentError = null, bars10m = [], barContract = null, currentPrice = null, evaluationTimeMs = null, zonesText = null, memory = replayMemory()} = {}) {
   const evalMs = Number(evaluationTimeMs), every = p => finish(Object.fromEntries(DEGREES.map(d => [d, problemCard(d, p, null)])), {evalMs, memory});
   try {
     const bad = wholeProblem(doc, documentError, evaluationTimeMs, evalMs, memory);
     if (bad) return every(bad);
-    const market = lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalMs, memory}), {ideas, now: items, saved} = countsNow(readCountsInForce(market), market), cards = {};
-    for (const degree of DEGREES) { // big to small
-      const card = oneCard(degree, {ideas, now: items, saved, cards, market});
-      checkFamilyAgain(items[degree], card, items, cards);
-      cards[degree] = label(card, items[degree], market, cards);
-    }
+    const market = lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalMs, memory});
+    let built = sixCards(market);
+    if (built.brokeJustNow) built = sixCards(market); // the break is on file now, so the smaller cards are read again knowing it
+    const {items, cards} = built;
     markLineUps(DEGREES.map(d => cards[d]).filter(c => c.status === "RUNNING" || c.status === "DONE")); // a broken or not proven card marks nothing
     askAboutBiggerWaves(items, cards);
     checkSmallWaves(items, cards, market);
