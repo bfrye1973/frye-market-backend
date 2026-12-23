@@ -1,6 +1,7 @@
 // Engine 22 wave cards: every check a new count or idea must pass before it is saved. A candidate file is checked by building the cards with
 // it, so the saved count and the shown card can never follow different rules. Nothing here writes.
-import {pointsKey, readingKey} from "./analyseCount.js";
+import {identity, readingKey} from "./analyseCount.js";
+import {samePoints} from "./breakRecord.js";
 import {barsForGate, botFindings, extremeFindings} from "./botGate.js";
 import {buildWaveCards} from "./buildWaveCards.js";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "./candles.js";
@@ -86,12 +87,12 @@ function maySendIdeas(before, degrees, about, look) {
   // New ideas come when the old ones are dead. Otherwise the bot could keep moving its own prove and kill lines ahead of price.
   if (!reasons.length && about.madeBy === "bot") for (const d of degrees) { const live = now.cards[d].idea; // the one shown: not dead, and not taken along by a broken Micro
     if (live) reasons.push(`${DEGREE_NAMES[d]}: idea ${live.rank} is still open. The bot writes new ideas when all of them are dead; Brian can change them any time`); }
-  return {reasons, deadIds: new Set(Object.entries(mem.data.ideas).filter(([k]) => k.endsWith(":dead")).map(([, f]) => f.id))};
+  return {reasons, died: new Map(Object.entries(mem.data.ideas).filter(([k]) => k.endsWith(":dead")).map(([, f]) => [f.id, f.atUtc]))};
 }
 /** Ideas (the Broken Count Rule): each one is checked as if it were the count, with every check a count gets. Then: are the prove and kill
  *  lines still ahead of price, and was this same idea already dead? */
 export function checkIdeas({ideas, doc, before, old, sets, about, revision, look}) {
-  const degrees = sets.map(s => s.degree), {reasons, deadIds} = maySendIdeas(before, degrees, about, look), notChecked = [], lookAgain = [], inForce = d => countInForce(before, d, look.nowMs).count;
+  const degrees = sets.map(s => s.degree), {reasons, died} = maySendIdeas(before, degrees, about, look), notChecked = [], lookAgain = [], inForce = d => countInForce(before, d, look.nowMs).count;
   if (reasons.length) return {reasons, notChecked, lookAgain};
   ideas.forEach((idea, i) => {
     const say = list => reasons.push(...list.map(x => `idea ${i + 1}: ${x}`));
@@ -105,8 +106,8 @@ export function checkIdeas({ideas, doc, before, old, sets, about, revision, look
     say(lines.bad);
     if (about.madeBy === "bot") say(lines.notSwing); else lookAgain.push(...lines.notSwing.map(x => `idea ${i + 1}: ${x}`));
     for (const c of counts) for (const s of (before.ideas ?? []).filter(s => s.forCount === inForce(c.degree)?.id)) (s.list ?? []).forEach((x, n) => {
-      const same = c.madeBy === "bot" ? pointsKey : readingKey; // another name for the same points is no new count, unless Brian says it
-      if (deadIds.has(`${s.id}#${n + 1}`) && same({...x.count, degree: c.degree}, doc.rolls) === same(c, doc.rolls)) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
+      const closeAtUtc = died.get(`${s.id}#${n + 1}`), was = {...x.count, degree: c.degree}; // another name for the same points is no new count, unless Brian says it
+      if (closeAtUtc && (c.madeBy === "bot" ? samePoints({...identity(was, doc.rolls), closeAtUtc}, identity(c, doc.rolls)) : readingKey(was, doc.rolls) === readingKey(c, doc.rolls))) say([`${DEGREE_NAMES[c.degree]}: this same count was already an idea and died`]);
     });
   });
   if (!reasons.length) reasons.push(...ideasOnCards(doc, sets, look));

@@ -163,13 +163,16 @@ test("the same, but the inside A turns out to have five waves: then it never was
   const back = [minute(), micro(), sub, minute({id: "back", publishFromUtc: utc(25), broughtBackUtc: utc(25)})];
   assert.equal(build(back, 30).minute.status, "RUNNING");
 }));
-test("a Micro that is a problem gives Minute no room, and a wave inside a problem card is not settled", () => both(turn => {
+test("a Micro that is a problem gives Minute no room, and a Submicro inside a problem Micro is not settled; Micro inside a problem Minute is", () => both(turn => {
   const run = [...DOWN, 7400, 7442, 7420, {c: 7322, w: 7320}, 7350], build = (counts, n = run.length) => buildWaveCards({document: document(counts, turn), bars10m: bars(run.slice(0, n), turn), barContract: "BBB1", evaluationTimeMs: T0 + n * CANDLE + 90000, zonesText: null}).cards;
   const c = build([minute(), micro({madeBy: "bot", reason: "x", correction: "REGULAR_FLAT", points: [...M2, P(7442, 6), P(7320, 8)], publishFromUtc: utc(8)})]);
   assert.deepEqual([c.micro.status, c.minute.status, c.minute.broken.close], ["PROBLEM", "BROKEN", turn(7442)]);
   const bad = build([minute({points: [P(7500, -30), P(START, 0)]}), micro()], 6);
-  assert.deepEqual([bad.minute.status, bad.micro.settled], ["PROBLEM", false]);
-  assert.match(bad.micro.notSettledBecause.join(), /the Minute card, the bigger wave, has a problem/);
+  assert.deepEqual([bad.minute.status, bad.micro.settled], ["PROBLEM", true]);
+  assert.match(bad.micro.text, /Warning: Minute, the bigger wave, has a problem on its card\. This count stands on its own\./);
+  const inBad = build([micro({points: [P(START, 0), P(START + 10, 4)], parent: null}), micro({id: "sub", degree: "submicro", parent: {degree: "micro", wave: "B"}})], 6);
+  assert.deepEqual([inBad.micro.status, inBad.submicro.settled], ["PROBLEM", false]);
+  assert.match(inBad.submicro.notSettledBecause.join(), /the Micro card, the bigger wave, has a problem/);
 }));
 test("Submicro right inside Minute, with Micro left blank: Minute has the same room", () => both(turn => {
   const sub = micro({id: "sub", degree: "submicro"}), off = {id: "off", degree: "micro", madeBy: "owner", words: "t", blank: true, publishFromUtc: utc(0)};

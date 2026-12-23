@@ -14,6 +14,8 @@ export const isPullback = w => isAgainst(w) || startsCorrection(w) || TRIANGLE_L
 export const rulerWave = w => ({C: "A", Y: "W", Z: "W"})[w] ?? "1";       // every other wave is measured on the first wave of its pattern
 export const waveDirection = (w, patternDirection) => (isAgainst(w) ? flip(patternDirection) : patternDirection);
 export const isIntraday = degree => INTRADAY.includes(degree);
+/** Micro and Submicro stand on their own next to Minute and bigger: the state of that count never makes them unsettled (Brian, 12/23 13:08, 14:18). */
+export const standsAlone = (small, bigger) => isIntraday(small) && Boolean(bigger) && !isIntraday(bigger);
 export const isKnownToReaders = pattern => pattern === "1-5" || pattern === "A-B-C";
 /** The name today's readers use. They know W1 to W5 and A to C, and some make every letter a capital, so a new wave gets a name that cannot be
  *  taken for one of those: a W is not a W1, and leg a of a triangle is not a wave A. */

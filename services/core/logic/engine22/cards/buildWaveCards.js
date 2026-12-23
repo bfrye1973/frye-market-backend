@@ -17,7 +17,7 @@ import {contractAt} from "./priceFrame.js";
 import {renderCardText} from "./renderCardText.js";
 import {PATTERN_LABELS} from "./shapeRules.js";
 import {checkSmallWaves, legsInA, smallHistory} from "./smallWaves.js";
-import {DEGREES, DEGREE_NAMES, isIntraday, waveText} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, isIntraday, standsAlone, waveText} from "./waveNames.js";
 import {countsNow} from "./whichCount.js";
 import {parseZones} from "./zones.js";
 
@@ -69,7 +69,7 @@ function readCountsInForce({doc, evalMs, contract, legsInA, memory}) {
     const it = items[degree];
     if (!it.analysis) continue;
     const f = familyProblem(it, it.count.parent ? items[it.count.parent.degree] : null);
-    if (f.problem) { it.problem = f.problem; it.analysis = null; } else if (f.note) Object.assign(it, {familyNote: f.note, parentGone: f.gone === true});
+    if (f.problem) { it.problem = f.problem; it.analysis = null; } else if (f.note) Object.assign(it, {familyNote: f.note, parentGone: f.gone === true, misfit: f.misfit === true});
   }
   return items;
 }
@@ -128,7 +128,7 @@ function checkFamilyAgain(it, card, items, cards) {
   const p = it.count?.parent;
   if (!it.analysis || !(card.provenByPrice || cards[p?.degree]?.provenByPrice)) return;
   const f = familyProblem(it, p ? items[p.degree] : null);
-  Object.assign(it, {familyNote: f.note ?? f.problem?.text.replace(/^Problem: /, ""), parentGone: f.gone === true || Boolean(f.problem)});
+  Object.assign(it, {familyNote: f.note ?? f.problem?.text.replace(/^Problem: /, ""), parentGone: f.gone === true || Boolean(f.problem), misfit: f.misfit === true});
 }
 /** Why this card may not be read as THE count, or []. A broken, not proven or problem card never may; nor may one whose lines are not being
  *  checked, because a close past them could be hiding. */
@@ -136,7 +136,7 @@ function notSettledBecause(card, {parentGone, familyNote}, candleNote, memory, b
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
   return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []),
-    ...(bigger?.status === "PROBLEM" ? [`the ${DEGREE_NAMES[bigger.degree]} card, the bigger wave, has a problem`] : []),
+    ...(bigger?.status === "PROBLEM" && !standsAlone(card.degree, bigger.degree) ? [`the ${DEGREE_NAMES[bigger.degree]} card, the bigger wave, has a problem`] : []),
     ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []),
     ...flatNotSettled(card), ...(candleNote ? [candleNote] : []),
     ...(memory.status === "PROCESS_ONLY" ? [memory.note] : [])];
@@ -150,18 +150,19 @@ function label(card, it, {now, contract, last, candleNote, zones, memory}, bigge
     zonesAvailable: Boolean(zones), ...(familyNote ? {notChecked: [...(card.notChecked ?? []), familyNote]} : {}), ...(refused.length ? {refusedCounts: refused} : {}), ...SAFE};
 }
 
-/** The nearest bigger wave of this count whose count is broken, or null. */
-function brokenAbove(count, items, cards) {
-  for (let p = count?.parent; p; p = items[p.degree].count?.parent) if (cards[p.degree].broken) return p.degree;
+/** The nearest bigger wave of this count whose count is broken, or whose card has a problem: its size, or null. */
+function wrongAbove(count, items, cards) {
+  for (let p = count?.parent; p; p = items[p.degree].count?.parent) if (cards[p.degree].broken || cards[p.degree].status === "PROBLEM") return p.degree;
   return null;
 }
 /** Rule 14: a small count finished (its last wave ended, or a new one started after it finished) while its bigger wave still runs. */
 function askAboutBiggerWaves(items, cards) {
   for (const degree of DEGREES.slice(1)) {
-    const it = items[degree], card = cards[degree], p = it.count?.parent, up = p ? items[p.degree] : null, done = card.status === "DONE", broke = brokenAbove(it.count, items, cards);
-    const alone = broke && isIntraday(degree) && !isIntraday(broke) && (done || card.status === "RUNNING"); // rule 24
-    if (broke) card.warnings = [...card.warnings, `${DEGREE_NAMES[broke]}, the bigger wave, has a broken count.${alone ? " This count stands on its own." : ""}`];
-    if (!done && card.status !== "RUNNING") continue;
+    const it = items[degree], card = cards[degree], p = it.count?.parent, up = p ? items[p.degree] : null, done = card.status === "DONE", broke = wrongAbove(it.count, items, cards), live = done || card.status === "RUNNING";
+    const alone = live && standsAlone(degree, broke ?? p?.degree) ? " This count stands on its own." : ""; // rule 24
+    if (broke && card.status !== "PROBLEM") card.warnings = [...card.warnings, `${DEGREE_NAMES[broke]}, the bigger wave, has a ${cards[broke].broken ? "broken count" : "problem on its card"}.${alone}`];
+    else if (alone && it.misfit) card.warnings = [...card.warnings, `${it.familyNote[0].toUpperCase()}${it.familyNote.slice(1)}.${alone}`];
+    if (!live) continue;
     const running = up?.analysis?.shape.running;
     if (!running || running.wave !== p.wave || cards[p.degree].status !== "RUNNING") continue;
     const lm = it.count.lastMove, finished = done ? it.count.pattern : lm?.finished ?? null, endMs = done ? it.analysis.pts.at(-1).ms : azTime(lm?.to?.at)?.ms ?? null;

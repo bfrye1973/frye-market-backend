@@ -85,12 +85,12 @@ test("Minute broken: the bot takes Brian's Micro further, then writes a Micro th
   // Looked at afresh, with no memory of the break: the same cards.
   const l = {bars10m: s.all.slice(0, 14), barContract: "BBB1", evaluationTimeMs: T0 + 14 * CANDLE + 90000, zonesText: null}, fresh = buildWaveCards({document: s.doc(), ...l, memory: replayMemory()}).cards;
   assert.deepEqual([fresh.minute.status, fresh.micro.status, fresh.micro.settled], ["BROKEN", "RUNNING", true], fresh.micro.text);
-  // In the morning Brian counts Minute again, and Micro does not fit it: he is not stopped, and Micro waits for a new look.
+  // In the morning Brian counts Minute again, and Micro does not fit it: he is not stopped, and Micro goes on by itself, with a note.
   const next = {...sent(minute()), points: [P(7300, -30), P(7450, 1)]};
   assert.equal(says(s.own(15, {minute: next})), "accepted");
   const after = s.pack(15).cards;
-  assert.deepEqual([after.minute.status, after.minute.settled, after.micro.status, after.micro.settled], ["RUNNING", true, "RUNNING", false]);
-  assert.match(after.micro.notSettledBecause.join(), /Minute was counted again after this count, and now Micro starts (up|down) but Minute wave 2 goes (down|up), so this count needs a new look/);
+  assert.deepEqual([after.minute.status, after.minute.settled, after.micro.status, after.micro.settled], ["RUNNING", true, "RUNNING", true]);
+  assert.match(after.micro.text, /Warning: Minute was counted again after this count, and now Micro starts (up|down) but Minute wave 2 goes (down|up)\. This count stands on its own\./);
 }));
 test("a good Minute still holds the small counts, a broken Micro still stops Submicro, and other rules hold while Minute is broken", t => both(turn => {
   const calm = [...PATH]; calm[1] = {c: 7430, w: 7434};
@@ -118,11 +118,22 @@ test("a good Minute still holds the small counts, a broken Micro still stops Sub
   // The boxes of a small wave are its own, also when the bigger count is broken.
   assert.match(says(s.own(12, {micro: {...sent(micro()), points: [P(START, 0)], lastMove: {from: P(7300, -30), to: P(START, 0), label: "x"}}})), /the boxes are measured on Minute's move/);
 }));
-test("Brian's own small count that does not fit his new Minute is still refused with it, so he sees it; only a bot count waits", t => both(turn => {
+test("Brian counts Minor again and the broken Minute no longer fits it: Minute is a problem card, and the small cards go on", t => both(turn => {
+  const s = server(t, turn, [minor(), minute()], PATH, 1);
+  s.live(2, 5);
+  assert.equal(says(s.own(6, {micro: DOWN_A})), "accepted"); assert.equal(says(s.own(8, {submicro: B_UP})), "accepted");
+  assert.equal(says(s.own(9, {minor: {...sent(minor()), points: [P(7360, 4)]}})), "accepted");
+  const p = s.pack(9);
+  assert.equal(p.cards.minute.status, "PROBLEM");
+  good(p, "micro", "B");
+  assert.deepEqual([p.cards.submicro.status, p.cards.submicro.settled], ["DONE", true]);
+}));
+test("Brian's own Micro that no longer fits his new Minute does not stop him, and it goes on with a note", t => both(turn => {
   const s = server(t, turn, [minor(), minute()], PATH, 1);
   s.live(2, 5);
   assert.equal(says(s.own(6, {micro: DOWN_A})), "accepted");
-  assert.match(says(s.own(9, {minute: {...sent(minute()), points: [P(7300, -30), P(7430, 7)]}})), /would break the Micro card.*Micro starts before Minute wave 2/);
+  assert.equal(says(s.own(9, {minute: {...sent(minute()), points: [P(7300, -30), P(7430, 7)]}})), "accepted");
+  assert.match(good(s.pack(9), "micro", "B").text, /Warning: Minute was counted again after this count, and now Micro starts before Minute wave 2, the wave it belongs to\. This count stands on its own\./);
 }));
 test("rule 24 is about Micro and Submicro: Minute is still held against a broken Minor", () => both(turn => {
   const build = o => buildWaveCards({document: document([minor({points: [P(7300, -30), P(START, 0)]}), minute({parent: {degree: "minor", wave: "2"}, direction: "DOWN", points: [P(START, 0)], ...o})], turn), bars10m: bars(PATH.slice(0, 5), turn), barContract: "BBB1", evaluationTimeMs: T0 + 5 * CANDLE + 90000, zonesText: null}).cards;
@@ -131,13 +142,14 @@ test("rule 24 is about Micro and Submicro: Minute is still held against a broken
   assert.match(fits.minute.text, /Warning: Minor, the bigger wave, has a broken count\.(?! This)/);
   assert.match(not.minute.text, /Minute is counted 1-5 inside Minor wave 2/);
 }));
-test("a Minute card with bad data: the bot may go on with Micro, which stays not settled", t => both(turn => {
+test("a Minute card with bad data: the bot may go on with Micro, and it is settled on its own", t => both(turn => {
   const s = server(t, turn, [minor(), minute({points: [P(7500, -30), P(START, 0)]})], PATH, 1);
   assert.equal(says(s.own(6, {micro: DOWN_A})), "accepted"); assert.equal(says(s.own(8, {submicro: B_UP})), "accepted");
   assert.match(says(s.byBot(9, {micro: {...C_DOWN, parent: {degree: "minor", wave: "1"}}}, {micro: six("C", 7430, -90, turn)})), /belongs to Minute, the bigger wave on file, also while that card has a problem|goes (up|down)/);
   assert.equal(says(s.byBot(9, {micro: C_DOWN}, {micro: six("C", 7430, -90, turn)})), "accepted");
-  const {minute: m, micro: c} = s.pack(9).cards;
-  assert.deepEqual([m.status, c.status, c.settled], ["PROBLEM", "RUNNING", false]);
+  const p = s.pack(9);
+  assert.equal(p.cards.minute.status, "PROBLEM");
+  assert.match(good(p, "micro", "C").text, /Warning: Minute, the bigger wave, has a problem on its card\. This count stands on its own\./);
 }));
 
 test("a time moved inside its candle is no new count: refused when saved, and the record of breaks sees one candle", t => both(turn => {
@@ -230,4 +242,86 @@ test("the card says that a count broke before Brian counted it again; a zigzag i
   const five = {id: "in", degree: "submicro", ...his, publishFromUtc: utc(4), pattern: "A-B-C", direction: "UP", parent: {degree: "micro", wave: "B"}, points: [P(A, 4)], lastMove: {from: P(START, 0), to: P(A, 4), label: "wave A", finished: "1-5", inside: [7400, 7415, 7360, 7375].map((x, i) => P(x, i))}};
   const c = buildWaveCards({document: document([minor(), minute(), micro({...bot, correction: "FLAT"}), five], turn), bars10m: bars([...RUN.slice(0, 5), 7400], turn), barContract: "BBB1", evaluationTimeMs: T0 + 6 * CANDLE + 90000, zonesText: null}).cards.micro;
   assert.equal(c.shape, "zigzag"); assert.doesNotMatch(c.text, /in a flat/); assert.doesNotMatch(c.text, /should have/); assert.match(c.text, /Wave A has five smaller waves, so this is a zigzag/);
+}));
+
+// Minute wave 1 from 7000 to 7434.50. Its count is good (no close past the top), broken (a close at 7440), or a problem (it says 7500).
+const LONG = top => [7020, 7010, {c: 7004, w: 7000}, 7060, 7120, 7180, 7260, 7340, 7400, 7420, {c: 7430, w: START}, {c: 7402, w: 7400}, 7420, {c: top, w: top}, 7420, 7415, 7416, 7417];
+test("small cards only hold small moves: nothing from before the wave Minute is in, whether Minute is good, broken or a problem", t => both(turn => {
+  for (const [state, top, from] of [["RUNNING", 7433, 7000], ["BROKEN", 7440, 7000], ["PROBLEM", 7440, 7500]]) {
+    const s = server(t, turn, [minor(), minute({points: [P(from, 2), P(START, 10)], publishFromUtc: utc(10)})], LONG(top), 11), up = {pattern: "1-5", direction: "UP", parent: IN_2, abcLookedFor: true}, tooBig = /it starts at 2027-01-12 08:\d0, before Minute wave 2, so it is not a small move/, noFit = state === "RUNNING" ? /starts (up|down) but Minute wave 2 goes (down|up)/ : tooBig;
+    assert.equal(s.live(12, 14).cards.minute.status, state);
+    for (const d of ["micro", "submicro"]) assert.match(says(s.byBot(15, {[d]: {...up, points: [P(7000, 2)]}}, {[d]: []})), noFit, `${state} ${d}`);
+    if (state !== "RUNNING") {
+      assert.match(says(s.byBot(15, {submicro: {...up, points: [P(7000, 2), P(top, 13)]}}, {submicro: six("2", top, 7000 - top, turn)})), tooBig);
+      assert.match(says(s.byBot(15, {submicro: {...up, points: [P(7060, 3), P(top, 13)]}}, {submicro: six("2", top, 7060 - top, turn)})), tooBig, "one candle later is no way round it");
+      const back = {pattern: "A-B-C", direction: "DOWN", parent: IN_2, points: [P(top, 13)], lastMove: {from: P(7000, 2), to: P(top, 13), label: "x"}};
+      assert.match(says(s.byBot(15, {micro: back}, {micro: six("A", top, 7000 - top, turn)})), /the last move is as big as a whole Minute wave/);
+      assert.equal(says(s.byBot(15, {micro: {...up, points: [P(7400, 11)]}}, {micro: []})), "accepted", "from the new bottom");
+      good(s.pack(15), "micro", "1");
+    }
+    if (state === "RUNNING") continue;
+    // Nothing on Micro yet: a small count down from the new top.
+    const fresh = server(t, turn, [minor(), minute({points: [P(from, 2), P(START, 10)], publishFromUtc: utc(10)})], LONG(top), 11); fresh.live(12, 14);
+    assert.equal(says(fresh.byBot(15, {submicro: {...up, direction: "DOWN", points: [P(top, 13)]}}, {submicro: []})), "accepted", state);
+    good(fresh.pack(15), "submicro", "1");
+  }
+}));
+test("a count already on the card may go on, also when Brian moved Minute's turn past its start and that Minute broke", t => both(turn => {
+  const closes = [{c: 7430, w: START}, 7415, {c: 7402, w: 7400}, {c: 7428, w: 7430}, {c: 7421, w: 7420}, {c: 7432, w: 7433}, 7425, 7424], points = [P(START, 0), P(7400, 2)], s = server(t, turn, [minor(), minute(), micro({correction: "ZIGZAG", points, publishFromUtc: utc(2)})], closes, 3);
+  assert.equal(says(s.own(4, {minute: {...sent(minute()), points: [P(7300, -30), P(7430, 3)]}})), "accepted");
+  assert.equal(s.live(5, 6).cards.minute.status, "BROKEN");
+  assert.equal(says(s.own(6, {submicro: {pattern: "A-B-C", direction: "UP", parent: {degree: "micro", wave: "B"}, points: [P(7400, 2), P(7430, 3), P(7420, 4), P(7433, 5)]}})), "accepted");
+  const next = {pattern: "A-B-C", direction: "DOWN", correction: "ZIGZAG", parent: IN_2, points: [...points, P(7433, 5)]}, boxes = {micro: six("C", 7433, -34.5, turn)};
+  assert.match(says(s.byBot(7, {micro: {...next, pattern: "W-X-Y", correction: null}}, boxes)), /before Minute wave 2, so it is not a small move/, "another count from there is a new one");
+  assert.equal(says(s.byBot(7, {micro: next}, boxes)), "accepted");
+  good(s.pack(7), "micro", "C");
+}));
+test("Minute is done: a small count may start inside its last wave, not before it", t => both(turn => {
+  const done = minute({points: [P(7000, -30), P(7100, -25), P(7050, -20), P(7300, -15), P(7200, 2), P(7400, 8)], publishFromUtc: utc(8)}), s = server(t, turn, [minor(), done], [{c: 7230, w: 7190}, 7210, {c: 7205, w: 7200}, 7230, 7260, 7300, 7340, 7370, {c: 7390, w: 7400}, 7380, 7385], 9);
+  assert.equal(s.pack(10).cards.minute.status, "DONE");
+  const up = n => says(s.byBot(10, {micro: {pattern: "1-5", direction: "UP", parent: {degree: "minor", wave: "1"}, abcLookedFor: true, points: [n]}}, {micro: []}));
+  assert.match(up(P(7190, 0)), /before Minute wave 5, so it is not a small move/);
+  assert.equal(up(P(7200, 2)), "accepted");
+}));
+test("Minute has no wave of that name any more: Micro goes on, a Submicro whose Micro moved on needs a new look", () => both(turn => {
+  const PARENT_B = {degree: "minute", wave: "B"}, counts = [minute(), micro({parent: PARENT_B}), micro({id: "sub", degree: "submicro", pattern: "1-5", points: [P(START, 0)], parent: {degree: "micro", wave: "C"}})], build = c => buildWaveCards({document: document(c, turn), bars10m: bars([...RUN.slice(0, 5), 7400], turn), barContract: "BBB1", evaluationTimeMs: T0 + 6 * CANDLE + 90000, zonesText: null}).cards;
+  const c = build(counts);
+  assert.deepEqual([c.micro.status, c.micro.settled, c.submicro.settled], ["RUNNING", true, false]);
+  assert.match(c.micro.text, /Warning: The Minute card no longer has a wave B\. This count stands on its own\./);
+  assert.match(c.submicro.notSettledBecause.join(), /the Micro card no longer has a wave C, so this count needs a new look/);
+  // Brian counts Micro again: the bot's older Submicro does not fit it, and that still needs a new look.
+  const old = build([minute(), micro({id: "old", degree: "submicro", ...bot, replaces: null, correction: "ZIGZAG", parent: {degree: "micro", wave: "B"}, publishFromUtc: utc(4)}), micro({publishFromUtc: utc(5)})]);
+  assert.deepEqual([old.submicro.status, old.submicro.settled], ["RUNNING", false]);
+  assert.match(old.submicro.notSettledBecause.join(), /Micro was counted again after this count, and now .*needs a new look/);
+}));
+
+const EQUAL = [{c: 7010, w: 7000}, 7030, 7060, {c: 7098, w: 7100}, 7080, {c: 7052, w: 7050}, 7080, 7120, 7150, {c: 7178, w: 7180}, {c: 7170, w: 7180}, 7120, {c: 7095, w: 7094}, {c: 7097, w: 7096}, 7098, {c: 7099, w: 7100}, {c: 7110, w: 7112}, {c: 7105, w: 7104}, 7106, 7113, 7120];
+test("two candles print the same high: naming the other one does not bring a broken count back, under any shape, on any card, after a restart", t => both(turn => {
+  const pts = [P(7000, 0), P(7100, 3), P(7050, 5), P(7180, 9)], other = [...pts.slice(0, 3), P(7180, 10)], up = {direction: "UP", parent: null}, s = server(t, turn, [{id: "five", degree: "submicro", ...his, publishFromUtc: utc(10), pattern: "1-5", ...up, points: pts}], EQUAL, 11);
+  assert.equal(s.live(12, 18).cards.submicro.broken.close, turn(7095));
+  for (const points of [pts, other]) for (const [shape, boxes] of [[{pattern: "A-B-C", correction: "ZIGZAG"}, []], [{pattern: "W-X-Y-X-Z"}, six("X2", 7180, -130, turn)], [{pattern: "1-5"}, six("4", 7180, -130, turn)]])
+    assert.match(says(s.idea(18, {prove: line(7112, "ABOVE"), kill: line(7094, "BELOW"), counts: {submicro: {...shape, ...up, points}}}, {submicro: boxes})), /already broken.*The same points under another name are the same count/);
+  assert.match(says(s.byBot(18, {micro: {pattern: "A-B-C", correction: "ZIGZAG", ...up, points: other}}, {micro: []})), /already broken/);
+  assert.equal(says(s.own(18, {submicro: {pattern: "1-5", ...up, points: other, bringBack: true}})), "accepted", "Brian may, whichever of the two he names");
+}));
+test("an idea that died is not a new idea when the other candle with the same high is named", t => both(turn => {
+  const s = server(t, turn, [{id: "five", degree: "submicro", ...his, publishFromUtc: utc(11), pattern: "1-5", direction: "UP", parent: null, points: [P(7050, 5), P(7180, 9), P(7120, 11)]}], [...EQUAL.slice(0, 11), {c: 7122, w: 7120}, {c: 7045, w: 7044}, 7070, 7075, {c: 7089, w: 7090}, 7085, {c: 7066, w: 7065}, 7076, 7062, 7070, 7072], 12);
+  assert.equal(s.live(13, 13).cards.submicro.status, "BROKEN");
+  const idea = n => s.idea(n[0], {prove: line(7180, "ABOVE"), kill: line(7065, "BELOW"), counts: {submicro: {pattern: "A-B-C", correction: "ZIGZAG", direction: "DOWN", parent: null, points: [P(7180, n[1]), P(7044, 12)]}}}, {submicro: six("B", 7044, 136, turn)});
+  assert.equal(says(idea([19, 9])), "accepted");
+  assert.equal(s.live(20, 20).cards.submicro.ideas.allDead, true);
+  assert.match(says(idea([21, 10])), /this same count was already an idea and died/);
+}));
+test("the same prices later are a new count; a break saved before prices were kept is known by its candles", () => both(turn => {
+  const doc = document([minute()], turn), pts = [P(7000, 0), P(7100, 3)], c = (points, o = {}) => turned({id: "s", degree: "submicro", ...bot, publishFromUtc: utc(30), pattern: "1-5", direction: "UP", parent: null, points, ...o}, turn), look = x => ({count: x, analysis: analyse(x, doc, "BBB1"), evalMs: Date.parse(utc(40))});
+  const memory = replayMemory(); rememberBreak({...look(c(pts)), memory}, {line: "WRONG_IF", what: "x", price: turn(7000), side: "BELOW", contract: "BBB1", close: turn(6999), closeAtUtc: new Date(T0 + 8 * CANDLE).toISOString(), startMs: T0 + 7 * CANDLE});
+  const broke = (points, o) => breakOnFile({...look(c(points, o)), memory}) !== null;
+  assert.equal(broke([P(7000, 1), P(7100, 4)]), true);
+  assert.equal(broke([P(7000, 0), P(7100, 7)]), true, "in the candle that broke it");
+  assert.equal(broke([P(7000, 0), P(7100, 8)]), false, "the next candle is a new swing");
+  assert.equal(broke([P(7000, 10), P(7100, 13)]), false);
+  assert.equal(broke([P(7000, 1), P(7100.25, 4)]), false);
+  assert.equal(brokeBefore({...look(c([P(7000, 1), P(7100, 4)])), memory})?.close, turn(6999));
+  delete Object.values(memory.data.breaks)[0].prices;
+  assert.deepEqual([broke(pts), broke([P(7000, 1), P(7100, 4)])], [true, false]);
 }));

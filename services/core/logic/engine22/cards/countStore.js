@@ -12,8 +12,9 @@
 // - The repo file is only a first seed, taken over once by startCounts.js. The newest revision seen is remembered with the breaks, so a lost
 //   file, an old copy or a deploy cannot bring older counts back: the cards then show a problem.
 import fs from "node:fs";
-import {pointsKey} from "./analyseCount.js";
+import {identity} from "./analyseCount.js";
 import {DEFAULT_DIR, writeWhole} from "./cardMemory.js";
+import {samePoints} from "./breakRecord.js";
 import {buildWith, checkChange, checkIdeas, countOnCard, lookAt} from "./checkSave.js";
 import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
 import {brianPartOf, keepsCount, sameSoFar} from "./countPoints.js";
@@ -114,7 +115,7 @@ export function writeStore(io, storePath, doc) {
   try { writeWhole(io, `${storePath}.bak`, out); return null; } catch (err) { return `saved, but the backup copy failed (${err?.code ?? err})`; }
 }
 
-const isBrokenOnFile = (c, rolls, memory) => Array.isArray(c.points) && Object.values(memory.data.breaks).some(b => b.degree === c.degree && b.points === pointsKey(c, rolls));
+const isBrokenOnFile = (c, rolls, memory) => Array.isArray(c.points) && Object.values(memory.data.breaks).some(b => b.degree === c.degree && samePoints(b, identity(c, rolls)));
 /** Save new counts, ideas or a contract change in one step.
  *  change: {by: "owner" | "bot", who, words (owner), saidAz, reason (bot), counts: [{degree, pattern, direction, points, ...} | {degree, blank: true}],
  *           ideas: [{name, prove: {price, contract, side}, kill: {...}, counts: {micro?, submicro?}, boxes: {micro?, submicro?}}, ...] best first,

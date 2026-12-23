@@ -5,7 +5,7 @@ import {azText, azTime, candleOf, utcMs} from "./countFile.js";
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
 import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumberInside, typeIsBrians, wavesInside} from "./shapeRules.js";
-import {DEGREES, DEGREE_NAMES, isIntraday, isPullback, money, rulerWave, startsCorrection, waveText} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, isPullback, money, rulerWave, standsAlone, startsCorrection, waveText} from "./waveNames.js";
 import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 
 const DAY = 24 * 3600000;
@@ -20,6 +20,10 @@ export const countKey = (c, rolls) => {
 
 /** The points alone, whatever the shape is called and whichever card they are on: what a break belongs to (breakRecord.js). */
 export const pointsKey = (c, rolls) => countKey({...c, pattern: null, degree: null}, rolls);
+/** Its prices in their order, without the candles: two candles can print the same high, and naming the other one is no other count. */
+const pricesKey = (c, rolls) => pointsKey({...c, points: c.points.map(p => ({...p, at: null}))}, rolls);
+/** What a break is looked up by: {points, prices, lastMs: the candle of its latest point}. */
+export const identity = (c, rolls) => ({points: pointsKey(c, rolls), prices: pricesKey(c, rolls), lastMs: Math.max(...c.points.map(p => candleOf(p.at) ?? azTime(p.at)?.ms ?? -Infinity))});
 /** The same count read with other limits (zigzag or flat, a diagonal) is another reading. Only Brian may read a broken count again. */
 export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true]);
 
@@ -75,7 +79,7 @@ export function analyse(asCounted, doc, contract, legsInA = null) {
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
   const possibleEnd = count.possibleEnd ? place(count.possibleEnd, contract, doc.rolls) : null;
   const flatNotSeen = legsInA === null && waves.length > 0 && isFlatType(count) && !typeIsBrians(count);
-  return {pts, shape, lines, legsInA, flatNotSeen, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), points: pointsKey(count, doc.rolls), reading: readingKey(count, doc.rolls), forgivenMs: forgivenMs(count), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  return {pts, shape, lines, legsInA, flatNotSeen, bookWarnings: book.warnings, bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), ...identity(count, doc.rolls), reading: readingKey(count, doc.rolls), forgivenMs: forgivenMs(count), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rule 12, as the book has it: five or three smaller waves, by the shape of the bigger wave. Wrong in a bot count is a problem. On Brian's own
@@ -99,21 +103,22 @@ function wrongWay({degree, count, analysis}, wave, name) {
 }
 /** Rules 5, 12 and 17: a card against the card of the wave it belongs to. Returns {problem}, {note}, {note, gone: true: a new look is needed}, or {}.
  *  bigger.broken (rule 24, Minute and up): that count was wrong, so its direction, shape and start say nothing about a Micro or Submicro inside it.
- *  A bot count from before Brian counted the bigger wave again is no mistake when it does not fit the new one: it needs a new look. */
+ *  A count from before Brian counted the bigger wave again is no mistake when it does not fit the new one. A Submicro of the bot inside Micro then
+ *  needs a new look. Micro and Submicro do not go off Minute (Brian, 12/23 14:18): there it is only told. */
 export function familyProblem(small, bigger) {
   const p = small.count.parent;
   if (!p || !bigger?.analysis || bigger.count.blank) return {note: p ? `${DEGREE_NAMES[p.degree]} has no usable count to check against` : "the bigger wave it belongs to is not named"};
   const b = bigger.analysis.shape, mine = small.analysis, name = `${DEGREE_NAMES[p.degree]} ${waveText(p.wave)}`, a = mine.swing, c = bigger.analysis.swing;
   const ruler = a && c && a.from.price === c.from.price && a.to.price === c.to.price ? issue(5, `the boxes are measured on ${DEGREE_NAMES[p.degree]}'s move, not on ${DEGREE_NAMES[small.degree]}'s own`) : null;
-  if (bigger.broken && isIntraday(small.degree)) return ruler ? {problem: ruler} : {note: `${DEGREE_NAMES[p.degree]} has a broken count, so this count is not checked against it`};
-  const older = small.count.madeBy === "bot" && utcMs(small.count.publishFromUtc) < utcMs(bigger.count.publishFromUtc);
-  const misfit = problem => (older ? {note: `${DEGREE_NAMES[p.degree]} was counted again after this count, and now ${problem.text.replace(/^Problem: /, "")}`, gone: true} : {problem});
+  if (bigger.broken && standsAlone(small.degree, p.degree)) return ruler ? {problem: ruler} : {note: `${DEGREE_NAMES[p.degree]} has a broken count, so this count is not checked against it`};
+  const alone = standsAlone(small.degree, p.degree), older = (alone || small.count.madeBy === "bot") && utcMs(small.count.publishFromUtc) < utcMs(bigger.count.publishFromUtc);
+  const misfit = problem => (older ? {note: `${DEGREE_NAMES[p.degree]} was counted again after this count, and now ${problem.text.replace(/^Problem: /, "")}`, gone: !alone, misfit: true} : {problem});
   const wave = b.running?.wave === p.wave ? b.running : b.waves.find(x => x.wave === p.wave);
   const nextUp = DEGREES.indexOf(small.degree) - DEGREES.indexOf(p.degree) === 1;
   const inside = (wave ? wrongWay(small, wave, name) : null) ?? (nextUp ? insideBigger(small, bigger, name) : null);
   if (inside) return misfit(inside);
   if (ruler) return {problem: ruler};
-  if (!wave) return {note: `the ${DEGREE_NAMES[p.degree]} card no longer has ${p.wave === "X2" ? "" : "a "}${waveText(p.wave)}`, gone: true};
+  if (!wave) return {note: `the ${DEGREE_NAMES[p.degree]} card no longer has ${p.wave === "X2" ? "" : "a "}${waveText(p.wave)}`, gone: !alone, misfit: true};
   const start = mine.pts[0];
   if (start.afterMs === null || wave.from.ms === null) return {note: `the start times of this count and ${name} are not both on file`};
   return start.afterMs < wave.from.ms ? misfit(issue(17, `${DEGREE_NAMES[small.degree]} starts before ${name}, the wave it belongs to`, `${azText(start.ms)} and ${azText(wave.from.ms)} Arizona time`)) : {};
