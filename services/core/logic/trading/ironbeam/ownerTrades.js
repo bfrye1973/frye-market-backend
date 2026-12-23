@@ -141,7 +141,7 @@ export function pairTrades(list) {
         prev.qty += n;
       } else {
         trades.push({ contract: c, side: long ? "LONG" : "SHORT", qty: n, entryTimeAz: azIso(lot.timeMs), entryPrice: lot.price, entryOrderId: lot.fill.orderId,
-          exitTimeAz: azIso(f.timeMs), exitPrice: f.price, exitOrderId: f.orderId, exitOrderType: f.orderType, closedBy, pointsEach: r2(pts), open: false, _entry: lot.fill.key, _exit: f.key });
+          exitTimeAz: azIso(f.timeMs), exitPrice: f.price, exitOrderId: f.orderId, exitOrderType: f.orderType, closedBy, pointsEach: r2(pts), open: false, _entry: lot.fill.key, _exit: f.key, _exitMs: f.timeMs });
       }
       roles.set(f.key, closedBy);
       lot.qty -= n; left -= n;
@@ -162,8 +162,13 @@ export function pairTrades(list) {
     t.result = t.open ? "OPEN" : t.pnlUsd > 0 ? "WIN" : t.pnlUsd < 0 ? "LOSS" : "FLAT";
   }
   trades.sort((a, b) => String(a.entryTimeAz ?? "~").localeCompare(String(b.entryTimeAz ?? "~")) || String(a.exitTimeAz ?? "~").localeCompare(String(b.exitTimeAz ?? "~")));
+  const fills = list.map((f) => ({ timeAz: azIso(f.timeMs), timeMs: f.timeMs, side: f.side, qty: f.qty, price: f.price, contract: contractOf(f.exchSym), orderId: f.orderId, orderType: f.orderType, role: roles.get(f.key) || "ENTRY", fromIronbeamNow: f.live }));
+  return { trades, fills, summary: summarize(trades) };
+}
+
+function summarize(trades) {
   const closed = trades.filter((t) => !t.open);
-  const summary = {
+  return {
     trades: closed.length,
     wins: closed.filter((t) => t.result === "WIN").length,
     losses: closed.filter((t) => t.result === "LOSS").length,
@@ -173,8 +178,6 @@ export function pairTrades(list) {
     openQty: trades.filter((t) => t.open).reduce((n, t) => n + t.qty, 0),
     beforeFees: true,
   };
-  const fills = list.map((f) => ({ timeAz: azIso(f.timeMs), side: f.side, qty: f.qty, price: f.price, contract: contractOf(f.exchSym), orderId: f.orderId, orderType: f.orderType, role: roles.get(f.key) || "ENTRY", fromIronbeamNow: f.live }));
-  return { trades, fills, summary };
 }
 
 // Order id -> { type, parentOrderId } from Ironbeam's order list (flattened).
@@ -187,16 +190,27 @@ export function orderTypeMap(orders = []) {
   return m;
 }
 
+// Today (owner Dec 23, 2026): fills are paired over ALL saved fills, the same way as the
+// Journal, so a trade opened yesterday and closed today is one trade (not a fake LONG made of
+// last night's stop-out + this morning's new entry). Today shows the trades CLOSED in today's
+// session (full P/L of the trade), the ones still open, and today's fills.
 export function buildOwnerTrades({ liveFills = [], recordedFills = {}, orders = [], nowMs = Date.now() } = {}) {
   const day = tradingDay(nowMs);
-  const m = mergeFills({ liveFills, recordedFills, day, orderTypes: orderTypeMap(orders) });
-  const out = pairTrades(m.list);
+  const types = orderTypeMap(orders);
+  const m = mergeFills({ liveFills, recordedFills, day, orderTypes: types }); // today only: warnings
+  const allFills = mergeFills({ liveFills, recordedFills, day: { startMs: -Infinity, endMs: Infinity }, orderTypes: types });
+  const paired = pairTrades(allFills.list);
+  const inDay = (ms) => ms !== null && ms !== undefined && ms >= day.startMs && ms < day.endMs;
+  const trades = paired.trades.filter((t) => t.open || inDay(t._exitMs));
+  const out = { trades, fills: paired.fills.filter((f) => inDay(f.timeMs) || (f.timeMs == null && f.fromIronbeamNow)), summary: summarize(trades) };
   const warnings = [];
   if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
   if (m.badRows) warnings.push(`UNREADABLE_FILLS_SKIPPED:${m.badRows}`);
   // Ironbeam's fill list is the current session only: one landing outside today means its time
   // was read wrong. Never drop it silently (Dec 16: nanosecond times dropped every fill).
   if (m.liveOutside) warnings.push(`IRONBEAM_FILLS_OUTSIDE_TODAY:${m.liveOutside}`);
+  for (const t of out.trades) delete t._exitMs;
+  for (const f of out.fills) delete f.timeMs;
   return { session: { startAz: day.startAz, endAz: day.endAz, day: day.label }, ...out, warnings };
 }
 
@@ -213,5 +227,6 @@ export function buildOwnerJournal({ recordedFills = {}, liveFills = [], orderTyp
   if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
   if (m.badRows) warnings.push(`UNREADABLE_FILLS_SKIPPED:${m.badRows}`);
   const firstFill = m.list.find((f) => f.timeMs != null);
+  for (const t of out.trades) delete t._exitMs;
   return { firstFillAz: firstFill ? azIso(firstFill.timeMs) : null, fillCount: m.list.length, trades: out.trades, summary: out.summary, warnings };
 }

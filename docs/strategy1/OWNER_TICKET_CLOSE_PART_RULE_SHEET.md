@@ -40,3 +40,12 @@ Both ask for a confirm first. Nothing is sent without it.
 - Orders go out one at a time. The first refused or unclear answer stops the rest. The ones already sent stay, and each is protected. The page says "PARTLY_SENT" with how many went out, or "may have been sent".
 - The 3-contract cap counts every 1-contract order, including any not yet confirmed.
 - **A target can't be added to a position that's already open** through the API. Ironbeam only links a target to a stop at entry. For those positions, set the target in Ironbeam's own platform, or close by hand.
+
+## Today box pairs trades the same way as the Journal (owner Dec 23 2026, 07:56 AZ)
+- Fills are paired across **all saved fills**, not just today's. So a trade opened yesterday and closed today is one trade, with its real entry, its real exit and its full P/L.
+- Before this fix, last night's stop-out and this morning's new short were joined into a fake "LONG" trade.
+- **Today shows:**
+  - trades **closed** in today's session (4:00 PM yesterday to 3:00 PM today);
+  - trades still open;
+  - today's fills.
+- A trade that opened and closed before today's session is not shown.
