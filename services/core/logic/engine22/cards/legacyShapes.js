@@ -16,7 +16,7 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
     contractGuard: {status: "OK", anchorContract: contract, barContract: contract}, cardStatus: c.status};
   if (c.status === "PROBLEM") return {...base, stage: "CARD_PROBLEM", status: "PROBLEM", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — ${c.problem.text}`, problem: c.problem, alertNeeded: true, ownerCountStatus: null};
   if (c.status === "NO_COUNT") return {...base, stage: "NO_OWNER_COUNT", status: "NO_OWNER_COUNT", headline: `${DEGREE_NAMES[c.degree]} — no count`};
-  const usable = c.status === "RUNNING" || c.status === "DONE";
+  const usable = c.settled === true;
   const b = c.broken ?? null, dead = b ? {closeUtc: b.closeAtUtc, close: b.close, line: b.price} : null;
   if (!c.wave) return {...base, activeWave: readerWave(b.wave), direction: b.direction, stage: `${readerWave(b.wave)}_${b.direction}_COUNT_BROKEN`, status: "COUNT_DEAD", ownerCountStatus: "INVALIDATED_CONFIRMED", headline: `${DEGREE_NAMES[c.degree].toUpperCase()} — COUNT BROKEN`, countDead: dead, broken: b, ideas: c.ideas ?? null};
   const pub = c.publishFromUtc, w = Object.fromEntries((c.waves ?? []).map(x => [x.wave, x])), pt = p => point(p, contract, pub), active = readerWave(c.wave);
@@ -29,7 +29,7 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
   const wrong = lineOf(c.wrongIf, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
   const up = c.waves.length ? c.waves[0].direction === "UP" : c.direction === "UP";
   return {
-    ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${c.status}`, status: usable ? c.status : c.status === "NOT_PROVEN" ? "NOT_PROVEN" : "PROVEN_BY_PRICE", ownerCountStatus: usable ? "CURRENT" : "INVALIDATED_CONFIRMED",
+    ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED"}`, status: usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED", ownerCountStatus: usable ? "CURRENT" : "INVALIDATED_CONFIRMED",
     headline: c.text.split("\n")[0], parentDegree: c.parent?.degree ?? null, parentWave: c.parent ? readerWave(c.parent.wave) : null, parentLabel: c.parent ? `${DEGREE_NAMES[c.parent.degree].toUpperCase()} ${readerWave(c.parent.wave)}` : null, levels,
     waves: [...c.waves, ...(c.running ? [c.running] : [])].map(x => ({wave: x.wave, mark: x.wave, direction: x.direction, from: pt(x.from), to: x.to ? pt(x.to) : null, status: x.to ? "COMPLETE" : "DEVELOPING"})),
     ...(c.ruler ? {ruler: {degree: c.degree, from: {price: c.ruler.from, displayPrice: c.ruler.from}, to: {price: c.ruler.to, displayPrice: c.ruler.to}, length: c.ruler.points, contract, label: `measured on ${c.ruler.name}, ${money(c.ruler.points)} points`}} : {}),
@@ -51,7 +51,7 @@ export function legacyPacks(pack, {stopLine = null} = {}) {
   const card = d => legacyCard(pack.cards[d], o);
   // Trader View and Engine 6's advice read wave and direction from this pack without looking at ownerCountStatus, so a count that is broken or
   // not proven gives them no wave at all.
-  const road = d => { const c = card(d); return c.settled || !c.activeWave ? c : {...c, activeWave: null, direction: null, stage: pack.cards[d].status === "BROKEN" ? "COUNT_BROKEN" : "COUNT_NOT_PROVEN", levels: []}; };
+  const road = d => { const c = card(d); return c.settled || !c.activeWave ? c : {...c, activeWave: null, direction: null, stage: {BROKEN: "COUNT_BROKEN", NOT_PROVEN: "COUNT_NOT_PROVEN"}[pack.cards[d].status] ?? "COUNT_NOT_CHECKED", levels: []}; };
   return {
     ownerNov29LowerDegree: {schema: "engine22.ownerNov29LowerDegreeResearch.v1", source: "engine22.waveCards.v1", anchorSource: "OWNER_ANCHORS_FILE", anchorSourceErrors: [], ...Object.fromEntries(LOWER.map(d => [d, card(d)])),
       contractGuard: {status: "OK", anchorContract: pack.contract ?? null, barContract: pack.contract ?? null}, ...flags},

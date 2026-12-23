@@ -132,3 +132,28 @@ test("a contract change with the memory kept: the furthest price is converted on
     }
   }
 });
+
+test("candles missing in the middle: the card says where, and it is not settled, also after a restart; a late candle closes the hole", t => {
+  const {run} = setup(t), all = bars(20, 40), some = all.filter((_, i) => i < 5 || i > 12);
+  const c = run(some, 41).cards.submicro;
+  assert.deepEqual([c.status, c.settled, c.checkedSince.wholeWave, c.checkedSince.holes.map(h => h.candles)], ["RUNNING", false, false, [8]]);
+  assert.match(c.text, /NOT CHECKED: 8 candles are missing between .* A close past the wrong-if line could be hiding there/);
+  assert.match(c.notSettledBecause.join(), /8 candles are missing/);
+  forgetProcessMemory();
+  const later = run(bars(36, 60), 61).cards.submicro; // the hole is long out of the window
+  assert.deepEqual([later.settled, later.checkedSince.holes.map(h => h.candles)], [false, [8]]);
+  const filled = run(bars(20, 61), 62).cards.submicro;
+  assert.deepEqual([filled.settled, filled.checkedSince.wholeWave, filled.checkedSince.holes], [true, true, []]);
+  const legacy = run(some, 41, {memoryPath: null}).todayShapes.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([legacy.ownerCountStatus, legacy.stage, legacy.levels.every(l => l.displayOnly)], ["INVALIDATED_CONFIRMED", "W5_UP_NOT_CHECKED", true]);
+});
+test("a feed outage longer than the candle window, and candles that stopped or are in the wrong contract: not settled", t => {
+  const {run} = setup(t);
+  assert.equal(run(bars(20, 40), 41).cards.submicro.settled, true);
+  const p = run(bars(60, 80), 81).cards.submicro;
+  assert.deepEqual([p.settled, p.checkedSince.holes.length], [false, 1]);
+  const {run: run2} = setup(t);
+  run2(bars(20, 30), 31);
+  assert.equal(run2(bars(20, 30), 36).cards.submicro.settled, false, "no new candle for 50 minutes");
+  assert.equal(run2(bars(20, 40), 41, {barContract: "ESZ6"}).cards.submicro.settled, false);
+});

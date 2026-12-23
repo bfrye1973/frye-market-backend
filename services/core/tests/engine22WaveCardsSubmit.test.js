@@ -89,7 +89,7 @@ test("Broken Count Rule: the bot sends ideas; both cards show the best one as NO
     assert.deepEqual([c.status, c.settled, c.idea.rank, c.idea.proveLine.price, c.idea.killLine.price, c.ideas.list.length], ["NOT_PROVEN", false, 1, 7406.5, 7353.75, 2]);
     assert.match(c.text, /NOT PROVEN/);
   }
-  assert.deepEqual(p.notSettled, ["micro", "submicro"]);
+  assert.deepEqual(p.notSettled.filter(d => p.cards[d].status !== "RUNNING"), ["micro", "submicro"]);
   assert.deepEqual([p.cards.micro.wave, p.cards.submicro.wave], ["B", "C"]);
 });
 test("a NOT PROVEN card gives today's readers no usable count and no box", t => {

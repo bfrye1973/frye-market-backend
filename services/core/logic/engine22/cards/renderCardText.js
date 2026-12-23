@@ -16,6 +16,7 @@ function wavePart(c) {
     out.push(c.nextBox ? `Next box: ${money(c.nextBox.price)}${gap(c.nextBox)}` : "All boxes are touched.");
     if (!c.checkedSince.wholeWave) out.push(c.checkedSince.fromUtc ? `Touches checked since ${azHm(c.checkedSince.fromUtc)} AZ, not from the start of the wave.` : "No candles since this wave started yet.");
   } else if (c.running?.wave === "1") out.push("No boxes while wave 1 is running.");
+  for (const h of c.checkedSince.holes) out.push(`NOT CHECKED: ${h.candles} candle${h.candles === 1 ? " is" : "s are"} missing between ${azHm(h.fromUtc)} and ${azHm(h.toUtc)} AZ. A close past the wrong-if line could be hiding there.`);
   out.push(`Wrong if: ${close(c.wrongIf)}`);
   if (c.limit) out.push(`Also breaks if: ${close(c.limit)} (${c.limit.what})`);
   if (c.expectedNext) out.push(`Next: wave ${c.expectedNext.wave} ${c.expectedNext.direction}`);

@@ -15,6 +15,7 @@ import {createHash} from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {joinSeen} from "./coverage.js";
 import {waveInContract} from "./waveProgress.js";
 
 export const MEMORY_SCHEMA = "engine22.waveCardMemory.v1";
@@ -31,7 +32,7 @@ export function defaultMemoryPath(env = process.env, exists = fs.existsSync) {
   return exists(DEFAULT_DIR) ? DEFAULT_PATH : null;
 }
 const earlier = (a, b) => (!a ? b : !b ? a : (a.closeAtUtc ?? a.atUtc) <= (b.closeAtUtc ?? b.atUtc) ? a : b);
-const lastLook = w => w.checkedToUtc ?? "";
+const lastLook = w => w.seen?.at(-1)?.[1] ?? 0;
 /** Two records of one wave, both in the contract of the later one: prices from before and after a contract change must never be compared as
  *  they are. Without the contract list the later record stands, and only the fact that a box was touched is taken from the other. */
 function sameContract(a, b, rolls) {
@@ -47,8 +48,8 @@ function mergeWave(x, y, rolls) {
   const touches = {...a.touches};
   for (const [k, v] of Object.entries(b.touches ?? {})) touches[k] = earlier(touches[k], v);
   const further = !a.furthest ? b.furthest : !b.furthest ? a.furthest : (a.up ? a.furthest.price >= b.furthest.price : a.furthest.price <= b.furthest.price) ? a.furthest : b.furthest;
-  return {...a, touches, furthest: further ?? null, wholeWave: a.wholeWave === true || b.wholeWave === true, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
-    checkedFromUtc: [a.checkedFromUtc, b.checkedFromUtc].filter(Boolean).sort()[0] ?? null, checkedToUtc: [a.checkedToUtc, b.checkedToUtc].filter(Boolean).sort().at(-1) ?? null};
+  return {...a, touches, furthest: further ?? null, wickOnly: {...a.wickOnly, ...b.wickOnly}, wicks: {...b.wicks, ...a.wicks},
+    seen: joinSeen([...(a.seen ?? []), ...(b.seen ?? [])])};
 }
 export function mergeMemory(a, b, rolls = null) {
   const out = empty();

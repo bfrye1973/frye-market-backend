@@ -107,10 +107,18 @@ function oneCard(it, {items, cards, ideas, market}) {
     return state.broken ? brokenCard(it, state, ideas ?? null, market) : countCard({degree, count, analysis: it.analysis, state, ...market, above: biggerLimits(count, d => items[d])});
   } catch (err) { return problemCard(degree, issue(9, "the card script failed on this count", String(err?.message ?? err)), count); }
 }
-/** Who made the count, when it was looked at, and whether it may be read as THE count (never a broken, not proven or problem card). */
+/** Why this card may not be read as THE count, or []. A broken, not proven or problem card never may; nor may one whose lines are not being
+ *  checked, because a close past them could be hiding. */
+function notSettledBecause(card, candleNote) {
+  if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
+  const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
+  return [...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []), ...(candleNote ? [candleNote] : [])];
+}
+/** Who made the count, when it was looked at, and whether it is settled. */
 function label(card, {count, familyNote, refused}, {now, contract, last, candleNote, zones}) {
   const about = count ? {countId: count.id ?? null, madeBy: count.madeBy ?? null, publishFromUtc: count.publishFromUtc ?? null, parent: count.parent ?? null, words: count.words ?? null, saidAz: count.saidAz ?? null} : {};
-  return {...card, ...about, settled: card.status === "RUNNING" || card.status === "DONE", asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote},
+  const why = notSettledBecause(card, candleNote);
+  return {...card, ...about, settled: why.length === 0, notSettledBecause: why, asOf: {price: now, contract, lastCandleCloseUtc: last ? iso(last.t + CANDLE_MS) : null, note: candleNote},
     zonesAvailable: Boolean(zones), ...(familyNote ? {notChecked: [...(card.notChecked ?? []), familyNote]} : {}), ...(refused.length ? {refusedCounts: refused} : {}), ...SAFE};
 }
 

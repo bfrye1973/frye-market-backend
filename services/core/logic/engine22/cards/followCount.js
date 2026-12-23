@@ -1,11 +1,21 @@
 // Engine 22 wave cards: one count followed through the finished candles and the memory: broken or not, green boxes, warnings.
 import {issue} from "./analyseCount.js";
 import {CANDLE_MS} from "./candles.js";
-import {candlesFor, checkLine, closedPast} from "./lines.js";
+import {utcMs} from "./countFile.js";
+import {holes} from "./coverage.js";
+import {candlesFor, checkLine, closedPast, floorCandle} from "./lines.js";
 import {convertPrice} from "./priceFrame.js";
 import {flip, money} from "./waveNames.js";
 import {emptyWave, followWave, waveInContract} from "./waveProgress.js";
 
+/** Where the lines and boxes of the running wave were really checked. From the start of the wave is what we want to know; from the moment the
+ *  count went in is what must have no holes, because until then the one who made it had looked at the chart. */
+function checkedSince({seen}, start, {count, last, missingBetween}) {
+  const to = last ? last.t + CANDLE_MS : null, began = start.afterMs === null ? null : floorCandle(start.afterMs) + CANDLE_MS;
+  if (to === null || began === null) return {wholeWave: false, fromUtc: null, toUtc: null, holes: []};
+  const since = Math.max(began, floorCandle(Math.max(utcMs(count.publishFromUtc) ?? 0, utcMs(count.confirmedAtUtc) ?? 0)));
+  return {wholeWave: seen.length > 0 && holes(seen, began, to, missingBetween).length === 0, fromUtc: seen.length ? new Date(seen[0][0]).toISOString() : null, toUtc: seen.length ? new Date(seen.at(-1)[1]).toISOString() : null, holes: holes(seen, since, to, missingBetween)};
+}
 /** Follow one count through the candles and the memory. Returns {problem}, or the state the card shows. */
 export function follow({count, analysis: a, memory, candles, missingBetween, contract, rolls, evalMs}) {
   const mine = candles.filter(c => c.t >= a.candlesFromMs), rec0 = waveInContract(memory.data.waves[a.key], contract, rolls);
@@ -42,5 +52,5 @@ export function follow({count, analysis: a, memory, candles, missingBetween, con
   if (broken && !memory.data.breaks[a.key]) memory.data.breaks[a.key] = broken;
   if (!broken) for (const l of live) if (rec.wicks[l.id]) warnings.push(`A candle wicked past ${l.id === "WRONG_IF" ? "the wrong-if line" : l.what} ${money(l.price)} (${money(rec.wicks[l.id].price)}) and closed back. The count is still good.`);
   if (broken) broken = {...broken, price: convertPrice(broken.price, broken.contract, contract, rolls), close: convertPrice(broken.close, broken.contract, contract, rolls), contract};
-  return {rec, broken, warnings};
+  return {rec, broken, warnings, checked: checkedSince(rec, start, {count, last: candles.at(-1), missingBetween})};
 }
