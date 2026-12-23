@@ -81,10 +81,15 @@ test("a flat whose kind is not said: at least 90%, C past A when B stayed inside
   shape(abc("FLAT"), {good: [[1100, 1000, 1092], [1100, 1000, 1120], [1100, 1000, 1092, 990]], wrong: [[[1100, 1000, 1080], /came back 80\.0%/], [[1100, 1000, 1092, 1001], /wave C did not pass/]]});
   both(way => { for (const by of ["bot", "owner"]) { const c = show(abc("FLAT"), [1100, 1000, 1120, 1002], {by, way}); assert.equal(c.status, "DONE"); assert.match(c.warnings.join(), /That is a running flat: rare/); } });
 });
-test("double three: X stays short of the start of W; Y short of the end of W is a warning for the bot too", () => {
+test("double three: X stays short of the start of W; Y passes the end of W", () => {
   const wxy = {pattern: "W-X-Y"};
-  shape(wxy, {good: [[1100, 1000, 1080], [1100, 1000, 1100], [1100, 1000, {wick: 1103}], [1100, 1000, 1080, 990]], wrong: [[[1100, 1000, 1103], /wave X went past the start of wave W/]]});
-  both(way => { for (const by of ["bot", "owner"]) { const c = show(wxy, [1100, 1000, 1080, 1004], {by, way}); assert.equal(c.status, "DONE"); assert.match(c.warnings.join(), /Wave Y did not pass the end of wave W/); } });
+  shape(wxy, {good: [[1100, 1000, 1080], [1100, 1000, 1100], [1100, 1000, {wick: 1103}], [1100, 1000, 1080, 990]], wrong: [[[1100, 1000, 1103], /wave X went past the start of wave W/],
+    [[1100, 1000, 1080, 1004], /wave Y did not pass the end of wave W .*, and in a W-X-Y it does/], [[1100, 1000, 1080, 1000], /wave Y did not pass the end/]]});
+  shape({pattern: "W-X-Y-X-Z"}, {wrong: [[[1100, 1000, 1080, 1004], /wave Y did not pass the end of wave W/]]});
+  both(way => { for (const [tail, missing] of [[1010, true], [990, false]]) { // while Y runs it is only not there yet
+    const c = show(wxy, [1100, 1000, 1080], {way, tail});
+    assert.deepEqual([c.status, c.settled, c.lookFor.some(l => /Wave Y must pass the end of wave W .* not there yet/.test(l))], ["RUNNING", true, missing]);
+  } });
 });
 test("triple three: the second X stays short of the start of Y, and has a name of its own", () => {
   shape({pattern: "W-X-Y-X-Z"}, {good: [[1100, 1000, 1080, 980, 1070], [1100, 1000, 1080, 980, 1070, 950]], wrong: [[[1100, 1000, 1080, 980, 1085], /the second wave X went past the start of wave Y/]]});
@@ -97,6 +102,17 @@ test("triangle: every leg smaller, or every leg bigger; B may pass the start of 
   // b past the start of a: inside a wave 4 that is also past the start of wave 4, which breaks the bigger count (Brian's wrong-if rule).
   shape(t, {good: [[1100, 1000, 1115, 1010, 1095, 1020], [1100, 1000, 1120, 980, 1150, 950]],
     wrong: [[[1100, 1000, 1120, 980, 1100], /leg d is not bigger than leg c/], [[1100, 1000, 1120, 980, 1150, 985], /leg e is not bigger than leg d/]]});
+});
+test("legs whose highs and lows all go one way are not a triangle: said in plain words, W-X-Y named; every real triangle still passes", () => {
+  const t = {pattern: "a-b-c-d-e"}, climb = /The highs \(.*\) and the lows \(.*\) are all (climbing|falling), .* so this is not a triangle\. Check a double three \(W-X-Y\) first/;
+  shape(t, {wrong: [[[1100, 1000, 1080, 980], climb], [[1100, 1000, 1080, 980, 1060], climb], [[1100, 1000, 1080, 980, 1060, 960], climb]]});
+  shape(t, {good: [
+    [1100, 1000, 1080, 1015, 1060, 1025],                              // shrinking
+    [1100, 1000, 1080, 1015, 1080, 1030], [1100, 1000, 1080, 1015, 1079.5, 1030], // barrier: b and d end at about the same level
+    [1100, 1000, 1115, 1010, 1095, 1020],                              // running
+    [1100, 1000, 1120, 980, 1150, 950],                                // widening
+    [1100, 1000, 1080, {wick: 997}, 1070, 1010], [1100, 1000, 1080, {wick: 997}]]}); // leg c only wicked past the end of a
+  both(way => assert.doesNotMatch(show(t, [1100, 1000, 1080, 996, 1090], {way}).text, /not a triangle/, "highs one way, lows the other: wrong for another reason"));
 });
 test("a triangle is only allowed in wave 4, B, X or Y", () => {
   both(way => {

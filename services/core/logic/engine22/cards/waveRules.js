@@ -82,7 +82,7 @@ export function countLines(count, shape) {
   const book = wave => { const l = bookLine(wave, w, count); return l && l.price !== null ? l : null; };
   for (const x of shape.waves) {
     const b = book(x.wave);
-    if (b && x.to.price !== null && beyond(x.to.price, b.price, b.side === "ABOVE" ? 1 : -1)) (isBrians(count, x.wave) ? finishedWarn : finished).push({...b, end: x.to.price, fromMs: x.from.afterMs, toMs: x.to.afterMs, brokenWords: bookBrokenWords(b)});
+    if (b && x.to.price !== null && beyond(x.to.price, b.price, b.side === "ABOVE" ? 1 : -1)) (isBrians(count, x.wave) ? finishedWarn : finished).push({...b, end: x.to.price, fromMs: x.from.afterMs, toMs: x.to.afterMs, brokenWords: bookBrokenWords(b, shape)});
     const l = limitFor(x.wave, w, opts);
     if (l && (l.price === null || x.to.price === null)) { notRun.push(`wave ${x.wave} against ${l.what}: an old price is not on file`); continue; }
     if (!l) continue;

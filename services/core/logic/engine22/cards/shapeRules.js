@@ -57,9 +57,20 @@ export function insideWords(count, wave) {
 export const oldPageAgrees = (count, wave) => wavesInside(count, wave) === (/^[135]$/.test(wave) ? 5 : 3) && ["1-5", "A-B-C"].includes(count.pattern);
 
 // ---- how far a wave may go ----
+const past = (price, line, dir) => (price - line) * dir > 0;
 const size = w => (w?.to && w.from.price !== null && w.to.price !== null ? Math.abs(w.to.price - w.from.price) : null);
 const BOOK_BROKEN = Object.freeze({X_LIMIT: "wave X went past the start of wave W", X2_LIMIT: "the second wave X went past the start of wave Y", REGULAR_B_LIMIT: "wave B went past the start of wave A, so it is not a regular flat"});
-export const bookBrokenWords = l => BOOK_BROKEN[l.id] ?? `leg ${l.limited} is bigger than the leg before it, and in this triangle every leg is smaller`;
+/** The words for a finished wave that closed past the book's line. */
+export const bookBrokenWords = (l, {waves}) => BOOK_BROKEN[l.id] ?? `leg ${l.limited} is bigger than the leg before it, and in this triangle every leg is smaller${climbing(waves)}`;
+/** Legs whose highs AND lows all go the same way are no triangle (Brian's chart, 12/23 11:37): a triangle squeezes in (leg c stays inside the end of
+ *  a) or widens out (leg b passes the start of a). Only asked where a leg already closed past its line, so a wick never makes a triangle wrong. */
+function climbing(legs) {
+  if (legs.length < 3 || legs.some(l => l.from.price === null || l.to.price === null)) return "";
+  const dir = signOf(legs[0].direction), ends = [legs[0].from, ...legs.map(l => l.to)].map(p => p.price), sides = [1, 0].map(k => ends.filter((_, i) => i % 2 === k));
+  if (!sides.every(s => s.every((p, i) => i === 0 || past(p, s[i - 1], dir)))) return "";
+  const [highs, lows] = (dir > 0 ? sides : [...sides].reverse()).map(s => s.map(money).join(", "));
+  return `. The highs (${highs}) and the lows (${lows}) are all ${dir > 0 ? "climbing" : "falling"}, and a triangle squeezes in or widens out, so this is not a triangle. Check a double three (W-X-Y) first`;
+}
 /** The book's line for a wave, or null. `w` = the waves by name. Against the pattern a wave may not pass where the one before it began. */
 export function bookLine(wave, w, {pattern, direction, correction}) {
   const line = (id, from, up, what) => (from ? {id, limited: wave, price: from.price, side: up ? "ABOVE" : "BELOW", what} : null), rising = direction === "UP";
@@ -75,7 +86,6 @@ export function bookLine(wave, w, {pattern, direction, correction}) {
 }
 
 // ---- what a finished wave must have done ----
-const past = (price, line, dir) => (price - line) * dir > 0;
 /** [{wave, text, warnOnly?}] about finished waves, and about the place of a triangle (wave: null). */
 export function endFindings(count, {waves}) {
   const w = Object.fromEntries(waves.map(x => [x.wave, x])), dir = signOf(count.direction), type = typeOf(count), out = [], add = (wave, text, o = {}) => out.push({wave, text, ...o});
@@ -91,7 +101,7 @@ export function endFindings(count, {waves}) {
       if (over && type.cPasses === false) add("C", `wave C passed ${end}, and in a running flat it stops short of it`);
     }
   }
-  if (size(w.W) !== null && size(w.Y) !== null && !past(w.Y.to.price, w.W.to.price, dir)) add("Y", `wave Y did not pass the end of wave W ${money(w.W.to.price)}. It normally does`, {warnOnly: true});
+  if (size(w.W) !== null && size(w.Y) !== null && !past(w.Y.to.price, w.W.to.price, dir)) add("Y", `wave Y did not pass the end of wave W ${money(w.W.to.price)}, and in a ${count.pattern} it does`);
   if (count.pattern === TRIANGLE) {
     const l = ["a", "b", "c", "d", "e"].map(n => size(w[n]));
     if (l[0] !== null && l[1] > l[0] && l[2] > l[1]) for (const i of [3, 4]) // three legs, each bigger: so must the rest be
