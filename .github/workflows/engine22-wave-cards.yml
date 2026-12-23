@@ -1,0 +1,25 @@
+name: Engine 22 Wave Cards (one card builder)
+# The card builder rule sheet, rules 1 to 18, the memory of broken counts, the switch, and that today's readers can still read the cards.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine22/**"
+      - "services/core/logic/engine3/v7/sourceEngine22.js"
+      - "services/core/logic/engine3/v8/ai/microCard.js"
+      - "services/core/logic/engine29/v2/readSubmicroLevels.js"
+      - "services/core/data/engine22/**"
+      - "services/core/data/es-smz-manual-zones.txt"
+      - "services/core/tests/engine22WaveCards*.test.js"
+      - ".github/workflows/engine22-wave-cards.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test services/core/tests/engine22WaveCards.test.js services/core/tests/engine22WaveCardsMemory.test.js services/core/tests/engine22WaveCardsSwitch.test.js services/core/tests/engine22CardReadersGuard.test.js
