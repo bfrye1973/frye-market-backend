@@ -37,7 +37,7 @@
    "direction": "UP",
    "points": [
     {"price": 2440, "contract": "ESZ6", "at": null, "note": "day not on file"},
-    {"price": 4806, "contract": "ESZ6", "at": null, "note": "day not on file"},
+    {"price": 4807, "contract": "ESZ6", "at": "2022-01-04", "note": "Brian confirmed 4807 (not 4806) on 2026-11-30"},
     {"price": null, "note": "wave 2 low not on file in this price frame"},
     {"price": 7885, "contract": "ESZ6", "at": "2026-10-07"},
     {"price": 6899, "contract": "ESZ6", "at": "2026-11-20 14:00"}
@@ -251,7 +251,7 @@
    "direction": "UP",
    "points": [
     {"price": 2440, "contract": "ESH7", "at": null, "note": "day not on file; continuous chart"},
-    {"price": 4806, "contract": "ESH7", "at": null, "note": "day not on file; continuous chart"},
+    {"price": 4807, "contract": "ESH7", "at": "2022-01-04", "note": "continuous chart; Brian confirmed 4807 (not 4806) on 2026-11-30"},
     {"price": null, "note": "wave 2 low not on file in this price frame"},
     {"price": 7968.75, "contract": "ESH7", "at": "2026-10-14", "note": "continuous chart"},
     {"price": 6922.25, "contract": "ESH7", "at": "2026-12-15 18:40"}
@@ -395,7 +395,7 @@
     {"price": 7276.75, "contract": "ESH7", "at": "2026-12-17 14:00"}
    ],
    "lastMove": {
-    "from": {"price": 7100.5, "contract": "ESH7", "at": null, "note": "time not on file"},
+    "from": {"price": 7100.5, "contract": "ESH7", "at": "2026-12-17 06:50"},
     "to": {"price": 7276.75, "contract": "ESH7", "at": "2026-12-17 14:00"},
     "label": "Submicro wave 5",
     "finished": "1-5"

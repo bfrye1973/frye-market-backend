@@ -366,3 +366,9 @@ test("the bot may take Brian's count further when he left the turns of the last 
   const bare = {...SUB, lastMove: {from: A1, to: B3, label: "the move up"}}, {bot} = afterBrian(t, owner({counts: {micro: MICRO, submicro: bare}}));
   assert.equal(bot({submicro: {...bare, points: [B3, LOW]}}, {submicro: B_BOXES}).reasons, undefined);
 });
+test("the starting counts use the Primary wave 1 top Brian confirmed (the owner file says which), and no known time is missing", () => {
+  const anchors = JSON.parse(fs.readFileSync(new URL("../data/engine22/owner-anchors.json", import.meta.url), "utf8")), all = v => (v && typeof v === "object" ? [v, ...Object.values(v).flatMap(all)] : []);
+  const top = all(anchors).find(a => a.sourceId === "OWNER_20261129_PRIMARY_REF_4807").price, {counts} = JSON.parse(fs.readFileSync(COUNT_FILE, "utf8"));
+  assert.deepEqual(counts.filter(c => c.degree === "primary").map(c => c.points[1].price), [top, top]);
+  assert.equal(counts.find(c => c.id === "submicro-20261217").lastMove.from.at, "2026-12-17 06:50");
+});
