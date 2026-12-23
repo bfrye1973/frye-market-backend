@@ -220,3 +220,13 @@ test("Dec 23: a trade opened AND closed yesterday is not in Today", () => {
   assert.equal(out.trades.length, 0);
   assert.equal(out.summary.trades, 0);
 });
+
+test("Dec 23 review: exit fill from Ironbeam with no time still counts today; open lot from before today warns", () => {
+  const recorded = { a: fill("a", "SELL", 1, 1070, "2099-03-03T13:15:00", "S1"), z: fill("z", "SELL", 1, 1050, "2099-03-01T09:00:00", "OLD") };
+  const live = [{ fillId: "x", side: "BUY", fillQuantity: 1, fillPrice: 1060, orderId: "T1", exchSym: SYM }];
+  const out = buildOwnerTrades({ liveFills: live, recordedFills: recorded, nowMs: AZ("2099-03-04T07:56:00") });
+  // FIFO: the old lot (1050) closes first at 1060 -> shown, since the exit is today's (no time, live).
+  assert.equal(out.trades.filter((t) => !t.open).length, 1);
+  assert.ok(out.warnings.some((w) => w.startsWith("OPEN_FROM_BEFORE_TODAY:1")));
+  assert.equal(out.trades.some((t) => "_entryMs" in t || "_exitLiveNoTime" in t), false);
+});

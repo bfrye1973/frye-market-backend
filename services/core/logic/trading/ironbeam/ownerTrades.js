@@ -141,7 +141,7 @@ export function pairTrades(list) {
         prev.qty += n;
       } else {
         trades.push({ contract: c, side: long ? "LONG" : "SHORT", qty: n, entryTimeAz: azIso(lot.timeMs), entryPrice: lot.price, entryOrderId: lot.fill.orderId,
-          exitTimeAz: azIso(f.timeMs), exitPrice: f.price, exitOrderId: f.orderId, exitOrderType: f.orderType, closedBy, pointsEach: r2(pts), open: false, _entry: lot.fill.key, _exit: f.key, _exitMs: f.timeMs });
+          exitTimeAz: azIso(f.timeMs), exitPrice: f.price, exitOrderId: f.orderId, exitOrderType: f.orderType, closedBy, pointsEach: r2(pts), open: false, _entry: lot.fill.key, _exit: f.key, _exitMs: f.timeMs, _exitLiveNoTime: f.timeMs == null && f.live });
       }
       roles.set(f.key, closedBy);
       lot.qty -= n; left -= n;
@@ -152,7 +152,7 @@ export function pairTrades(list) {
   for (const [c, q] of lots) {
     for (const lot of q) {
       trades.push({ contract: c, side: lot.side === "BUY" ? "LONG" : "SHORT", qty: lot.qty, entryTimeAz: azIso(lot.timeMs), entryPrice: lot.price, entryOrderId: lot.fill.orderId,
-        exitTimeAz: null, exitPrice: null, exitOrderId: null, exitOrderType: null, closedBy: null, pointsEach: null, open: true });
+        exitTimeAz: null, exitPrice: null, exitOrderId: null, exitOrderType: null, closedBy: null, pointsEach: null, open: true, _entryMs: lot.timeMs });
     }
   }
   for (const t of trades) {
@@ -201,7 +201,10 @@ export function buildOwnerTrades({ liveFills = [], recordedFills = {}, orders = 
   const allFills = mergeFills({ liveFills, recordedFills, day: { startMs: -Infinity, endMs: Infinity }, orderTypes: types });
   const paired = pairTrades(allFills.list);
   const inDay = (ms) => ms !== null && ms !== undefined && ms >= day.startMs && ms < day.endMs;
-  const trades = paired.trades.filter((t) => t.open || inDay(t._exitMs));
+  // A live Ironbeam fill with no time is from today's session (Ironbeam lists the current session only).
+  const trades = paired.trades.filter((t) => t.open || inDay(t._exitMs) || t._exitLiveNoTime);
+  // An open lot from before today's session usually means an exit fill was never recorded.
+  const oldOpen = trades.filter((t) => t.open && t._entryMs != null && t._entryMs < day.startMs);
   const out = { trades, fills: paired.fills.filter((f) => inDay(f.timeMs) || (f.timeMs == null && f.fromIronbeamNow)), summary: summarize(trades) };
   const warnings = [];
   if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
@@ -209,7 +212,8 @@ export function buildOwnerTrades({ liveFills = [], recordedFills = {}, orders = 
   // Ironbeam's fill list is the current session only: one landing outside today means its time
   // was read wrong. Never drop it silently (Dec 16: nanosecond times dropped every fill).
   if (m.liveOutside) warnings.push(`IRONBEAM_FILLS_OUTSIDE_TODAY:${m.liveOutside}`);
-  for (const t of out.trades) delete t._exitMs;
+  if (oldOpen.length) warnings.push(`OPEN_FROM_BEFORE_TODAY:${oldOpen.reduce((n, t) => n + t.qty, 0)}_CHECK_IRONBEAM_POSITION`);
+  for (const t of out.trades) { delete t._exitMs; delete t._exitLiveNoTime; delete t._entryMs; }
   for (const f of out.fills) delete f.timeMs;
   return { session: { startAz: day.startAz, endAz: day.endAz, day: day.label }, ...out, warnings };
 }
@@ -227,6 +231,6 @@ export function buildOwnerJournal({ recordedFills = {}, liveFills = [], orderTyp
   if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
   if (m.badRows) warnings.push(`UNREADABLE_FILLS_SKIPPED:${m.badRows}`);
   const firstFill = m.list.find((f) => f.timeMs != null);
-  for (const t of out.trades) delete t._exitMs;
+  for (const t of out.trades) { delete t._exitMs; delete t._exitLiveNoTime; delete t._entryMs; }
   return { firstFillAz: firstFill ? azIso(firstFill.timeMs) : null, fillCount: m.list.length, trades: out.trades, summary: out.summary, warnings };
 }
