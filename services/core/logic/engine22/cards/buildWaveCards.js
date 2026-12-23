@@ -130,12 +130,26 @@ function follow({count, analysis: a, memory, candles, missingBetween, contract, 
   return {rec, broken, warnings};
 }
 
-/** The boxes with their marks. A box past a line the wave may not close past stays visible, marked "not allowed". */
-function levelsOf(a, rec, zones, wave) {
-  const limit = a.lines.limit;
+/** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
+ *  go where Micro B may not go. get(degree) = {count, analysis} of a bigger wave, or null. */
+function biggerLimits(count, get) {
+  const out = [];
+  for (let c = count, i = 0; c?.parent && i < DEGREES.length; i++) {
+    const up = get(c.parent.degree), run = up?.analysis?.shape.running;
+    if (!run || run.wave !== c.parent.wave) break;
+    const l = up.analysis.lines.limit;
+    if (l) out.push({...l, what: `${l.what}, the limit of ${DEGREE_NAMES[c.parent.degree]} wave ${run.wave}`});
+    c = up.count;
+  }
+  return out;
+}
+/** The boxes with their marks. A box past a line this wave, or the bigger wave it is part of, may not close past stays visible, marked
+ *  "not allowed". */
+function levelsOf(a, rec, zones, wave, above) {
+  const own = a.lines.limit;
   return a.boxes.map(b => {
-    const t = rec.touches[String(b.ratio)] ?? null, notAllowed = Boolean(limit && closedPast(b.price, limit));
-    return {ratio: b.ratio, price: b.price, touched: Boolean(t), touch: t, isLimit: Boolean(limit && b.price === limit.price),
+    const t = rec.touches[String(b.ratio)] ?? null, limit = own && closedPast(b.price, own) ? own : above.find(l => closedPast(b.price, l)) ?? null, notAllowed = Boolean(limit);
+    return {ratio: b.ratio, price: b.price, touched: Boolean(t), touch: t, isLimit: Boolean(own && b.price === own.price),
       showOnly: notAllowed || (isPullback(wave) && b.ratio === 1), notAllowed, ...(notAllowed ? {notAllowedBecause: `past ${limit.what}`} : {}),
       zone: notAllowed || !zones ? null : zoneMatch(b.price, zones), linesUpWith: []};
   });
@@ -143,9 +157,9 @@ function levelsOf(a, rec, zones, wave) {
 const away = (price, now) => (Number.isFinite(now) ? Math.abs(price - now) : null);
 
 /** The card for a count that passed its checks. */
-function countCard({degree, count, analysis: a, state, zones, now, contract}) {
+function countCard({degree, count, analysis: a, state, zones, now, contract, above = []}) {
   const {running, waves, done} = a.shape, last = waves.at(-1) ?? null, wave = running ?? last;
-  const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
+  const levels = done ? [] : levelsOf(a, state.rec, zones, running.wave, above), open = levels.find(l => !l.touched && !l.notAllowed) ?? null;
   const wrong = a.lines.wrongIf, line = l => ({price: l.price, side: l.side, what: l.what, pointsAway: away(l.price, now)});
   const next = done ? (last.wave === "5" ? "A" : null) : nextWave(running.wave);
   const look = [];
@@ -200,7 +214,7 @@ function readIdeas({degree, count, bigger, doc, evalMs, contract, memory, candle
         const seen = hits[k].filter(Boolean).map(h => ({state: k, id, atUtc: h.closeAtUtc, close: h.close, contract})), kept = memory.data.ideas[`${key}:${k}`];
         found[k] = [kept, ...seen].filter(f => f && Date.parse(f.atUtc) <= evalMs).sort((x, y) => Date.parse(x.atUtc) - Date.parse(y.atUtc))[0] ?? null;
       }
-      return {...item, state: "OPEN", key, found, countKey: a.key, lines, cardOf: () => countCard({degree, count: c, analysis: a, state, zones, now, contract})};
+      return {...item, state: "OPEN", key, found, countKey: a.key, lines, cardOf: () => countCard({degree, count: c, analysis: a, state, zones, now, contract, above: biggerLimits(c, d => bigger(d, out.joint, i))})};
     } catch (err) { return no(String(err?.message ?? err)); }
   });
   return out;
@@ -303,7 +317,7 @@ export function buildWaveCards({document: doc = null, bars10m = [], barContract 
             state.broken = {degree, countId: count.id, line: "BIGGER_WAVE", what: "Micro, the bigger wave, broke", price: top.price, side: top.side, contract, close: top.close, closeAtUtc: top.closeAtUtc, startMs: Date.parse(top.closeAtUtc) - CANDLE_MS};
             memory.data.breaks[it.analysis.key] = state.broken;
           }
-          if (!state.problem && !state.broken) card = countCard({degree, count, analysis: it.analysis, state, zones, now, contract});
+          if (!state.problem && !state.broken) card = countCard({degree, count, analysis: it.analysis, state, zones, now, contract, above: biggerLimits(count, d => items[d])});
           else if (!state.problem) {
             const ideas = ideasFor[degree] ?? null, show = ideas?.list.find(i => i.id === ideas.showing) ?? null;
             const {countId: _c, startMs: _s, ...broken} = state.broken;

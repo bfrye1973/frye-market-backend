@@ -65,7 +65,21 @@ function overBrian({count, old, oldCard, name}) {
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
 }
 
-export function botFindings({count, name, doc, old, pack, oldPack, known, bars, contract, boxes, nowMs, asIdea = false}) {
+/** Rule 12 and the locked page: a Micro wave is over only when the smaller waves inside it are finished (five for 1, 3 and 5, a-b-c for 2, 4,
+ *  A, B and C). So a Micro wave end that is new needs a Submicro count that shows them: either finished, or as the last move it starts from. */
+export function smallerWavesMissing({count, name, known, small}) {
+  const names = PATTERNS[count.pattern], out = [];
+  count.points.slice(1).forEach((to, i) => {
+    if (known.some(k => samePoint(k, to))) return;
+    const from = count.points[i], need = patternInside(names[i]), turns = PATTERNS[need].length - 1;
+    const asLast = small?.lastMove && samePoint(small.lastMove.from, from) && samePoint(small.lastMove.to, to) && small.lastMove.finished === need && small.lastMove.inside?.length === turns;
+    const asCount = small?.points && small.pattern === need && small.points.length === turns + 2 && samePoint(small.points[0], from) && samePoint(small.points.at(-1), to);
+    if (!asLast && !asCount) out.push(`${name}: wave ${names[i]} is called finished, but the Submicro count does not show the ${need} inside it`);
+  });
+  return out;
+}
+
+export function botFindings({count, name, doc, old, pack, oldPack, known, bars, contract, boxes, nowMs, asIdea = false, small = null}) {
   const r = [], before = oldPack.cards[count.degree];
   if (count.blank) return old && !old.blank ? [`${name}: the bot cannot take a count off a card. A broken one needs ideas, and only Brian can blank it`] : [];
   if (!asIdea) {
@@ -77,6 +91,8 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   if (count.diagonal) r.push(`${name}: only Brian can say yes to a diagonal`);
   for (const p of pointsOf(count)) if (p.price === null && !known.some(k => samePoint(k, p))) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
   if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where wave ${PATTERNS[count.pattern][0]} starts`);
+  if (count.lastMove && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
+  if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
   // The bigger wave: the next size up that has a usable count, its running wave, and the way that wave goes.
   const bigger = DEGREES.slice(0, DEGREES.indexOf(count.degree)).reverse().find(d => pack.cards[d].running), p = count.parent;

@@ -272,3 +272,40 @@ test("a finished wave 5 that makes wave 3 the shortest is refused on size alone"
   assert.match(shortestProblem(wavesOf({pattern: "1-5", direction: "UP", points: pts})).text, /wave 3 is the shortest/);
   assert.equal(shortestProblem(wavesOf({pattern: "1-5", direction: "UP", points: pts.slice(0, 5)})), null);
 });
+
+// Gaps found on a second look at the bot's checks (12/23).
+test("a bot Micro wave end needs the finished Submicro waves inside it (rule 12)", t => {
+  const {send, storePath} = setup(t);
+  const no = [
+    ["Micro alone", ideas([{...DOWN, counts: {micro: MICRO}, boxes: {micro: BOXES.micro}}]), /does not show the A-B-C inside it/],
+    ["no turns given", ideas([{...DOWN, counts: {micro: MICRO, submicro: {...SUB, lastMove: {...SUB.lastMove, inside: undefined, finished: undefined}}}}]), /turns inside the last move are missing/],
+    ["a different move", ideas([{...DOWN, counts: {micro: MICRO, submicro: {...SUB, lastMove: {from: B2, to: B3, label: "x", finished: "A-B-C", inside: [P(7390, "2026-12-23 01:00"), P(7380, "2026-12-23 02:00")]}}}}]), /does not show the A-B-C inside it/],
+  ];
+  for (const [name, s, why] of no) { const r = send(s); assert.equal(r.accepted, false, name); assert.match(r.reasons.join(" | "), why, name); }
+  assert.equal(fs.existsSync(storePath), false);
+  assert.equal(send(owner({replaces: {micro: FORCE.micro}, counts: {micro: MICRO}})).accepted, true, "Brian may");
+});
+test("the bot cannot swap its ideas while one is still open; Brian can", t => {
+  const {send} = setup(t), now = NOW + 60000, moved = {...DOWN, prove: line(7384, "BELOW")};
+  assert.equal(send(ideas([STILL, DOWN])).accepted, true);
+  assert.match(send(ideas([moved]), now).reasons.join(), /idea 1 is still open/);
+  const r = send(ideas([DOWN]), now + 60000); assert.equal(r.accepted, false);
+  assert.equal(send({author: "owner", words: "try this", status: "NOT_PROVEN", replaces: FORCE, ideas: [moved]}, now).reasons, undefined);
+});
+test("three counts in a row: 7398.75 breaks, 7406.50 breaks on the 07:40 close 7408.50, then Micro B is still up with a box past the bigger wave's limit", t => {
+  const {send, show} = setup(t);
+  const bars = [...candles([A0, A1, B1, B2, P(7397.75, "2026-12-23 06:10"), B3, P(7366.5, "2026-12-23 07:30"), P(7413.75, "2026-12-23 07:40")],
+    {"2026-12-23 06:20": {high: 7402.5, low: 7393.25, close: 7400.25}, "2026-12-23 06:30": {high: 7406.5, low: 7390.25, close: 7392}, "2026-12-23 07:40": {high: 7413.75, low: 7385, close: 7408.5}})];
+  assert.equal(send(owner(), NOW, bars).reasons, undefined);
+  const at = ms("2026-12-23 07:52"), broke = show(at, bars).cards;
+  for (const d of ["micro", "submicro"]) assert.deepEqual([broke[d].status, broke[d].broken.close, broke[d].broken.price], ["BROKEN", 7408.5, 7406.5]);
+  const up = {micro: {...STILL.counts.micro, correction: "ZIGZAG"}, submicro: STILL.counts.submicro};
+  const r = send(owner({words: "Yes, you are correct. Price ran to 7413.", saidAz: "2026-12-23 07:59", replaces: {micro: broke.micro.countId, submicro: broke.submicro.countId}, counts: up}), at, bars);
+  assert.equal(r.reasons, undefined);
+  const c = show(at, bars).cards;
+  assert.deepEqual([c.micro.wave, c.micro.direction, c.micro.wrongIf.price, c.submicro.wave, c.submicro.direction, c.submicro.wrongIf.price], ["B", "UP", 7344.25, "C", "UP", 7353.75]);
+  assert.deepEqual([prices(c.micro), prices(c.submicro)], [STILL.boxes.micro, STILL.boxes.submicro]);
+  assert.deepEqual(c.submicro.levels.map(l => l.notAllowed), [false, false, false, false, false, true]);
+  assert.match(c.submicro.text, /7442\.00 {2}NOT ALLOWED, past the start of wave A \(zigzag\), the limit of Micro wave B/);
+  assert.deepEqual([c.micro.settled, c.submicro.settled], [true, true]);
+});

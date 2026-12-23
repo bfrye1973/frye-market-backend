@@ -95,7 +95,7 @@ function checkChange({doc, before, fresh, bars10m, barContract, nowMs, memory, b
     reasons.push(...w.wrong);
     if (c.madeBy === "bot") reasons.push(...w.notSeen.map(s => `${s}: no candle on hand to check it, and a bot count must be checked`)); else notChecked.push(...w.notSeen);
     const known = before.counts.filter(x => !x.blank).flatMap(pointsOf), gate = {count: c, name, doc, known, bars: gateBars, contract, rolls: doc.rolls};
-    if (c.madeBy === "bot") reasons.push(...botFindings({...gate, old: countInForce(before, c.degree, nowMs).count, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs, asIdea})); else lookAgain.push(...extremeFindings(gate));
+    if (c.madeBy === "bot") reasons.push(...botFindings({...gate, old: countInForce(before, c.degree, nowMs).count, pack, oldPack: old, boxes: boxes?.[c.degree], nowMs, asIdea, small: countInForce(doc, "submicro", nowMs).count})); else lookAgain.push(...extremeFindings(gate));
     const got = card.levels.map(l => l.price), rising = card.direction === "UP";
     if (got.length && (got.length !== 6 || got.some((p, i) => i && (rising ? p <= got[i - 1] : p >= got[i - 1])))) reasons.push(`${name}: the six boxes do not come out in order (${got.map(money).join(", ")})`);
     const sent = boxes?.[c.degree];
@@ -113,6 +113,9 @@ function checkIdeas({ideas, doc, before, sets, about, revision, bars10m, barCont
   const mem = {...replayMemory(), data: structuredClone(memory.data)}; // the build below fills in what died up to now
   const now = buildWaveCards({document: before, bars10m, barContract, evaluationTimeMs: nowMs, memory: mem});
   for (const d of degrees) if (!now.cards[d].broken) reasons.push(`${DEGREE_NAMES[d]}: that count is not broken, so it needs no ideas`);
+  // New ideas come when the old ones are dead. Otherwise the bot could keep moving its own prove and kill lines ahead of price.
+  if (about.madeBy === "bot") for (const d of degrees) { const live = now.cards[d].ideas?.list.find(i => i.state === "OPEN" || i.state === "PROVEN");
+    if (live) reasons.push(`${DEGREE_NAMES[d]}: idea ${live.rank} is still ${live.state === "OPEN" ? "open" : "the one price proved"}. The bot writes new ideas when all of them are dead; Brian can change them any time`); }
   if (reasons.length) return {reasons, notChecked};
   const deadIds = new Set(Object.entries(mem.data.ideas).filter(([k]) => k.endsWith(":dead")).map(([, f]) => f.id));
   const lastClose = finishedCandles(bars10m, nowMs).candles.at(-1)?.close ?? null;
