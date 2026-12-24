@@ -2,7 +2,7 @@
 
 ## 2026-12-24 (Thu, Christmas Eve, CME early close 11:15 AZ) — Run 24 (scheduled, 14:23 AZ) + weekly one-pager (Friday 12/25 is a CME holiday)
 
-**Data:** wave-read-inputs since 12/23 21:00Z (24 closed 10m bars 07:20 → 11:10 AZ, 9 events, no more pages). Archive 10m 11/18 → 12/24 11:10 (2 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from the Minute (0) 6922.25, 10m from 12/23 06:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: **no bot Wave Reads 12/23 10:40 → 12/24 07:40 (7th night in a row)**; 4 RTH reads today; 3 new Wave-End Proposal rows (27, 28, 29). New owner decision: **count line 7510** (09:43 AZ, PR #1076 merged 10:28, live 11:00): Minute (ii) DOWN and Micro B UP stay alive until a 10m close above **7510.00**; the 7434.50 line and its 12/23 13:50 break are kept as history. Wave Reader AI: 42 reads today (27 OK_WITH_FLAGS, 11 OK, 3 REJECTED, 1 FAILED); EMERGENCY every read until 18:00Z, then none (the new line took effect).
+**Data:** wave-read-inputs since 12/23 21:00Z (24 closed 10m bars 07:20 → 11:10 AZ, 9 events, no more pages). Archive 10m 11/18 → 12/24 11:10 (2 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from the Minute (0) 6922.25, 10m from 12/23 06:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: **no bot Wave Reads after the 12/23 RTH reads until 12/24 07:40 (7th night in a row)**; 4 RTH reads today; 3 new Wave-End Proposal rows (27, 28, 29). New owner decision: **count line 7510** (09:43 AZ, PR #1076 merged 10:28, live 11:00): Minute (ii) DOWN and Micro B UP stay alive until a 10m close above **7510.00**; the 7434.50 line and its 12/23 13:50 break are kept as history. Wave Reader AI: 42 reads today (27 OK_WITH_FLAGS, 11 OK, 3 REJECTED, 1 FAILED); EMERGENCY every read until 18:00Z, then none (the new line took effect).
 
 **What happened since Run 23:** after 7447.25 (12/23 14:10) a slow climb: 7455 (14:30), **7464.50** (16:00), dip 7440.00 (18:00), then flat overnight 7449–7466. Cash open: 07:30 bar 7457.75 → 7477.25 (close **7476.75**, above the Run 23 flat-B cap 7469.00), 7494.25 (08:10), **7499.00** (09:20), **7499.75** (10:20 bar). Five tests of 7496–7499.75 from below, inside E26 zone 7470–7510 (mid 7490), 2.25 under P4 B 7502. Lowest pullback 7483.25 (10:40). Holiday close 7490.25. No 10m close above 7510 and none under 7470.
 
@@ -61,7 +61,7 @@ too early 32 → **36** (Run 23 (B) zone, 07:40 top, rows 27, 28) · B end calle
 ### Flags
 1. **Count line moved after the old one broke.** 7434.50 broke 12/23 13:40; the line moved to 7510 on 12/24 09:43 with B at 1.72 × A. By the owner's "two strikes" rule (CLAUDE.md, Dec 16) a second fix to the same count line is a redesign signal. Brian's call; the Learner only notes it. — pending owner review
 2. Wave-read chart still prints ESZ6 numbers on the ESH7 chart ("b end 7290.00" = 7353.75) — Lesson #19, 6th run. — pending owner review
-3. No bot Wave Reads 12/23 10:40 → 12/24 07:40 (7th night). — pending owner review
+3. No bot Wave Reads after the 12/23 RTH reads until 12/24 07:40 (7th night). — pending owner review
 4. Bot note in Wave-End Proposals column L (rows 17–24). — pending owner review
 
 ### Waiting for Brian
