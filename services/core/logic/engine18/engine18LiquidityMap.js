@@ -16,7 +16,11 @@
 //        REJECTED  a 5m close back on the original side within resolveBars5m  (grab-and-reverse / trap / upthrust / spring)
 //        ACCEPTED  acceptBars5m 5m closes in a row beyond the level         (a real break)
 //        UNRESOLVED neither within expireBars5m
+//        FAILED_BREAK an ACCEPTED level that gets a 5m close back on the original side within failWindowBars5m (late trap)
 //      and counts TESTS (price came within testPts without taking it: double tops / bottoms).
+// Noise filter (owner Dec 24): FVGs only if >= minFvgPts wide; swings only if >= minSwingPts from the
+// opposite extreme of the swing window; levels within equalTolPts merge into one CLUSTER under the strongest name.
+// Owner zones and external levels are never merged into or removed.
 //   3. Measures what traded beyond the level while it was taken: contracts in minutes fully beyond it, and,
 //      when the bars carry Engine 18 flow (buyAtAsk / sellAtBid, flowValid), buyers vs sellers in those minutes.
 //      A missing flow field is "no data", never zero.
@@ -33,6 +37,9 @@ export const LIQUIDITY_MAP_DEFAULTS={
  resolveBars5m:3,      // a 5m close back inside within this many bars = REJECTED
  acceptBars5m:2,       // this many 5m closes in a row beyond = ACCEPTED
  expireBars5m:6,       // otherwise UNRESOLVED
+ failWindowBars5m:6,   // ACCEPTED then a 5m close back inside within this many bars = FAILED_BREAK
+ minFvgPts:2,          // noise filter: smallest FVG kept
+ minSwingPts:3,        // noise filter: smallest swing kept
  orMinutes:5,          // opening range length
  maxSwingLevels:40,    // keep the newest swing / poke / FVG levels per side
  maxEvents:200,
@@ -47,6 +54,8 @@ const fin=x=>Number.isFinite(x);
 const HIGH_KINDS=new Set(['PDH','ONH','ORH','SWING_HIGH','REJECTED_POKE_HIGH','EQUAL_HIGHS']);
 const LOW_KINDS=new Set(['PDL','ONL','ORL','SWING_LOW','REJECTED_POKE_LOW','EQUAL_LOWS']);
 const TWO_SIDED=new Set(['ZONE_TOP','ZONE_BOTTOM','ZONE_MID','EXTERNAL']);
+// Cluster naming: the strongest name wins (lower = stronger).
+const STRENGTH={PDH:1,PDL:1,ONH:2,ONL:2,ORH:3,ORL:3,EQUAL_HIGHS:4,EQUAL_LOWS:4,REJECTED_POKE_HIGH:5,REJECTED_POKE_LOW:5,SWING_HIGH:6,SWING_LOW:6,FVG_DOWN:7,FVG_UP:7};
 
 export function createLiquidityMap(params={}){
  const P={...LIQUIDITY_MAP_DEFAULTS,...params};
@@ -63,12 +72,44 @@ export function createLiquidityMap(params={}){
   price=round(price);
   const key=`${kind}|${price}|${sessionDate??''}`;
   for(const lv of levels.values())if(lv.key===key&&lv.state==='UNTAKEN')return lv;
-  const lv={id:'LQ'+(++seq),key,kind,price,lo,hi,label,source,side:HIGH_KINDS.has(kind)||kind==='FVG_DOWN'?'HIGH':LOW_KINDS.has(kind)||kind==='FVG_UP'?'LOW':'TWO_SIDED',
-   createdT:createdT??last?.t??null,sessionDate,state:'UNTAKEN',tests:0,lastTestT:null,takes:0,
+  const side=HIGH_KINDS.has(kind)||kind==='FVG_DOWN'?'HIGH':LOW_KINDS.has(kind)||kind==='FVG_UP'?'LOW':'TWO_SIDED';
+  if(side!=='TWO_SIDED'&&source==='PRICE'){
+   // any level at that price that is not mid-take; a broken (ACCEPTED / FAILED_BREAK / UNRESOLVED) one is re-armed:
+   // new stops have formed there, the old result stays in its history.
+   const near=[...levels.values()].filter(l=>l.source==='PRICE'&&l.side===side&&l.state!=='TAKEN'&&Math.abs(l.price-price)<=P.equalTolPts)
+    .sort((x,y)=>Math.abs(x.price-price)-Math.abs(y.price-price))[0];
+   if(near){
+    if(near.state!=='UNTAKEN'&&near.state!=='REJECTED'){near.state='UNTAKEN';near.watch=null;near.createdT=createdT??last?.t??near.createdT}
+    near.members=[...new Set([...(near.members||[near.kind]),kind])];
+    if((STRENGTH[kind]??9)<(STRENGTH[near.kind]??9)){near.kind=kind;near.price=price;if(lo!=null){near.lo=lo;near.hi=hi}}
+    near.cluster=near.members.length>1;
+    return null;   // merged, no new level
+   }
+  }
+  const lv={id:'LQ'+(++seq),key,kind,price,lo,hi,label,source,side,
+   createdT:createdT??last?.t??null,sessionDate,state:'UNTAKEN',tests:0,lastTestT:null,takes:0,members:[kind],cluster:false,watch:null,
    take:null,history:[]};
   levels.set(lv.id,lv);return lv;
  }
+ // Cluster pass (owner Dec 24): price levels on the same side within equalTolPts of each other become one level,
+ // named after the strongest member. Levels in the middle of a take are left alone until they resolve.
+ function mergeClusters(){
+  for(const side of ['HIGH','LOW']){
+   const ls=[...levels.values()].filter(l=>l.source==='PRICE'&&l.side===side&&l.state!=='TAKEN').sort((a,b)=>a.price-b.price);
+   for(let i=1;i<ls.length;i++){const a=ls[i-1],b=ls[i];if(!levels.has(a.id)||b.price-a.price>P.equalTolPts)continue;
+    const [keep,drop]=(STRENGTH[a.kind]??9)<=(STRENGTH[b.kind]??9)?[a,b]:[b,a];
+    keep.members=[...new Set([...(keep.members||[keep.kind]),...(drop.members||[drop.kind])])];keep.cluster=true;
+    keep.tests+=drop.tests;keep.takes=Math.max(keep.takes,drop.takes);
+    // stops sit beyond the outermost member
+    keep.price=side==='HIGH'?Math.max(a.price,b.price):Math.min(a.price,b.price);
+    if(drop.state==='UNTAKEN'||drop.state==='REJECTED')if(keep.state!=='UNTAKEN'&&keep.state!=='REJECTED'){keep.state=drop.state;keep.watch=null}
+    keep.createdT=Math.min(keep.createdT??Infinity,drop.createdT??Infinity);
+    levels.delete(drop.id);ls[i]=keep;
+   }
+  }
+ }
  function prune(){
+  mergeClusters();
   const swingish=[...levels.values()].filter(l=>/SWING|POKE|EQUAL|FVG/.test(l.kind));
   for(const side of ['HIGH','LOW']){const s=swingish.filter(l=>l.side===side).sort((a,b)=>a.createdT-b.createdT);
    while(s.length>P.maxSwingLevels){const x=s.shift();levels.delete(x.id)}}
@@ -91,7 +132,7 @@ export function createLiquidityMap(params={}){
  function checkTakes(b){
   for(const lv of levels.values()){
    if(lv.createdT!=null&&lv.createdT>=b.t)continue;            // never use a level before it existed
-   if(lv.state!=='UNTAKEN'&&lv.state!=='REJECTED')continue;     // REJECTED levels can be taken again (retest)
+   if(lv.state!=='UNTAKEN'&&lv.state!=='REJECTED'&&lv.state!=='FAILED_BREAK')continue; // REJECTED / FAILED_BREAK levels are back in play
    let dir=null;
    if(lv.side==='HIGH'){ if(b.h>lv.price)dir='UP'; else if(lv.price-b.h<=P.testPts)test(lv,b) }
    else if(lv.side==='LOW'){ if(b.l<lv.price)dir='DOWN'; else if(b.l-lv.price<=P.testPts)test(lv,b) }
@@ -103,9 +144,9 @@ export function createLiquidityMap(params={}){
     if(lv.kind==='FVG_DOWN'&&b.h>=lv.hi)dir='UP';else if(lv.kind==='FVG_UP'&&b.l<=lv.lo)dir='DOWN';else dir=null;
    }
    if(!dir)continue;
-   const retest=lv.state==='REJECTED';
-   lv.state='TAKEN';lv.takes++;
-   lv.take={dir,t:b.t,fromState:retest?'REJECTED':'UNTAKEN',maxBeyondPts:0,minutes:0,volFullyBeyond:0,volAll:0,
+   const retest=lv.state==='REJECTED'||lv.state==='FAILED_BREAK';
+   const fromState=lv.state;lv.state='TAKEN';lv.takes++;
+   lv.take={dir,t:b.t,fromState,maxBeyondPts:0,minutes:0,volFullyBeyond:0,volAll:0,
     buy:null,sell:null,flowMinutes:0,bars5m:0,beyond5m:0};
    event(retest?'RETAKEN':'TAKEN',lv,{dir});
   }
@@ -131,7 +172,15 @@ export function createLiquidityMap(params={}){
    if(!out)continue;
    lv.state=out;const rec={...k,result:out,resolvedT:b5.t,maxBeyondPts:+k.maxBeyondPts.toFixed(2)};lv.history.push(rec);if(lv.history.length>6)lv.history.shift();
    event(out,lv,{dir:k.dir,maxBeyondPts:rec.maxBeyondPts,volFullyBeyond:k.volFullyBeyond,buy:k.buy,sell:k.sell});
+   if(out==='ACCEPTED')lv.watch={dir:k.dir,sinceT:b5.t,bars5m:0};
    lv.take=null;
+  }
+  // FAILED_BREAK watch: an accepted level that price closes back through on a 5m bar within the window
+  for(const lv of levels.values()){if(lv.state!=='ACCEPTED'||!lv.watch||lv.watch.sinceT>=b5.t)continue;const w=lv.watch;w.bars5m++;
+   const back=w.dir==='UP'?b5.c<lv.price:b5.c>lv.price;
+   if(back){lv.state='FAILED_BREAK';const h=lv.history.at(-1);if(h){h.result='FAILED_BREAK';h.failedT=b5.t}
+    event('FAILED_BREAK',lv,{dir:w.dir,acceptedT:w.sinceT,minutesHeld:(b5.t-w.sinceT)/60});lv.watch=null}
+   else if(w.bars5m>=P.failWindowBars5m)lv.watch=null;   // held: the break stands
   }
  }
 
@@ -141,14 +190,15 @@ export function createLiquidityMap(params={}){
   resolveOn5m(b5);
   const n=P.swingBars,i=bars5.length-1-n;if(i<n)return;
   const c=bars5[i];const win=bars5.slice(i-n,i+n+1);
-  if(win.every((x,j)=>j===n||x.h<c.h)){
+  const winLo=Math.min(...win.map(x=>x.l)),winHi=Math.max(...win.map(x=>x.h));
+  if(win.every((x,j)=>j===n||x.h<c.h)&&c.h-winLo>=P.minSwingPts){
    const wick=c.h-Math.max(c.o,c.c);
    let kind=wick>=P.pokeWickPts?'REJECTED_POKE_HIGH':'SWING_HIGH';
    const eq=[...levels.values()].find(l=>l.state==='UNTAKEN'&&/SWING_HIGH|POKE_HIGH|EQUAL_HIGHS/.test(l.kind)&&Math.abs(l.price-c.h)<=P.equalTolPts);
    if(eq){eq.kind='EQUAL_HIGHS';eq.price=round(Math.max(eq.price,c.h));eq.tests++;event('EQUAL_FORMED',eq,{with:c.h})}
    else{const lv=addLevel(kind,c.h,{createdT:b5.t});if(lv)event('LEVEL_ADDED',lv)}
   }
-  if(win.every((x,j)=>j===n||x.l>c.l)){
+  if(win.every((x,j)=>j===n||x.l>c.l)&&winHi-c.l>=P.minSwingPts){
    const wick=Math.min(c.o,c.c)-c.l;
    let kind=wick>=P.pokeWickPts?'REJECTED_POKE_LOW':'SWING_LOW';
    const eq=[...levels.values()].find(l=>l.state==='UNTAKEN'&&/SWING_LOW|POKE_LOW|EQUAL_LOWS/.test(l.kind)&&Math.abs(l.price-c.l)<=P.equalTolPts);
@@ -157,8 +207,8 @@ export function createLiquidityMap(params={}){
   }
   // FVG on the last three completed 5m bars
   if(bars5.length>=3){const [a,,z]=bars5.slice(-3);
-   if(z.l>a.h){const lv=addLevel('FVG_UP',(a.h+z.l)/2,{lo:a.h,hi:z.l,createdT:b5.t});if(lv)event('LEVEL_ADDED',lv)}
-   if(z.h<a.l){const lv=addLevel('FVG_DOWN',(z.h+a.l)/2,{lo:z.h,hi:a.l,createdT:b5.t});if(lv)event('LEVEL_ADDED',lv)}}
+   if(z.l>a.h&&z.l-a.h>=P.minFvgPts){const lv=addLevel('FVG_UP',(a.h+z.l)/2,{lo:a.h,hi:z.l,createdT:b5.t});if(lv)event('LEVEL_ADDED',lv)}
+   if(z.h<a.l&&a.l-z.h>=P.minFvgPts){const lv=addLevel('FVG_DOWN',(z.h+a.l)/2,{lo:z.h,hi:a.l,createdT:b5.t});if(lv)event('LEVEL_ADDED',lv)}}
   prune();
  }
 
@@ -200,12 +250,12 @@ export function createLiquidityMap(params={}){
  }
 
  function view(l,price){return {id:l.id,kind:l.kind,price:l.price,lo:l.lo,hi:l.hi,label:l.label,source:l.source,side:l.side,state:l.state,
-  distPts:price!=null?+(l.price-price).toFixed(2):null,tests:l.tests,takes:l.takes,createdT:l.createdT,
+  distPts:price!=null?+(l.price-price).toFixed(2):null,tests:l.tests,takes:l.takes,createdT:l.createdT,members:l.members,cluster:l.cluster,
   take:l.take?{dir:l.take.dir,t:l.take.t,maxBeyondPts:+l.take.maxBeyondPts.toFixed(2),volFullyBeyond:l.take.volFullyBeyond,buy:l.take.buy,sell:l.take.sell,flowMinutes:l.take.flowMinutes}:null,
   lastResult:l.history.at(-1)?{result:l.history.at(-1).result,dir:l.history.at(-1).dir,t:l.history.at(-1).resolvedT,maxBeyondPts:l.history.at(-1).maxBeyondPts}:null}}
  function snapshot({near=8}={}){
   const price=last?.c??null;const all=[...levels.values()];
-  const open=all.filter(l=>l.state==='UNTAKEN'||l.state==='REJECTED');
+  const open=all.filter(l=>l.state==='UNTAKEN'||l.state==='REJECTED'||l.state==='FAILED_BREAK');
   const above=open.filter(l=>price!=null&&l.price>price).sort((a,b)=>a.price-b.price).slice(0,near).map(l=>view(l,price));
   const below=open.filter(l=>price!=null&&l.price<price).sort((a,b)=>b.price-a.price).slice(0,near).map(l=>view(l,price));
   return {schema:LIQUIDITY_MAP_SCHEMA,shadow:true,confirmationOnly:true,t:last?.t??null,price,

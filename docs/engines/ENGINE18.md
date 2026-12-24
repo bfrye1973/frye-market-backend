@@ -203,3 +203,20 @@ Never use green for Engine 18 liquidity.
 - `engine18Structural.js` (main): ROUND_100 / ROUND_50 (±120 pts), PRIOR_SETTLE (proxy: close of the 13:59 AZ 1m bar), PRIOR_HIGH / PRIOR_LOW, ON_HIGH / ON_LOW (session start → 07:30 AZ; developing before), WEEK_OPEN / MONTH_OPEN (1h bars), session VWAP. Polygon front-month bars, completed only. Refresh 1m every 5 min, 1h every 30 min. Off: `ENGINE18_STRUCTURAL_LEVELS_ENABLED=NO`.
 - One source type STRUCTURAL in clusters (several kinds at one price never inflate); buckets: with round 00 / prior-day / overnight / VWAP / week-month open.
 - Not yet: CME ES options OI by strike (free Daily Bulletin PDFs, sections 47/48 — needs a parser); FlashAlpha ES levels are Growth tier ($299) — free tier can only test SPX levels via the basis.
+
+## Liquidity Story, step 1: liquidity map + sweep states (owner GO Dec 23, rule sheet approved Dec 24 2026, "Yes to all")
+Shadow / research only, confirmation only. Code: `services/core/logic/engine18/engine18LiquidityMap.js`. Rule sheet: project doc `claude/ENGINE18_LIQUIDITY_MAP_RULE_SHEET_DRAFT_2026-12-23.md` (approved).
+- **Levels:** PDH/PDL, ONH/ONL (fixed at the 7:30 open), ORH/ORL (7:30–7:35), 5m swing highs/lows, rejected pokes (wick ≥ 2 pts), equal highs/lows (within 1 pt), unfilled 5m FVGs, owner zone top/bottom/midline (read-only), external levels (Engine 22, later).
+- **States:** UNTAKEN → TESTED (within 1 pt, counted) → TAKEN (beyond by any amount) → judged on finished 5m closes:
+  - **REJECTED:** a 5m close back inside within 3 candles (15 min).
+  - **ACCEPTED:** 2 finished 5m closes in a row beyond.
+  - **UNRESOLVED:** neither within 6 candles.
+  - **FAILED_BREAK** (owner Dec 24): ACCEPTED, then a 5m close back inside within 30 min. That's the late trap.
+  - REJECTED and FAILED_BREAK levels are back in play and can be RETAKEN.
+- **Noise filter** (owner Dec 24):
+  - FVGs only if ≥ 2 pts wide; swings only if ≥ 3 pts from the window's opposite extreme.
+  - Price levels within 1 pt merge into one cluster under the strongest name (PDH/PDL > ONH/ONL > ORH/ORL > equal > poke > swing > FVG).
+  - Owner zones and external levels are never merged or removed.
+- **Measures per take:** points beyond, contracts in minutes fully beyond, and buyers/sellers from Engine 18 flow when `flowValid` (#835/#836). Missing = null, never zero.
+- **Point in time:** a level is never used before its `createdT`; bars must be strictly increasing; `t` = minute close.
+- **Next steps:** flow proof (after #835/#836 pass 18D) → story tracker → AI reader (new cost, owner OK) → grader. The Engine 22 AI wave bot reads the story read-only (owner Dec 23).
