@@ -3088,7 +3088,7 @@ export function applyCountLine7510_1224V1(cards, dec, t) {
   const upd = { id: dec.id, fromUtc: dec.fromUtc, publishFromUtc: pubUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [], callBy: dec.callBy ?? "ENGINE22_MANAGER", ownerDirected: true };
   const line = (ruleId, what) => ({ price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId,
     ownerLine: true, wickWarningOnly: true, publishFromUtc: pubUtc, ownerQuote: dec.quote, ownerQuoteAz: dec.quoteAz,
-    label: `WRONG IF a 10m close above ${f2(E)} (owner line, ${what}): whole count dead, owner recounts (a wick = warning only; alert, not a stop)` });
+    label: `WRONG IF a 10m close above ${f2(E)} (= ${f2(L.esh7)} ${L.contract ?? "ESH7"}; owner line, ${what}): whole count dead, owner recounts (a wick = warning only; alert, not a stop)` });
   let out = cards;
   const mc = cards.minute;
   if (mc?.minuteIi1219 === true && mc.minuteIEnd1222 === true && mc.stage === MINUTE_II_1219_STAGE && mc.w1NotDone) {

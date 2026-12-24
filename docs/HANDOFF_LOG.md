@@ -1730,3 +1730,9 @@ Newest at the bottom. One short entry per work session.
 - New auto lesson A6 (7335.25–7373.25 from above: midline = turn, closes 5–10 above; rule-3 count met) — pending owner review. No trades today; no Analyst runs; zones file unchanged.
 - Housekeeping: the Dec 18 / 21 / 22 Learner PRs (#977, #1037, #1064) were never merged (held for price in a zone) and conflicted with each other; their notes, A5 and handoff entries are folded into this PR as written; the old PRs are closed as superseded.
 - Still for the owner: review A1–A6; 7390–7428 rule-3 count met (lower side, mixed with 3 midline fights); gap parking (rule 7, 7373.25–7390); lesson 7 vs file (7186–7226).
+
+## 2026-12-24 — Engine 22 Recorder: count line 7510 (PR #1076, NOT MERGED)
+- Owner 09:43 AZ (relayed by the Engine 22 Manager): "Make that line 7510 if 7510   breaks our whole Model is broken we will have reevaluate it"; 09:50 "Yes" to build.
+- Decision `count-line-7510-20261224`: Minute (ii) wrong-if moves from a 10m close above 7434.50 to a 10m close above 7510.00 ESH7 (old line + 12/23 13:50 AZ break kept as history); Micro B gets the same upper line. Submicro unchanged. Wick = warning only.
+- Reviewer: PASS WITH NOTES. At merge: reset `effectiveFromUtc` to merge + ~5 min and check the 10m bars for any close above 7510.00 since 09:43 AZ (none through 09:50 AZ; high 7499.25).
+- Waits on owner: "merge 1076".
