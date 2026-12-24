@@ -2,29 +2,29 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-23T21:17:23.019235+00:00",
+  "updated_at_utc": "2026-12-24T01:26:22.716261+00:00",
   "completedSessionDate": "2026-12-23",
-  "score": 68.9,
+  "score": 68.7,
   "state": "CONSTRUCTIVE",
-  "breadthScore": 63.6,
-  "momentumScore": 74.3,
+  "breadthScore": 63.5,
+  "momentumScore": 73.9,
   "sectorCards": [
     {
       "sector": "Communication Services",
-      "breadth_pct": 81.73,
-      "momentum_pct": 90.0,
-      "nh": 85,
+      "breadth_pct": 81.55,
+      "momentum_pct": 88.89,
+      "nh": 84,
       "nl": 19,
-      "up": 9,
+      "up": 8,
       "down": 1
     },
     {
       "sector": "Consumer Discretionary",
-      "breadth_pct": 44.38,
-      "momentum_pct": 63.64,
-      "nh": 71,
+      "breadth_pct": 43.67,
+      "momentum_pct": 60.0,
+      "nh": 69,
       "nl": 89,
-      "up": 7,
+      "up": 6,
       "down": 4
     },
     {
@@ -112,10 +112,10 @@
   "sectorPrior": {
     "Communication Services": {
       "nh": 84,
-      "nl": 24,
+      "nl": 23,
       "up": 16,
       "down": 1,
-      "breadth_pct": 77.78,
+      "breadth_pct": 78.5,
       "momentum_pct": 94.12
     },
     "Consumer Discretionary": {
@@ -204,12 +204,12 @@
       "symbol": "ES",
       "available": true,
       "state": "GREEN",
-      "sessionDate": "2026-12-22",
-      "close": 7445.5,
-      "ma10": 7220.375,
-      "ma20": 7301.55,
-      "ma10Prior": 7209.925,
-      "ma20Prior": 7293.2375,
+      "sessionDate": "2026-12-23",
+      "close": 7446.0,
+      "ma10": 7255.425,
+      "ma20": 7311.5,
+      "ma10Prior": 7221.15,
+      "ma20Prior": 7301.9375,
       "ma10Upsloping": true,
       "ma20Upsloping": true
     },
@@ -256,18 +256,18 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 886,
+      "nh": 883,
       "nl": 652,
-      "up": 92,
+      "up": 90,
       "down": 36,
-      "breadth_pct": 57.61,
-      "momentum_pct": 71.88,
+      "breadth_pct": 57.52,
+      "momentum_pct": 71.43,
       "prior": {
         "nh": 1066,
-        "nl": 699,
+        "nl": 698,
         "up": 181,
         "down": 28,
-        "breadth_pct": 60.4,
+        "breadth_pct": 60.43,
         "momentum_pct": 86.6
       }
     },
@@ -324,18 +324,18 @@
     },
     "unknown": {
       "members": 5391,
-      "nh": 866,
+      "nh": 863,
       "nl": 651,
-      "up": 88,
+      "up": 86,
       "down": 36,
-      "breadth_pct": 57.09,
-      "momentum_pct": 70.97,
+      "breadth_pct": 57.0,
+      "momentum_pct": 70.49,
       "prior": {
         "nh": 1037,
-        "nl": 696,
+        "nl": 695,
         "up": 174,
         "down": 28,
-        "breadth_pct": 59.84,
+        "breadth_pct": 59.87,
         "momentum_pct": 86.14
       }
     },
