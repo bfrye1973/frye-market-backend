@@ -132,7 +132,11 @@ test("rule 4: wave A is measured on the last finished move and must start where 
 });
 test("rule 5: boxes measured on the bigger wave's move are a problem", () => {
   const minute = C("minute", {points: [P(1000, 0), P(1200, 20)]}), micro = from => C("micro", {pattern: "A-B-C", direction: "DOWN", points: [P(1200, 20)], lastMove: {from, to: P(1200, 20), label: "x"}, parent: {degree: "minute", wave: "2"}});
-  assert.match(build(file([minute, micro(P(1000, 0))]), bars(20, 60, 1190)).cards.micro.problem.text, /measured on Minute's move/);
+  const same = build(file([minute, micro(P(1000, 0))]), bars(20, 60, 1190)).cards.micro;
+  assert.deepEqual([same.status, same.settled], ["RUNNING", true], "Micro does not go off Minute: it is only told");
+  assert.match(same.text, /Warning: The boxes are measured on Minute's move, not on Micro's own\. This count stands on its own\./);
+  const big = {...minute, id: "big", degree: "micro"}, sub = {...micro(P(1000, 0)), id: "sub", degree: "submicro", parent: {degree: "micro", wave: "2"}};
+  assert.match(build(file([big, sub]), bars(20, 60, 1190)).cards.submicro.problem.text, /measured on Micro's move, not on Submicro's own/);
   assert.equal(build(file([minute, micro(P(1100, 10))]), bars(20, 60, 1190)).cards.micro.status, "RUNNING");
 });
 
@@ -286,11 +290,13 @@ test("rule 11: look for A-B-C in waves 2 and 4, after five waves, and before cal
   assert.doesNotMatch(t(upTo(1), {abcLookedFor: true}), /Look for A-B-C first/);
   assert.doesNotMatch(t(UP), /look for A-B-C/i);
 });
-test("rule 12: inside 2, 4, A, B, C the next size down is A-B-C; inside 1, 3, 5 it is 1-5", () => {
+test("rule 12: inside 2, 4, A, B, C the next size down is A-B-C; inside 1, 3, 5 it is 1-5; Micro is free next to Minute", () => {
   const minute = C("minute", {points: upTo(2)}), micro = o => C("micro", {points: [P(1100, 5)], direction: "DOWN", parent: {degree: "minute", wave: "2"}, lastMove: {from: P(1010, 1), to: P(1100, 5), label: "x"}, ...o});
-  const go = o => build(file([minute, micro(o)]), bars(5, 60, 1080)).cards.micro;
-  assert.match(go({pattern: "1-5"}).problem.text, /Micro is counted 1-5 inside Minute wave 2, which has three smaller waves \(A-B-C or W-X-Y\)/);
-  assert.equal(go({pattern: "A-B-C"}).status, "RUNNING");
+  const down = (big, small) => o => build(file([{...minute, degree: big}, {...micro(o), degree: small, parent: {degree: big, wave: "2"}}]), bars(5, 60, 1080)).cards[small];
+  assert.match(down("micro", "submicro")({pattern: "1-5"}).problem.text, /Submicro is counted 1-5 inside Micro wave 2, which has three smaller waves \(A-B-C or W-X-Y\)/);
+  assert.match(down("minor", "minute")({pattern: "1-5"}).problem.text, /Minute is counted 1-5 inside Minor wave 2/);
+  assert.equal(down("micro", "submicro")({pattern: "A-B-C"}).status, "RUNNING");
+  for (const pattern of ["1-5", "A-B-C"]) { const c = down("minute", "micro")({pattern}); assert.deepEqual([c.status, c.settled, c.warnings], ["RUNNING", true, []], pattern); }
 });
 
 test("rule 13: within 5 points of a zone's top, middle or bottom; Brian's 12/15 example; unreadable zones say so", () => {
@@ -345,12 +351,14 @@ test("rule 16: two sizes within 3 points are marked on both cards; just past 3 i
   assert.equal(build(file([micro, sub(3.25)]), bars(5, 60, 1085)).cards.micro.levels[0].linesUpWith.length, 0);
 });
 test("rule 17: a small wave may not start before the bigger wave it belongs to; a different price is fine", () => {
-  const minute = C("minute", {points: [P(1000, 10)]}), micro = p => build(file([minute, C("micro", {points: [p], parent: {degree: "minute", wave: "1"}})]), bars(0, 60, 1040));
-  const bad = micro(P(1000, 9));
-  assert.match(bad.cards.micro.problem.text, /Micro starts before Minute wave 1/);
+  const go = (big, small) => p => build(file([C(big, {points: [P(1000, 10)]}), C(small, {points: [p], parent: {degree: big, wave: "1"}})]), bars(0, 60, 1040)), sub = go("micro", "submicro"), free = go("minute", "micro")(P(1000, 9)).cards.micro;
+  const bad = sub(P(1000, 9));
+  assert.match(bad.cards.submicro.problem.text, /Submicro starts before Micro wave 1/);
   assert.equal(bad.alertsNeeded.length, 1);
-  assert.equal(micro(P(1000, 10)).cards.micro.status, "RUNNING");
-  assert.equal(micro(P(1020, 12)).cards.micro.status, "RUNNING");
+  assert.match(go("minor", "minute")(P(1000, 9)).cards.minute.problem.text, /Minute starts before Minor wave 1/);
+  assert.equal(sub(P(1000, 10)).cards.submicro.status, "RUNNING");
+  assert.equal(sub(P(1020, 12)).cards.submicro.status, "RUNNING");
+  assert.deepEqual([free.status, free.settled, free.warnings], ["RUNNING", true, []], "Micro does not go off Minute");
 });
 
 test("price frame: each point keeps its contract, the offset is data, and converted prices skip candles from before the switch", () => {

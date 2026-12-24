@@ -7,7 +7,7 @@
 // A bot count that breaks one of these is refused. Brian's own count is warned and stays: his word wins. (The older breaks in waveRules.js,
 // wave 2, wave 3, wave 4, a zigzag B and 1.618 x A, are breaks for everyone.)
 // Section 4, where waves often end, is only a mark on a box. It never breaks or refuses anything.
-import {DEGREES, DEGREE_NAMES, PATTERNS, money, signOf, waveText} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, PATTERNS, money, signOf, standsAlone, waveText} from "./waveNames.js";
 
 export const FLAT_B_LEAST = 0.9; // a finished flat B came back at least this much of A
 const FLAT_LEGS = Object.freeze({A: 3, B: 3, C: 5});
@@ -107,7 +107,7 @@ export function endFindings(count, {waves}) {
     if (l[0] !== null && l[1] > l[0] && l[2] > l[1]) for (const i of [3, 4]) // three legs, each bigger: so must the rest be
       if (l[i] !== null && l[i] <= l[i - 1]) add("abcde"[i], `leg ${"abcde"[i]} is not bigger than leg ${"abcde"[i - 1]}, and in a triangle that grows every leg is`);
     const p = count.parent;
-    if (p && DEGREES.indexOf(count.degree) - DEGREES.indexOf(p.degree) === 1 && !TRIANGLE_PLACES.includes(p.wave)) add(null, `a triangle is only allowed in wave 4, B, X or Y, not in ${DEGREE_NAMES[p.degree]} ${waveText(p.wave)}`);
+    if (p && !standsAlone(count.degree, p.degree) && DEGREES.indexOf(count.degree) - DEGREES.indexOf(p.degree) === 1 && !TRIANGLE_PLACES.includes(p.wave)) add(null, `a triangle is only allowed in wave 4, B, X or Y, not in ${DEGREE_NAMES[p.degree]} ${waveText(p.wave)}`);
   }
   return out;
 }

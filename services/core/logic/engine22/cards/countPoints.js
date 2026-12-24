@@ -1,6 +1,6 @@
 // Engine 22 wave cards: the points of one count, each with its job: the start, the end of a wave, a turn of the last move, a possible end.
 import {isDeepStrictEqual} from "node:util";
-import {PATTERNS, waveText} from "./waveNames.js";
+import {isIntraday, PATTERNS, waveText} from "./waveNames.js";
 
 export const samePoint = (a, b) => Boolean(a && b && a.price === b.price && a.contract === b.contract && a.at === b.at);
 
@@ -33,11 +33,15 @@ const sameMove = (a, b) => none(a, b) || Boolean(a && b && samePoint(a.from, b.f
  *  can know it. */
 export const typeMatters = ({pattern, points}) => pattern === "A-B-C" && points.length >= 2;
 const wholeOf = c => ({points: c.points.length, correction: c.correction ?? null});
+const sameThing = (a, b) => none(a, b) || isDeepStrictEqual(a, b);
+/** Next to Minute and bigger the wave a Micro or Submicro count names is a label (Brian, 12/23 14:18), so another label is no other count.
+ *  Not for a diagonal: there the wave it is in decides which check it needs (waveRules.js). */
+const isLabel = ({degree, parent, diagonal}) => isIntraday(degree) && !diagonal && !(parent && isIntraday(parent.degree));
 /** Does this count keep `part` of the other one: its first points, its type, and everything else that says how it is read? A type that was
  *  left out before wave A had even ended is still open: the bot that ends wave A must name it. */
 export const keepsCount = (count, old, part = wholeOf(old)) => count.pattern === old.pattern && count.direction === old.direction && count.points.length >= part.points
   && old.points.slice(0, part.points).every((p, i) => samePoint(p, count.points[i]))
-  && sameMove(count.lastMove, old.lastMove) && ((part.points < 2 && !part.correction) || (count.correction ?? null) === part.correction) && ["diagonal", "parent"].every(k => none(count[k], old[k]) || isDeepStrictEqual(count[k], old[k]));
+  && sameMove(count.lastMove, old.lastMove) && ((part.points < 2 && !part.correction) || (count.correction ?? null) === part.correction) && sameThing(count.diagonal, old.diagonal) && (sameThing(count.parent, old.parent) || (isLabel(count) && isLabel(old)));
 export const sameCount = (a, b) => a.points.length === b.points.length && keepsCount(a, b) && (none(a.possibleEnd, b.possibleEnd) || samePoint(a.possibleEnd, b.possibleEnd))
   && (a.abcLookedFor === true) === (b.abcLookedFor === true);
 /** Is one of these the other one with only waves added at its end? */

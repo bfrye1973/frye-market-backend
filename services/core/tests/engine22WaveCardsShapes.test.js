@@ -29,11 +29,11 @@ function candles(list, turn, tail = null) {
 }
 const BY = {bot: {madeBy: "bot", reason: "test", replaces: null}, owner: {madeBy: "owner", words: "test"}};
 const MINUTE = {"4": [500, 900, 700, 1100], "2": [700, 1100]}; // Minute goes up and its wave 4, or 2, starts at 1100
-function show(count, list, {by = "bot", way = 0, tail = null, inside = null} = {}) {
+function show(count, list, {by = "bot", way = 0, tail = null, inside = null, big = "minute"} = {}) {
   const [direction, turn] = WAYS[way], up = direction === "UP" ? "DOWN" : "UP", evaluationTimeMs = T0 + ((list.length + (tail === null ? 0 : 1) - 1) * STEP + 3) * CANDLE + 60000; // just after the last candle
   const publishFromUtc = new Date(T0 + (list.length - 1) * STEP * CANDLE + 60000).toISOString(), old = n => new Date(T0 - (20 - n) * 86400000 - 7 * 3600000).toISOString().slice(0, 16).replace("T", " ");
-  const counts = [{id: "m", degree: "micro", publishFromUtc, direction, points: pointsOf(list, turn), parent: inside ? {degree: "minute", wave: inside} : null, ...BY[by], ...count}];
-  if (inside) counts.push({id: "min", degree: "minute", publishFromUtc: new Date(T0 + 1000).toISOString(), ...BY.owner, pattern: "1-5", direction: up,
+  const counts = [{id: "m", degree: "micro", publishFromUtc, direction, points: pointsOf(list, turn), parent: inside ? {degree: big, wave: inside} : null, ...BY[by], ...count}];
+  if (inside) counts.push({id: "min", degree: big, publishFromUtc: new Date(T0 + 1000).toISOString(), ...BY.owner, pattern: "1-5", direction: up,
     points: MINUTE[inside].map((p, i, l) => ({price: turn(p), contract: "BBB1", at: i === l.length - 1 ? at(0) : old(i)}))});
   const document = {schema: "engine22.waveCounts.v1", rolls: [{from: "AAA1", to: "BBB1", points: 50, feedSwitchUtc: "2026-12-01T23:00:00Z", approvedBy: "owner"}], priceRange: {min: 100, max: 90000}, counts, ideas: []};
   const pack = buildWaveCards({document, bars10m: candles(list, turn, tail), barContract: "BBB1", evaluationTimeMs, zonesText: "NEG 100.00-101.00"});
@@ -115,11 +115,13 @@ test("legs whose highs and lows all go one way are not a triangle: said in plain
     [1100, 1000, 1080, {wick: 997}, 1070, 1010], [1100, 1000, 1080, {wick: 997}]]}); // leg c only wicked past the end of a
   both(way => assert.doesNotMatch(show(t, [1100, 1000, 1080, 996, 1090], {way}).text, /not a triangle/, "highs one way, lows the other: wrong for another reason"));
 });
-test("a triangle is only allowed in wave 4, B, X or Y", () => {
+test("a triangle is only allowed in wave 4, B, X or Y; a Micro triangle does not go off Minute", () => {
   both(way => {
     assert.equal(show({pattern: "a-b-c-d-e"}, [1100, 1000, 1080], {way, inside: "4"}).status, "RUNNING");
-    assert.match(show({pattern: "a-b-c-d-e"}, [1100, 1000, 1080], {way, inside: "2"}).text, /a triangle is only allowed in wave 4, B, X or Y, not in Minute wave 2/);
-    const his = show({pattern: "a-b-c-d-e"}, [1100, 1000, 1080], {way, inside: "2", by: "owner"});
+    const free = show({pattern: "a-b-c-d-e"}, [1100, 1000, 1080], {way, inside: "2"}), sub = o => show({pattern: "a-b-c-d-e", degree: "submicro"}, [1100, 1000, 1080], {way, inside: "2", big: "micro", ...o}).pack.cards.submicro;
+    assert.deepEqual([free.status, free.settled, free.warnings], ["RUNNING", true, []]);
+    assert.match(sub({}).text, /a triangle is only allowed in wave 4, B, X or Y, not in Micro wave 2/);
+    const his = sub({by: "owner"});
     assert.equal(his.status, "RUNNING");
     assert.match(his.warnings.join(), /A triangle is only allowed in wave 4/);
   });

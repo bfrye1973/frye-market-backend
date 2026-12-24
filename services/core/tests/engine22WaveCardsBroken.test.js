@@ -214,11 +214,13 @@ test("a wick past the start is remembered when its candle is gone", () => both(t
   const all = bars([...DOWN, 7400, {c: 7430, w: 7441}, ...CALM], turn), memory = replayMemory(), build = (n, gone) => buildWaveCards({document: document([minute(), micro()], turn), bars10m: all.slice(gone, n), barContract: "BBB1", evaluationTimeMs: T0 + n * CANDLE + 90000, zonesText: null, memory}).cards.minute;
   for (const [n, gone] of [[8, 0], [30, 15]]) assert.match(build(n, gone).warnings.join(), /wicked past the start/);
 }));
-test("a count in the file that goes against its bigger wave: a problem for a bot, a warning for Brian", () => both(turn => {
+test("a Submicro count in the file that goes against Micro: a problem for a bot, a warning for Brian; Micro against Minute is neither", () => both(turn => {
   const all = bars([...DOWN, 7400], turn), up = o => micro({direction: "UP", correction: "ZIGZAG", points: [P(A, 4)], lastMove: {from: P(START, 0), to: P(A, 4), label: "x"}, ...o});
-  const build = c => buildWaveCards({document: document([minute(), c], turn), bars10m: all, barContract: "BBB1", evaluationTimeMs: T0 + all.length * CANDLE + 90000, zonesText: null}).cards.micro;
-  const says = turn(1) > turn(0) ? /Micro starts up but Minute wave 2 goes down/ : /Micro starts down but Minute wave 2 goes up/;
-  const bot = build(up({madeBy: "bot", reason: "x"})), his = build(up());
+  const cards = (...c) => buildWaveCards({document: document(c, turn), bars10m: all, barContract: "BBB1", evaluationTimeMs: T0 + all.length * CANDLE + 90000, zonesText: null}).cards;
+  const build = o => cards(minute({id: "m", degree: "micro", points: [P(7300, -30), P(START, 0)]}), up({id: "s", degree: "submicro", parent: {degree: "micro", wave: "2"}, ...o})).submicro;
+  const says = turn(1) > turn(0) ? /Submicro starts up but Micro wave 2 goes down/ : /Submicro starts down but Micro wave 2 goes up/;
+  const bot = build({madeBy: "bot", reason: "x"}), his = build({}), free = cards(minute(), up({madeBy: "bot", reason: "x"})).micro;
+  assert.deepEqual([free.status, free.settled, free.warnings], ["RUNNING", true, []]);
   assert.equal(bot.status, "PROBLEM"); assert.match(bot.text, says);
   assert.equal(his.status, "RUNNING"); assert.match(his.warnings.join(), says);
   // Going the wrong way it is not the inside of that wave, so it gives no room either.
