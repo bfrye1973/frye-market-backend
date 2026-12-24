@@ -1709,3 +1709,10 @@ Newest at the bottom. One short entry per work session.
 - `ai/secondLane.js`: one short block after Brian's cards (the wave, how far it went, what could come next, the price that proves it wrong). Lesson 3. Prompt versions ai.7 (live) / ai.8 (next teaching). The code's call never reads it.
 - Two differences from Engine 22's how-to-read page, told to the owner: "near its end" is a caution, not a stop; an old second lane means Brian's cards alone, not WAIT.
 - Next: show the owner what the bot says with it on real moments.
+
+## 2026-12-24 — Engine 18 lead: Liquidity Story step 1 (PR #1077, DESIGN, shadow)
+- Owner GO Dec 23 for a liquidity-story engine (sweeps / stop runs → story → feeds the Engine 22 AI wave bot read-only). Rule sheet approved Dec 24 ("Yes to all"), locked in `docs/engines/ENGINE18.md`.
+- PR #1077: `engine18LiquidityMap.js` (liquidity levels, UNTAKEN/TESTED/TAKEN/REJECTED/ACCEPTED/FAILED_BREAK/UNRESOLVED, noise filter, 1-pt clusters) + 9 synthetic tests. Not wired, no flags.
+- #835/#836 (per-minute buyer/seller flow): 18D findings fixed Dec 15 (heads ad41712e / b59c7dab). **Still waiting on the 18D re-audit.** Owner OK'd 120-day retention (comment on #836).
+- History: 79 days of ESZ6 1m buyer/seller (Sept 14–Dec 14) are on server disk (`/api/v1/engine18/history`).
+- Next: owner merges #1077 outside a zone → week of shadow replays → step 2 flow proof once #835/#836 pass.
