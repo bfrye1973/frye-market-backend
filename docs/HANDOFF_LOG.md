@@ -1736,3 +1736,8 @@ Newest at the bottom. One short entry per work session.
 - Decision `count-line-7510-20261224`: Minute (ii) wrong-if moves from a 10m close above 7434.50 to a 10m close above 7510.00 ESH7 (old line + 12/23 13:50 AZ break kept as history); Micro B gets the same upper line. Submicro unchanged. Wick = warning only.
 - Reviewer: PASS WITH NOTES. At merge: reset `effectiveFromUtc` to merge + ~5 min and check the 10m bars for any close above 7510.00 since 09:43 AZ (none through 09:50 AZ; high 7499.25).
 - Waits on owner: "merge 1076".
+
+## 2026-12-24 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 24 (Christmas Eve, early close; up +44, close ~7490). First visit to 7470–7510, from below at the open: fight 7493.8, err +3.8 (10m −0.4, 5m +0.9) — on the midline; highs capped at 7499–7499.75 (7500), top edge 7510 never tested. Overnight parked in the 7428–7470 gap; highs stopped 3.5–5.5 under 7470 (A5 case). Day 3.8; running 10.6 over 54 visits.
+- No new auto lesson. No trades; no Analyst runs; zones file unchanged.
+- Still for the owner: review A1–A6; 7390–7428 rule-3 count met (mixed); gap parking (rule 7); lesson 7 vs file (7186–7226).
