@@ -6,7 +6,6 @@ import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper on
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
 import {shownInside, smallHistory} from "./smallWaves.js";
-import {isTooBig, tooBigWords} from "./smallMoves.js";
 import {money, PATTERNS, waveText} from "./waveNames.js";
 import {azText, candleOf} from "./countFile.js";
 import {brianPartOf, keepsCount, namedPoints, sameCount, samePoint, typeMatters} from "./countPoints.js";
@@ -112,8 +111,6 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small, show: smallHistory({doc, evalMs: nowMs, rolls: doc.rolls}, "micro", small)}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
   r.push(...microFindings({count, name, micro: pack.cards.micro, carried}));
-  const {wholeWay} = pack.cards[count.degree], onCard = !asIdea && old && !old.blank && keepsCount(count, old); // a count on the card that grew may go on
-  if (!onCard && isTooBig(count.degree, wholeWay)) r.push(`${name}: ${tooBigWords(count.degree, "the whole way of this count", wholeWay)}`);
   r.push(...extremeFindings({count, name, known, bars, contract, rolls: doc.rolls}));
   // Every candle from the first new price to now must be on hand, or a break could be hiding in the gap.
   const times = fresh.map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive

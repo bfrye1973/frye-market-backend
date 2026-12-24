@@ -1,12 +1,13 @@
 // Engine 22 wave cards: Micro and Submicro are for small moves. Their boxes are only useful when the move they are measured on is small.
-// Brian, 12/24 09:41 AZ, said yes to: "I'd draw the line at 250. Anything bigger isn't allowed on those two cards."
+// Brian, 12/24 10:20 AZ, on how big a Micro or Submicro move may be: "200 ok". (At 09:41 he had said yes to 250.)
 // It is the only thing that keeps the size right: Micro and Submicro do not go off the Minute count (Brian, 12/23 14:18).
-//   - A part of a bot count that is bigger (one wave, or the last move) is a problem, so it is never saved. On Brian's own part it is a warning.
-//   - A new bot count whose whole way so far is bigger is refused when it is saved (botGate.js). A count that is on the card and grows past it
-//     stays, may be carried on, and the card says it grew too big.
+//   - A finished wave of a bot count, or the last move it is measured on, that is bigger is a problem, so it is never saved. On Brian's own part
+//     it is a warning.
+//   - A wave that is running may grow past it: the count stays and the card says so. The bot cannot end that wave on this card.
+//   - The whole way of a count is not limited: Brian's own Micro of 12/16 was 274.50 points from high to low when he saved it.
 import {DEGREE_NAMES, isIntraday, money, waveText} from "./waveNames.js";
 
-export const SMALL_MOVE_LIMIT = 250; // points
+export const SMALL_MOVE_LIMIT = 200; // points
 export const tooBigWords = (degree, what, points) => `${what} is ${money(points)} points, and ${DEGREE_NAMES[degree]} is only for moves of up to ${SMALL_MOVE_LIMIT} points`;
 export const isTooBig = (degree, points) => isIntraday(degree) && points > SMALL_MOVE_LIMIT;
 
@@ -16,9 +17,4 @@ export function bigParts(degree, {waves}, move) {
     const points = from.price === null || to.price === null ? 0 : Math.abs(to.price - from.price);
     return isTooBig(degree, points) ? [{wave, text: tooBigWords(degree, what, points)}] : [];
   });
-}
-/** The whole way of a count in points: from the lowest to the highest price of its points and of the wave that is running now. */
-export function wholeWay(points, furthest) {
-  const prices = [...points.map(p => p.price), furthest?.price ?? null].filter(p => p !== null);
-  return prices.length ? Math.max(...prices) - Math.min(...prices) : 0;
 }

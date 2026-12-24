@@ -1,4 +1,4 @@
-// Engine 22 card builder: Micro and Submicro stand on their own next to Minute (Brian, 12/23 13:08 and 14:18), the 250-point limit (12/24 09:41), and what the second review of
+// Engine 22 card builder: Micro and Submicro stand on their own next to Minute (Brian, 12/23 13:08 and 14:18), the 200-point limit (12/24 10:20), and what the second review of
 // 12/23 found next to it: a time moved inside its candle, broken points put on the other card, and a Minute that stayed "not settled" after Brian
 // looked again. Going down and turned over for up, through the real way in (submitCount). Every look is a new process: the memory is read from disk
 // each time. Made-up candles, temp folder, no network, no live files. Research only.
@@ -15,8 +15,10 @@ import {keepsCount} from "../logic/engine22/cards/countPoints.js";
 import {readCounts} from "../logic/engine22/cards/countStore.js";
 import {boxesFor, ratiosFor} from "../logic/engine22/cards/fibs.js";
 import {runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
+import {bigParts} from "../logic/engine22/cards/smallMoves.js";
 import {startCounts} from "../logic/engine22/cards/startCounts.js";
 import {submitCount} from "../logic/engine22/cards/submitCount.js";
+import {PATTERNS} from "../logic/engine22/cards/waveNames.js";
 import {emptyWave} from "../logic/engine22/cards/waveProgress.js";
 
 const T0 = Date.parse("2027-01-12T15:00:00Z"), CANDLE = 600000, BOTH = [x => x, x => 15000 - x], START = 7434.5, A = 7344.25;
@@ -236,7 +238,7 @@ test("the card says that a count broke before Brian counted it again; a zigzag i
   assert.equal(c.shape, "zigzag"); assert.doesNotMatch(c.text, /in a flat/); assert.doesNotMatch(c.text, /should have/); assert.match(c.text, /Wave A has five smaller waves, so this is a zigzag/);
 }));
 
-// Brian, 12/23 14:18: "the bot does not go off minute counts". 12/24 09:41: yes to a limit of 250 points for Micro and Submicro.
+// Brian, 12/23 14:18: "the bot does not go off minute counts". 12/24 10:20, the limit for a Micro or Submicro move: "200 ok".
 const NEW = {abcLookedFor: true, parent: null}, TURNS = [{c: 7430, w: START}, 7402, {c: 7362, w: 7360}, {c: 7398, w: 7400}, {c: 7382, w: 7380}, {c: 7418, w: 7420}, {c: 7411, w: 7410}, 7412, 7413];
 test("next to a good Minute 2 going down the bot may count Micro and Submicro up or down, five waves or three, with any label", t => both(turn => {
   const start = (n = 7) => { const s = server(t, turn, [minor(), minute()], TURNS, 1); s.live(2, n); return s; }, down = [P(START, 0), P(7360, 2)], up = [P(7360, 2), P(7400, 3), P(7380, 4)];
@@ -282,55 +284,54 @@ test("Minute's limit marks no box of a small card; Micro's limit still marks Sub
   assert.equal(look([minute({id: "m", degree: "micro", points: near}), sub({parent: {degree: "micro", wave: "2"}})]), true);
 }));
 
-// Up from 7000 to `top`, a little back, on, and later more than 250 points from the start.
-const RISE = [{c: 7004, w: 7000}, {c: 7098, w: 7100}, {c: 7062, w: 7060}, 7200], LONG = top => [...RISE, {c: top - 2, w: top}, {c: 7192, w: 7190}, 7196, 7197, 7198];
-test("250 points: the bot cannot put a bigger wave, last move or whole way on a small card; Minute's state does not matter", t => both(turn => {
-  for (const d of ["micro", "submicro"]) for (const [top, refused] of [[7250, false], [7250.25, true]]) {
+// Up from 7000 to `top`, a little back, on, and later more than 200 points from the start.
+const RISE = [{c: 7004, w: 7000}, {c: 7098, w: 7100}, {c: 7062, w: 7060}, 7150], LONG = top => [...RISE, {c: top - 2, w: top}, {c: 7192, w: 7190}, 7196, 7197, 7198];
+test("200 points: the bot cannot put a bigger wave, last move on a small card; Minute's state does not matter", t => both(turn => {
+  for (const d of ["micro", "submicro"]) for (const [top, refused] of [[7200, false], [7200.25, true]]) {
     for (const counts of [[minor()], [minor(), minute({points: [P(6990, -9)]})], [minor(), minute({points: [P(7500, -30), P(7400, -9)]})]]) {
       const begin = () => { const s = server(t, turn, counts, LONG(top), 5); s.live(6, 6); return s; }, size = top - 7000;
       const back = begin().byBot(7, {[d]: {...NEW, pattern: "A-B-C", direction: "DOWN", points: [P(top, 4)], lastMove: {from: P(7000, 0), to: P(top, 4), label: "x", finished: "A-B-C", inside: [P(7100, 1), P(7060, 2)]}}}, {[d]: six("A", top, -size, turn)});
-      assert.equal(/the last move is 250\.25 points, and (Micro|Submicro) is only for moves of up to 250 points/.test(says(back)), refused, says(back));
+      assert.equal(/the last move is 200\.25 points, and (Micro|Submicro) is only for moves of up to 200 points/.test(says(back)), refused, says(back));
       const two = begin().byBot(7, {[d]: {...NEW, pattern: "1-5", direction: "UP", points: [P(7000, 0), P(top, 4)]}}, {[d]: six("2", top, -size, turn)});
-      assert.equal(/wave 1 is 250\.25 points/.test(says(two)), refused, says(two));
+      assert.equal(/wave 1 is 200\.25 points/.test(says(two)), refused, says(two));
       if (d === "submicro") assert.equal(says(two) === "accepted", !refused, says(two));
       const one = begin().byBot(7, {[d]: {...NEW, pattern: "1-5", direction: "UP", points: [P(7000, 0)]}}, {[d]: []});
-      assert.equal(says(one), refused ? `${d === "micro" ? "Micro" : "Submicro"}: the whole way of this count is 250.25 points, and ${d === "micro" ? "Micro" : "Submicro"} is only for moves of up to 250 points` : "accepted");
+      assert.equal(says(one), "accepted", "a running wave has no end yet, and no box is measured on it");
     }
   }
 }));
-test("250 points: every part small and the whole way bigger is refused as a new count and as an idea", t => both(turn => {
-  const closes = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7298, w: 7300}, 7290, 7288, 7285, 7286, {c: 7270, w: 7268}, 7280, 7281], points = [P(7000, 0), P(7150, 2), P(7100, 3), P(7300, 5)], boxes = {submicro: six("4", 7300, -200, turn)}, says_ = /the whole way of this count is 300\.00 points/;
+test("200 points: every wave small and the whole way bigger is accepted, as a count and as an idea", t => both(turn => {
+  const closes = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7298, w: 7300}, 7290, 7288, 7285, 7286, {c: 7270, w: 7268}, 7280, 7281], points = [P(7000, 0), P(7150, 2), P(7100, 3), P(7300, 5)], boxes = {submicro: six("4", 7300, -200, turn)};
   const count = {pattern: "1-5", direction: "UP", parent: null, points}, s = server(t, turn, [minor()], closes, 6);
-  assert.match(says(s.byBot(8, {submicro: count}, boxes)), says_);
-  assert.match(s.own(8, {submicro: count}).lookAgain ? s.pack(8).cards.submicro.text : "", /Warning: It has grown too big for this card: its whole way is 300\.00 points, and Submicro is only for moves of up to 250 points\./, "Brian is warned, not stopped");
-  const b = server(t, turn, [{id: "old", degree: "submicro", ...his, publishFromUtc: utc(3), pattern: "1-5", direction: "DOWN", parent: null, points: [P(7150, 2)]}], closes, 4);
+  assert.equal(says(s.byBot(8, {submicro: count}, boxes)), "accepted");
+  assert.doesNotMatch(good(s.pack(8), "submicro", "4").text, /too big|only for moves/);
+  const b = server(t, turn, [{id: "old", degree: "submicro", ...his, publishFromUtc: utc(3), pattern: "1-5", direction: "DOWN", parent: null, points: [P(7150, 2)]}], closes, 4), send = c => says(b.idea(12, {prove: line(7300, "ABOVE"), kill: line(7268, "BELOW"), counts: {submicro: c}}, boxes));
   assert.equal(b.live(5, 11).cards.submicro.status, "BROKEN");
-  const d = server(t, turn, [{...sent(minor()), id: "old", degree: "submicro", ...his, publishFromUtc: utc(4), pattern: "A-B-C", correction: "ZIGZAG", parent: null, points: points.slice(0, 3)}], [...closes.slice(0, 8), 7090, 7092, 7091, 7092, 7093], 5), ended = {pattern: "A-B-C", correction: "ZIGZAG", direction: "UP", parent: null, points};
-  assert.equal(d.live(6, 11).cards.submicro.status, "BROKEN");
-  assert.match(says(d.idea(12, {prove: line(7085, "BELOW"), kill: line(7300, "ABOVE"), counts: {submicro: ended}}, {submicro: []})), says_, "the broken count with one more wave ended");
-  assert.match(says(b.idea(12, {prove: line(7300, "ABOVE"), kill: line(7268, "BELOW"), counts: {submicro: count}}, boxes)), says_);
+  assert.match(send({...count, points: [P(7000, 0), P(7300, 5)]}), /wave 1 is 300\.00 points/, "a big wave is refused in an idea too");
+  assert.equal(send(count), "accepted");
 }));
-test("250 points: a live count that grows past it stays and says so, also after a restart, and may be carried on while its parts are small", t => both(turn => {
-  const closes = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7240, w: 7241}, 7230, {c: 7298, w: 7300}, 7290, 7262, {c: 7252, w: 7250}, 7260, 7262], points = [P(7000, 0), P(7150, 2), P(7100, 3)];
+test("200 points: a live wave that grows past it stays and the card says so, also after a restart; the bot cannot end it here", t => both(turn => {
+  const closes = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7298, w: 7300}, 7290, {c: 7309, w: 7310}, 7295, 7290, 7291], points = [P(7000, 0), P(7150, 2), P(7100, 3)];
   const s = server(t, turn, [minor()], closes, 5), c = {pattern: "1-5", direction: "UP", parent: null, abcLookedFor: true, points};
-  assert.equal(says(s.byBot(6, {submicro: c}, {submicro: six("3", 7100, 150, turn)})), "accepted");
-  assert.doesNotMatch(s.live(6, 7).cards.submicro.text, /too big/);
-  const grown = /Warning: It has grown too big for this card: its whole way is 300\.00 points/;
+  assert.equal(says(s.byBot(5, {submicro: c}, {submicro: six("3", 7100, 150, turn)})), "accepted");
+  assert.doesNotMatch(good(s.live(6, 7), "submicro", "3").text, /too big/, "exactly 200 is fine");
+  const grown = /Warning: It has grown too big for this card: wave 3 is 210\.00 points, and Submicro is only for moves of up to 200 points\./;
   assert.match(good(s.live(8, 9), "submicro", "3").text, grown);
   assert.match(good(s.pack(9, 8), "submicro", "3").text, grown, "from the memory, the high is no longer on hand");
-  assert.equal(says(s.byBot(9, {submicro: {...c, points: [...points, P(7300, 7)]}}, {submicro: six("4", 7300, -200, turn)})), "accepted");
-  assert.match(good(s.live(10, 12), "submicro", "4").text, grown);
-  // A finished count is as big as it was: what price does afterwards is not part of it.
-  const five = [P(7000, 0), P(7060, 1), P(7030, 2), P(7150, 3), P(7110, 4), P(7200, 5)], f = server(t, turn, [minor(), {id: "f", degree: "submicro", ...his, publishFromUtc: utc(5), ...c, points: five}], [{c: 7004, w: 7000}, {c: 7058, w: 7060}, {c: 7032, w: 7030}, {c: 7148, w: 7150}, {c: 7112, w: 7110}, {c: 7198, w: 7200}, 6900, 6900, 6900], 6).live(7, 9).cards.submicro;
-  assert.deepEqual([f.status, f.wholeWay], ["DONE", 200], f.text);
-  // One wave that grew past it alone cannot be carried on: the next boxes would be measured on it.
-  const w = server(t, turn, [minor()], [...closes.slice(0, 2), {c: 7240, w: 7241}, {c: 7298, w: 7300}, 7290, 7288], 2);
-  assert.equal(says(w.byBot(3, {submicro: {...c, points: points.slice(0, 1)}}, {submicro: []})), "accepted");
-  assert.match(good(w.live(4, 5), "submicro", "1").text, grown);
-  assert.match(says(w.byBot(6, {submicro: {...c, points: [P(7000, 0), P(7300, 3)]}}, {submicro: six("2", 7300, -300, turn)})), /wave 1 is 300\.00 points/);
+  assert.match(says(s.byBot(9, {submicro: {...c, points: [...points, P(7310, 7)]}}, {submicro: six("4", 7310, -210, turn)})), /wave 3 is 210\.00 points/);
+  assert.doesNotMatch(s.pack(9).cards.minor.text, /too big/);
 }));
-test("250 points: Brian's own count is warned and stays settled, the bot may take his part further, and bigger cards have no limit", t => both(turn => {
-  const s = server(t, turn, [minor(), minute({points: [P(6950, -9)]})], [...LONG(7300), {c: 7205, w: 7204}, 7204, 7203, 7203], 5), his_ = {pattern: "1-5", direction: "UP", parent: null, points: [P(7000, 0), P(7300, 4)]}, warned = /Warning: Wave 1 is 300\.00 points, and Submicro is only for moves of up to 250 points\./;
+test("200 points: none of the Micro and Submicro counts Brian saved is too big, nor Micro B of 12/24 (7344.25 to 7499.25)", () => {
+  const file = JSON.parse(fs.readFileSync(new URL("../data/engine22/wave-counts.json", import.meta.url), "utf8")), small = file.counts.filter(c => ["micro", "submicro"].includes(c.degree) && !c.blank && c.publishFromUtc < "2026-12-24"), E = (price, at_) => ({price, contract: "ESH7", at: at_});
+  const now = {degree: "micro", pattern: "A-B-C", direction: "DOWN", points: [E(7434.5, "2026-12-21 07:30"), E(7344.25, "2026-12-22 10:30"), E(7499.25, "2026-12-24 07:00")]}, parts = c => {
+    const place_ = p => ({price: p.price + (p.contract === "ESZ6" ? 63.75 : 0)}), pts = c.points.map(place_), waves = pts.slice(1).map((to, i) => ({wave: PATTERNS[c.pattern][i], from: pts[i], to}));
+    return bigParts(c.degree, {waves}, c.lastMove ? {from: place_(c.lastMove.from), to: place_(c.lastMove.to)} : null);
+  };
+  assert.ok(small.length >= 13);
+  for (const c of [...small, now]) assert.deepEqual(parts(c), [], c.id);
+});
+test("200 points: Brian's own count is warned and stays settled, the bot may take his part further, and bigger cards have no limit", t => both(turn => {
+  const s = server(t, turn, [minor(), minute({points: [P(6950, -9)]})], [...LONG(7300), {c: 7205, w: 7204}, 7204, 7203, 7203], 5), his_ = {pattern: "1-5", direction: "UP", parent: null, points: [P(7000, 0), P(7300, 4)]}, warned = /Warning: Wave 1 is 300\.00 points, and Submicro is only for moves of up to 200 points\./;
   assert.equal(says(s.own(7, {submicro: his_})), "accepted");
   const c = good(s.pack(7), "submicro", "2");
   assert.match(c.text, warned); assert.doesNotMatch(c.text, /grown too big/, "told once");

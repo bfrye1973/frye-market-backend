@@ -83,7 +83,7 @@ export function analyse(asCounted, doc, contract, legsInA = null) {
   const boxes = ruler ? boxesFor({base: running.from.price, size: (running.direction === "UP" ? 1 : -1) * ruler.points, ratios: ratiosFor(count.degree, running.wave)}) : [];
   const possibleEnd = count.possibleEnd ? place(count.possibleEnd, contract, doc.rolls) : null;
   const flatNotSeen = legsInA === null && waves.length > 0 && isFlatType(count) && !typeIsBrians(count);
-  return {pts, shape, lines, legsInA, flatNotSeen, tooBig: big.length > 0, bookWarnings: [...big.map(b => sentence(b.text)), ...book.warnings], bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), ...identity(count, doc.rolls), reading: readingKey(count, doc.rolls), forgivenMs: forgivenMs(count), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
+  return {pts, shape, lines, legsInA, flatNotSeen, bookWarnings: [...big.map(b => sentence(b.text)), ...book.warnings], bookNotes: [], ruler, swing, boxes, possibleEnd, key: countKey(count, doc.rolls), ...identity(count, doc.rolls), reading: readingKey(count, doc.rolls), forgivenMs: forgivenMs(count), candlesFromMs: Math.max(...pts.map(p => p.comparableMs))};
 }
 
 /** Rule 12, as the book has it: five or three smaller waves, by the shape of the bigger wave. Wrong in a bot count is a problem. On Brian's own

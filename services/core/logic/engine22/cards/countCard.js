@@ -1,9 +1,9 @@
 // Engine 22 wave cards: the card for a count that passed its checks.
 import {closedPast} from "./lines.js";
-import {DEGREES, DEGREE_NAMES, flip, isPullback, money, nextWave, standsAlone} from "./waveNames.js";
+import {DEGREES, DEGREE_NAMES, flip, isPullback, money, nextWave, standsAlone, waveText} from "./waveNames.js";
 import {FLAT_B_LIMIT} from "./waveRules.js";
 import {oftenEndsAt, shapeLabel} from "./shapeRules.js";
-import {isTooBig, tooBigWords, wholeWay} from "./smallMoves.js";
+import {isTooBig, tooBigWords} from "./smallMoves.js";
 import {zoneMatch} from "./zones.js";
 
 /** The limits of the bigger waves this wave is part of, as long as each of them is the wave running now. A Submicro c inside Micro B cannot
@@ -55,14 +55,15 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
   if (running?.wave === "Y") look.push(...yNotThereYet(waves[0], running, state.rec.furthest));
   if (done && last.wave === "5") look.push("Five waves are done: look for A-B-C.");
   if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
-  const way = wholeWay(a.pts, running ? state.rec.furthest : null), grown = isTooBig(degree, way) && !a.tooBig ? [`It has grown too big for this card: ${tooBigWords(degree, "its whole way", way)}.`] : [];
+  const far = running && state.rec.furthest ? Math.abs(state.rec.furthest.price - running.from.price) : 0; // how far the running wave went so far
+  const grown = isTooBig(degree, far) ? [`It has grown too big for this card: ${tooBigWords(degree, waveText(running.wave), far)}.`] : [];
   return {
     degree, status: done ? "DONE" : "RUNNING", wave: wave.wave, direction: wave.direction, start: wave.from, end: done ? last.to : null,
     pattern: count.pattern, correction: type, shape: shapeLabel({...count, correction: type}), waves, running, ruler: a.ruler, levels,
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
     allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null, bookLimit: a.lines.warnLine ? line(a.lines.warnLine) : null,
     flatOnly: flat && {...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, brokeBefore: state.brokeBefore ?? null, flatNotSeen: a.flatNotSeen === true,
-    furthest: state.rec.furthest, wholeWay: way, checkedSince: state.checked,
+    furthest: state.rec.furthest, checkedSince: state.checked,
     expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
     lookFor: look, warnings: [...grown, ...state.warnings], notChecked: [...a.lines.notRun, ...a.bookNotes], contract,
   };
