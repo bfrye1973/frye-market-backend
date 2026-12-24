@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1, submicroADown1222FromUtcV1, minuteIEndSubmicroSix1222FromUtcV1, microIntradayRuler1222FromUtcV1, microBSubmicroAbc1222FromUtcV1, microCSubmicroA1222FromUtcV1, microBSubmicroC1223FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1, submicroADown1222FromUtcV1, minuteIEndSubmicroSix1222FromUtcV1, microIntradayRuler1222FromUtcV1, microBSubmicroAbc1222FromUtcV1, microCSubmicroA1222FromUtcV1, microBSubmicroC1223FromUtcV1, countLine7510_1224FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -3068,6 +3068,46 @@ export function applyMicroCSubmicroA1222V1(cards, card, dec, t) {
     supersedes: { stage: sc.stage }, ...pub, ...common };
   return { ...cards, micro, submicro };
 }
+// Owner 12/24 09:43 AZ (decision count-line-7510-20261224; "Make that line 7510 if 7510   breaks our whole Model is broken we will have
+// reevaluate it"; 09:50 "Yes", relayed by the Engine 22 Manager). One upper line for the running count, 10m CLOSE above 7510.00 ESH7
+// (stored 7446.25): a wick is only a warning; a close above = the whole count dead, owner recounts (alert; not a stop).
+// 1. MINUTE (ii) DOWN (only the 12/22 (i)-complete card, MINUTE_II_1219_STAGE + minuteIEnd1222): w1NotDone moves from the (i) end to the
+//    owner line; the old line and its recorded 12/23 break stay as previousLines (history, no longer counted). The (i) end, the six boxes,
+//    the hard limit ((i) start) and the stop line do not change. The touch layer reads the line from its own fromUtc (this decision).
+// 2. MICRO B UP (only the 12/23 card, MICRO_B_UP_1223_STAGE + microBSubmicroC1223): adds bWrongIfAbove = the same line; the start line
+//    (readerInvalidation / mustHold, close below) and every other field stay. SUBMICRO: no change.
+// Fail closed per card: a line not matching the roll (ESH7 - k = stored), a line not above the old line / the high so far, or the wrong
+// live card = that card unchanged. Point in time: before the decision time every view is unchanged.
+export const COUNT_LINE_7510_1224_ID = "count-line-7510-20261224";
+export function applyCountLine7510_1224V1(cards, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const L = dec.line, k = dec.rollCoefficient;
+  if (!L || L.type !== "CLOSE_ABOVE" || L.timeframe !== "10m" || !Number.isFinite(k) || !Number.isFinite(L.stored) || !Number.isFinite(L.esh7)) return cards;
+  if (tick(L.esh7 - k) !== L.stored) return cards;
+  const E = L.stored, pubUtc = dec.publishUtc ?? dec.fromUtc;
+  const upd = { id: dec.id, fromUtc: dec.fromUtc, publishFromUtc: pubUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [], callBy: dec.callBy ?? "ENGINE22_MANAGER", ownerDirected: true };
+  const line = (ruleId, what) => ({ price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId,
+    ownerLine: true, wickWarningOnly: true, publishFromUtc: pubUtc, ownerQuote: dec.quote, ownerQuoteAz: dec.quoteAz,
+    label: `WRONG IF a 10m close above ${f2(E)} (= ${f2(L.esh7)} ${L.contract ?? "ESH7"}; owner line, ${what}): whole count dead, owner recounts (a wick = warning only; alert, not a stop)` });
+  let out = cards;
+  const mc = cards.minute;
+  if (mc?.minuteIi1219 === true && mc.minuteIEnd1222 === true && mc.stage === MINUTE_II_1219_STAGE && mc.w1NotDone) {
+    const old = mc.w1NotDone, hi = Number.isFinite(mc.highSoFar?.price) ? mc.highSoFar.price : null;
+    if (Number.isFinite(old.price) && E > old.price && (hi === null || E > hi)) {
+      const hist = (dec.previousLines ?? []).filter(x => x?.degree === "minute").map(x => ({ ...old, ...x, status: "REPLACED_BY_OWNER", replacedAtUtc: dec.fromUtc,
+        replacedBy: dec.id, counted: false }));
+      out = { ...out, minute: { ...mc, w1NotDone: line("MINUTE_COUNT_WRONG_ABOVE_OWNER_LINE", "Minute (ii) DOWN"),
+        previousLines: [...(Array.isArray(mc.previousLines) ? mc.previousLines : []), ...(hist.length ? hist : [{ ...old, status: "REPLACED_BY_OWNER", replacedAtUtc: dec.fromUtc, replacedBy: dec.id, counted: false }])],
+        lineUpdate: upd, countLine7510_1224: true } };
+    }
+  }
+  const ic = out.micro;
+  if (ic?.microBSubmicroC1223 === true && ic.stage === MICRO_B_UP_1223_STAGE) {
+    const hi = Number.isFinite(ic.highSoFar?.price) ? ic.highSoFar.price : null, lo = Number.isFinite(ic.readerInvalidation?.price) ? ic.readerInvalidation.price : null;
+    if (lo !== null && E > lo && (hi === null || E > hi)) out = { ...out, micro: { ...ic, bWrongIfAbove: line("MICRO_B_WRONG_ABOVE_OWNER_LINE", "Micro B UP"), lineUpdate: upd, countLine7510_1224: true } };
+  }
+  return out;
+}
 // Owner 12/23 07:59 AZ (decision micro-b-submicro-c-20261223; "Yes, you are correct. Price ran to 7413. It tried to to talk more
 // liquidity", relayed by the Engine 22 Manager, to "drop #1067 and build Micro B still going up instead"): the 12/22 Micro C DOWN /
 // Submicro A DOWN cards from 7398.75 went void (12/23 06:20 AZ 10m close 7400.25 ESH7). Micro B is still running UP from the A end.
@@ -3339,7 +3379,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/22 19:29 AZ ("Yes to both"): Micro B complete -> Micro C DOWN (C = A x ratio from B); Submicro A DOWN inside Micro C.
   const recount16 = recount15 ? applyMicroCSubmicroA1222V1(recount15, card, microCSubmicroA1222FromUtcV1(anchors), t) : null;
   // Owner 12/23 07:59 AZ ("Yes, you are correct. Price ran to 7413..."): Micro B UP still running from 7344.25; Submicro C UP from 7353.75.
-  const recount = recount16 ? applyMicroBSubmicroC1223V1(recount16, card, microBSubmicroC1223FromUtcV1(anchors), t) : null;
+  const recount17 = recount16 ? applyMicroBSubmicroC1223V1(recount16, card, microBSubmicroC1223FromUtcV1(anchors), t) : null;
+  // Owner 12/24 09:43 AZ ("Make that line 7510 ..."): Minute (ii) / Micro B count wrong only on a 10m close above 7510.00 ESH7.
+  const recount = recount17 ? applyCountLine7510_1224V1(recount17, countLine7510_1224FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

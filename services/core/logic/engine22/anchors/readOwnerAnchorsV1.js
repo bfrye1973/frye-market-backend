@@ -1153,3 +1153,16 @@ export function getOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, warn = m
 export function resetOwnerAnchorsCacheForTests() { cached = null; }
 
 export default loadOwnerAnchors;
+// Owner 2026-12-24 09:43 AZ ("Make that line 7510 if 7510   breaks our whole Model is broken we will have reevaluate it"; 09:50 "Yes",
+// relayed by the Engine 22 Manager): the running count (Minute (ii) DOWN, Micro B UP) stays alive until a 10m CLOSE above 7510.00 ESH7.
+// No new anchor point: the line is a decision field (line.stored / line.esh7); the Minute (i) end stays 7434.50.
+export const COUNT_LINE_7510_1224_DECISION_ID = "count-line-7510-20261224";
+export function countLine7510_1224FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === COUNT_LINE_7510_1224_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? ""), pub = Date.parse(d.publishFromUtc ?? "");
+  const k = Number(anchors?.contractRoll?.coefficient ?? anchors?.document?.contractRoll?.coefficient);
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, publishUtc: Number.isFinite(pub) && pub <= from ? d.publishFromUtc : d.effectiveFromUtc,
+    quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null, quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null,
+    line: d.line ?? null, previousLines: Array.isArray(d.previousLines) ? d.previousLines : [], rollCoefficient: Number.isFinite(k) ? k : null} : null;
+}

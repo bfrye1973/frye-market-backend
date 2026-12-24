@@ -1244,6 +1244,62 @@
       ],
       "recordedTouchesNote": "Touches and the high so far reached before the decision time (closed 10m bars only, stored ESZ6 highs) are recorded so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / raises the high.",
       "source": "Owner 12/23 07:59 AZ (relayed by the Engine 22 Manager); built by the Engine 22 Recorder. Every point checked against the ES 10m feed (wick extremes, ESH7, 08:05 AZ): 12/21 07:30 high 7434.50, 12/22 10:30 low 7344.25 (lowest since), 16:10 high 7398.75 (highest 10:40-16:10), 19:30 low 7353.75 (lowest wick after 16:10); lowest 10m close after 19:30 = 7359.75 (none below 7353.75); no 10m close above 7434.50; high so far 7413.75 (07:40, close 7408.50)."
+    },
+    {
+      "id": "count-line-7510-20261224",
+      "decisionDate": "2026-12-24",
+      "degrees": [
+        "minute",
+        "micro"
+      ],
+      "effectiveFromUtc": "2026-12-24T18:00:00Z",
+      "effectiveFromUtcNote": "PROVISIONAL: the Engine 22 Recorder resets this to the merge time + about 5 minutes when the owner says merge (P3: never a past time). Before it the Minute (ii) card keeps its 7434.50 ESH7 line (dead since the 12/23 13:50 AZ close) and Micro B has no upper line (earlier views unchanged).",
+      "publishFromUtc": "2026-12-24T16:50:00Z",
+      "publishFromUtcNote": "Decision time (owner 'Yes' 09:50 AZ to sending 7510 to the Recorder, relayed by the Engine 22 Manager); the cards' publishFromUtc / publishedAtUtc.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "Make that line 7510 if 7510   breaks our whole Model is broken we will have reevaluate it",
+      "ownerQuoteAz": "2026-12-24 09:43",
+      "ownerQuotes": [
+        {
+          "quote": "Make that line 7510 if 7510   breaks our whole Model is broken we will have reevaluate it",
+          "az": "2026-12-24 09:43",
+          "meaning": "owner, in the Engine 22 Manager chat (relayed): the running count (Minute (ii) DOWN from 7434.50, Micro B UP from 7344.25, ESH7) stays alive until a 10m CLOSE above 7510.00 ESH7; a wick is only a warning; a close above = the whole count is dead, owner recounts"
+        },
+        {
+          "quote": "Yes",
+          "az": "2026-12-24 09:50",
+          "meaning": "owner yes to the Engine 22 Manager: 'Do you want me to send 7510 to the Recorder now?' Approves building only; not a merge (relayed by the Engine 22 Manager)"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "callStatus": "OWNER_LINE",
+      "ownerDirected": true,
+      "updates": "the Minute (ii) wrong-if line of minute-i-end-submicro-six-20261222 (10m close above the (i) end 7434.50 ESH7) and the Micro B UP card of micro-b-submicro-c-20261223 (no upper line)",
+      "line": {
+        "type": "CLOSE_ABOVE",
+        "timeframe": "10m",
+        "esh7": 7510.0,
+        "stored": 7446.25,
+        "contract": "ESH7",
+        "storedContract": "ESZ6",
+        "wickRule": "a wick above is a warning only; only a completed 10m close above counts",
+        "onBreak": "whole count dead: Minute and Micro count wrong, owner recounts (alert; not a stop)"
+      },
+      "previousLines": [
+        {
+          "degree": "minute",
+          "ruleId": "MINUTE_I_NOT_DONE",
+          "esh7": 7434.5,
+          "stored": 7370.75,
+          "rule": "10m close above 7434.50 ESH7 (the Minute (i) end)",
+          "brokenBarStartAz": "2026-12-23 13:40",
+          "brokenCloseAz": "2026-12-23 13:50",
+          "brokenCloseEsh7": 7435.5,
+          "brokenNote": "First 10m close above 7434.50 (12/23 13:40 AZ bar, close 7435.50 ESH7). From this decision the break no longer counts: the owner moved the line to 7510.00 ESH7."
+        }
+      ],
+      "decision": "MINUTE + MICRO only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). MINUTE (ii) DOWN: the upper wrong-if line moves from a 10m close above the (i) end 7434.50 to a 10m close above 7510.00 (stored 7446.25); the (i) end stays 7434.50 (a wave point, not edited); the 7434.50 line and its 12/23 13:50 AZ break stay on the card as history (previousLines); the lower lines (hard limit 6922.25 = (i) start; stop line OFF) and the six boxes do not change. MICRO B UP: adds the same upper line (10m close above 7510.00 = count wrong, owner recounts); its start line 7344.25 (10m close below) and every other field stay. SUBMICRO: no change. This line applies to this count only; the general 1.618 rule does not change. A wick above 7510.00 is a warning only. Alerts, not stops; research only.",
+      "source": "Engine 22 Recorder (scheduled run 2026-12-24 ~09:55 AZ, extra run asked for by the owner, relayed by the Engine 22 Manager)"
     }
   ],
   "anchors": [

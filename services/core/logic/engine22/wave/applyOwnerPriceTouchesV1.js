@@ -1445,11 +1445,14 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
         if(!(Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)))continue;
         const closeUtc=new Date(b.t+600000).toISOString();
-        if(E!==null&&b.c>E){
-          const lbl=deg==="minute"?`10m close ${b.c.toFixed(2)} above the (i) end ${E.toFixed(2)}: (i) not done (back to the (i) card)`
+        // Owner 12/24 09:43 AZ (count-line-7510-20261224): an owner line on w1NotDone counts only from its own fromUtc.
+        const own=deg==="minute"&&top?.ownerLine===true,topMs=own?Date.parse(top.fromUtc??""):decMs;
+        if(E!==null&&b.c>E&&(!own||(Number.isFinite(topMs)&&b.t+600000>topMs))){
+          const lbl=own?`10m close ${b.c.toFixed(2)} above the owner line ${E.toFixed(2)}: whole count dead, owner recounts`
+            :deg==="minute"?`10m close ${b.c.toFixed(2)} above the (i) end ${E.toFixed(2)}: (i) not done (back to the (i) card)`
             :`10m close ${b.c.toFixed(2)} above the A start ${E.toFixed(2)}: A wrong, owner recounts`;
-          cd.countVoid={reason:deg==="minute"?"MINUTE_I_NOT_DONE":"SUBMICRO_A_WRONG_CLOSE_ABOVE",since:closeUtc,close:b.c,line:E,label:lbl};
-          cd.status=deg==="minute"?"MINUTE_I_NOT_DONE":"COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
+          cd.countVoid={reason:own?"MINUTE_COUNT_WRONG_ABOVE_OWNER_LINE":deg==="minute"?"MINUTE_I_NOT_DONE":"SUBMICRO_A_WRONG_CLOSE_ABOVE",since:closeUtc,close:b.c,line:E,label:lbl};
+          cd.status=own?"COUNT_VOID":deg==="minute"?"MINUTE_I_NOT_DONE":"COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
           const br={...top,status:"BROKEN",brokenAtUtc:closeUtc};
           if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;}
         }else if(H!==null&&b.c<H){
@@ -1511,6 +1514,8 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       const cd=nov29?.[deg];
       if(cd?.microBSubmicroAbc1222!==true)continue;
       const W=deg==="micro"?"B":"C",E=finite(cd.readerInvalidation?.price),H=deg==="micro"?finite(cd.hardLimit?.price):null,decMs=Date.parse(cd.ownerDecision?.fromUtc??"");
+      // Owner 12/24 09:43 AZ (count-line-7510-20261224): Micro B upper owner line, a 10m CLOSE above = count wrong, from the line's fromUtc.
+      const UA=deg==="micro"&&cd.bWrongIfAbove?.ownerLine===true?finite(cd.bWrongIfAbove.price):null,uaMs=UA!==null?Date.parse(cd.bWrongIfAbove.fromUtc??""):NaN;
       const p=(cd.waves||[]).find(w=>w?.wave===W&&w?.status==="DEVELOPING")?.from;
       const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
       const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
@@ -1531,6 +1536,10 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           cd.status="COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
           const br={...cd.readerInvalidation,status:"BROKEN",brokenAtUtc:closeUtc};cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;
           if(deg==="micro")cd.bWrongIf=br;else cd.cWrongIf=br;
+        }else if(UA!==null&&Number.isFinite(uaMs)&&b.t+600000>uaMs&&b.c>UA){
+          const lbl=`10m close ${b.c.toFixed(2)} above the owner line ${UA.toFixed(2)}: whole count dead, owner recounts`;
+          cd.countVoid={reason:"MICRO_B_WRONG_CLOSE_ABOVE_OWNER_LINE",since:closeUtc,close:b.c,line:UA,label:lbl};
+          cd.status="COUNT_VOID";cd.headline=`MICRO — ${lbl}`;cd.bWrongIfAbove={...cd.bWrongIfAbove,status:"BROKEN",brokenAtUtc:closeUtc};
         }else if(H!==null&&b.c<H){
           const lbl=`10m close ${b.c.toFixed(2)} below the Minute (i) start ${H.toFixed(2)}: count dead, owner recounts`;
           cd.countDead={reason:"MICRO_B_CLOSE_BELOW_I_START",line:H,closeUtc,close:b.c,label:lbl};
