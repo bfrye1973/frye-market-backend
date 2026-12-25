@@ -2,6 +2,9 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-25 (Fri, Christmas) — Learner run 12
+- CME holiday, market closed (last ES bar Dec 24 18:10Z). No zone visits, no trades, nothing graded. Running average unchanged: 10.6 over 54 visits. No new auto lesson.
+
 ## 2026-12-24 (Thu, Christmas Eve, early close 18:15Z) — Learner run 11
 - Up day, thin overnight: session 7440–7499.75 (open 7461.5, close ~7490; +44 on Dec 23's 7446). Zones visited: 7470–7510 (first visit, RTH 14:30–18:15Z). 7390–7428 and 7557.5–7602.5 not reached. Measures: whole-zone fight (rule 2, `midlineError.js`), closed 10m closes + 5m turns, relVol vs the same time of day on prior sessions (holiday volume ran 0.6–0.8× most of the day), graded after the close.
 - Overnight + pre-market parked in the 7428–7470 gap for 15 h (closes 7441–7466). Highs stopped 7464.5 (23:20Z, 5.5 under 7470, on the 6-pt buffer line) and 7466.5 (14:20Z, 3.5 under) — A5 again — then the 14:30Z open bar went straight in (7477).
