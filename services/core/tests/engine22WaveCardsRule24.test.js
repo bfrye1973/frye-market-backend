@@ -296,7 +296,9 @@ test("200 points: the bot cannot put a bigger wave, last move on a small card; M
       assert.equal(/wave 1 is 200\.25 points/.test(says(two)), refused, says(two));
       if (d === "submicro") assert.equal(says(two) === "accepted", !refused, says(two));
       const one = begin().byBot(7, {[d]: {...NEW, pattern: "1-5", direction: "UP", points: [P(7000, 0)]}}, {[d]: []});
-      assert.equal(says(one), "accepted", "a running wave has no end yet, and no box is measured on it");
+      assert.equal(/wave 1 is 200\.25 points, .*It already went that far, so it does not belong on this card/.test(says(one)), refused, says(one));
+      if (!refused) assert.equal(says(one), "accepted", "exactly 200 is fine");
+      assert.equal(says(begin().own(7, {[d]: {...NEW, pattern: "1-5", direction: "UP", points: [P(7000, 0)]}})), "accepted", "Brian's own count is only warned");
     }
   }
 }));
@@ -310,7 +312,7 @@ test("200 points: every wave small and the whole way bigger is accepted, as a co
   assert.match(send({...count, points: [P(7000, 0), P(7300, 5)]}), /wave 1 is 300\.00 points/, "a big wave is refused in an idea too");
   assert.equal(send(count), "accepted");
 }));
-test("200 points: a live wave that grows past it stays and the card says so, also after a restart; the bot cannot end it here", t => both(turn => {
+test("200 points: a live wave that grows past it stays and the card says so, also after a restart; the bot cannot end it in a count of its own", t => both(turn => {
   const closes = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7298, w: 7300}, 7290, {c: 7309, w: 7310}, 7295, 7290, 7291], points = [P(7000, 0), P(7150, 2), P(7100, 3)];
   const s = server(t, turn, [minor()], closes, 5), c = {pattern: "1-5", direction: "UP", parent: null, abcLookedFor: true, points};
   assert.equal(says(s.byBot(5, {submicro: c}, {submicro: six("3", 7100, 150, turn)})), "accepted");
@@ -337,13 +339,53 @@ test("200 points: Brian's own count is warned and stays settled, the bot may tak
   assert.match(c.text, warned); assert.doesNotMatch(c.text, /grown too big/, "told once");
   assert.equal(says(s.byBot(9, {submicro: {...his_, points: [...his_.points, P(7190, 5)]}}, {submicro: six("3", 7190, 300, turn)})), "accepted");
   assert.match(good(s.pack(9), "submicro", "3").text, warned);
-  // A wave the bot itself ended in his count is the bot's.
-  const start = server(t, turn, [minor()], LONG(7300), 2); assert.equal(says(start.own(3, {submicro: {...his_, points: [P(7000, 0)]}})), "accepted"); start.live(4, 6);
-  assert.match(says(start.byBot(7, {submicro: his_}, {submicro: six("2", 7300, -300, turn)})), /wave 1 is 300\.00 points/);
   assert.equal(says(s.own(10, {micro: {pattern: "A-B-C", direction: "DOWN", parent: null, points: [P(7300, 4)], lastMove: {from: P(7000, 0), to: P(7300, 4), label: "x"}}})), "accepted");
   assert.match(good(s.pack(10), "micro", "A").text, /Warning: The last move is 300\.00 points, and Micro/);
   assert.equal(says(s.own(11, {minute: {pattern: "1-5", direction: "UP", parent: {degree: "minor", wave: "1"}, points: [P(6900, -40), P(7300, 4)]}})), "accepted");
   assert.doesNotMatch(s.pack(11).cards.minute.text, /only for moves/);
+}));
+// Brian, 12/25 09:59: "yes that is fine for number 1. leave it 200". A wave of his that grew too big does not wait for him.
+const GROWN = [{c: 7004, w: 7000}, 7100, {c: 7148, w: 7150}, {c: 7102, w: 7100}, 7200, {c: 7298, w: 7300}, 7290, {c: 7309, w: 7310}, 7295, 7290, 7291, 7292, 7293], SO_FAR = {pattern: "1-5", direction: "UP", parent: null, abcLookedFor: true, points: [P(7000, 0), P(7150, 2), P(7100, 3)]};
+const NEXT = {pattern: "1-5", direction: "DOWN", parent: null, abcLookedFor: true, points: [P(7310, 7)]}, ENDED = {...SO_FAR, points: [...SO_FAR.points, P(7310, 7)]};
+test("200 points: when Brian's own running wave grew past it the bot may end it, or start the next count; before that it may not", t => both(turn => {
+  const begin = () => { const s = server(t, turn, [minor()], GROWN, 4); assert.equal(says(s.own(5, {submicro: SO_FAR})), "accepted"); s.live(6, 7); return s; };
+  const early = begin();
+  assert.match(says(early.byBot(7, {submicro: {...NEXT, points: [P(7300, 5)]}}, {submicro: []})), /Brian's own count .* is still good and this one changes it/, "200.00 points is not past it");
+  const a = begin(); a.live(8, 9);
+  assert.equal(says(a.byBot(9, {submicro: ENDED}, {submicro: six("4", 7310, -210, turn)})), "accepted");
+  assert.match(good(a.pack(9), "submicro", "4").text, /Warning: Wave 3 is 210\.00 points, and Submicro is only for moves of up to 200 points\./);
+  assert.equal(says(a.byBot(10, {submicro: SO_FAR}, {submicro: six("3", 7100, 150, turn)})), "accepted", "the end was wrong: the bot takes it back");
+  // Only the wave that ran when Brian gave the count. One the bot started itself in it is the bot's: that count it may leave, not end there.
+  const c = server(t, turn, [minor()], GROWN, 3); assert.equal(says(c.own(3, {submicro: {...SO_FAR, points: SO_FAR.points.slice(0, 2)}})), "accepted");
+  assert.equal(says(c.byBot(4, {submicro: SO_FAR}, {submicro: six("3", 7100, 150, turn)})), "accepted"); c.live(5, 9);
+  assert.match(says(c.byBot(9, {submicro: ENDED}, {submicro: six("4", 7310, -210, turn)})), /wave 3 is 210\.00 points/);
+  assert.equal(says(c.byBot(9, {submicro: NEXT}, {submicro: []})), "accepted");
+  const b = begin(); b.live(8, 9);
+  assert.match(says(b.byBot(9, {submicro: {...NEXT, direction: "UP", points: [P(7100, 3)]}}, {submicro: []})), /Brian's own count .* is still good and this one changes it/, "a next count starts after his last point");
+  assert.match(says(b.byBot(9, {submicro: {...SO_FAR, points: [P(7000, 0)]}}, {submicro: []})), /Brian's own count .* is still good and this one changes it/, "and may not count his waves again");
+  assert.equal(says(b.byBot(9, {submicro: NEXT}, {submicro: []})), "accepted");
+  assert.deepEqual([good(b.pack(9), "submicro", "1").direction, b.pack(9).cards.submicro.madeBy], [turned("DOWN", turn, "direction"), "bot"]);
+  const saved = b.doc().counts.filter(c => c.degree === "submicro");
+  assert.deepEqual(saved.map(c => c.madeBy), ["owner", "bot"], "his count stays in the file");
+  assert.equal(says(b.own(10, {submicro: ENDED})), "accepted", "his word still wins");
+  assert.equal(good(b.pack(10), "submicro", "4").madeBy, "owner");
+}));
+test("200 points: an idea of the bot whose running wave already went past it is refused, Brian's own is not; exactly 200 is fine", t => both(turn => {
+  for (const [top, refused] of [[7300, false], [7300.25, true]]) {
+    const closes = [...GROWN.slice(0, 5), {c: 7298, w: top}, 7290, 7288, 7285, 7286, {c: 7270, w: 7268}, 7280, 7281], old = {id: "old", degree: "submicro", ...his, publishFromUtc: utc(3), pattern: "1-5", direction: "DOWN", parent: null, points: [P(7150, 2)]};
+    const s = server(t, turn, [old], closes, 4), idea = {prove: line(top, "ABOVE"), kill: line(7268, "BELOW"), counts: {submicro: SO_FAR}};
+    assert.equal(s.live(5, 11).cards.submicro.status, "BROKEN");
+    const r = says(s.idea(12, idea, {submicro: six("3", 7100, 150, turn)}));
+    assert.equal(/idea 1: Submicro: wave 3 is 200\.25 points/.test(r), refused, r);
+    if (!refused) assert.equal(r, "accepted");
+  }
+}));
+test("200 points: a broken count read back to a wave that already went past it is a new idea, so it is refused", t => both(turn => {
+  const closes = [...GROWN.slice(0, 8), {c: 7200, w: 7198}, {c: 7140, w: 7138}, 7160, 7170, 7165, 7166], s = server(t, turn, [minor()], closes, 7);
+  s.pack(7);
+  assert.equal(says(s.own(8, {submicro: ENDED})), "accepted");
+  assert.equal(s.live(9, 12).cards.submicro.status, "BROKEN");
+  assert.match(says(s.idea(13, {prove: line(7310, "ABOVE"), kill: line(7138, "BELOW"), counts: {submicro: SO_FAR}}, {submicro: six("3", 7100, 150, turn)})), /^idea 1: Submicro: wave 3 is 210\.00 points, [^;]*$/);
 }));
 test("a count already on the card may go on, also when Brian moved Minute's turn past its start and that Minute broke", t => both(turn => {
   const closes = [{c: 7430, w: START}, 7415, {c: 7402, w: 7400}, {c: 7428, w: 7430}, {c: 7421, w: 7420}, {c: 7432, w: 7433}, 7425, 7424], points = [P(START, 0), P(7400, 2)], s = server(t, turn, [minor(), minute(), micro({correction: "ZIGZAG", points, publishFromUtc: utc(2)})], closes, 3);
@@ -356,10 +398,10 @@ test("a count already on the card may go on, also when Brian moved Minute's turn
   good(s.pack(7), "micro", "C");
 }));
 test("Minute is done: a small count may start before its last wave too, when the move is small", t => both(turn => {
-  const done = minute({points: [P(7000, -30), P(7100, -25), P(7050, -20), P(7300, -15), P(7200, 2), P(7400, 8)], publishFromUtc: utc(8)}), s = server(t, turn, [minor(), done], [{c: 7230, w: 7190}, 7210, {c: 7205, w: 7200}, 7230, 7260, 7300, 7340, 7370, {c: 7390, w: 7400}, 7380, 7385], 9);
+  const done = minute({points: [P(7000, -30), P(7100, -25), P(7050, -20), P(7300, -15), P(7200, 2), P(7400, 8)], publishFromUtc: utc(8)}), s = server(t, turn, [minor(), done], [{c: 7230, w: 7200}, 7210, {c: 7205, w: 7200}, 7230, 7260, 7300, 7340, 7370, {c: 7390, w: 7400}, 7380, 7385], 9);
   assert.equal(s.pack(10).cards.minute.status, "DONE");
   const up = n => says(s.byBot(10, {micro: {pattern: "1-5", direction: "UP", parent: {degree: "minor", wave: "1"}, abcLookedFor: true, points: [n]}}, {micro: []}));
-  assert.equal(up(P(7190, 0)), "accepted");
+  assert.equal(up(P(7200, 0)), "accepted");
 }));
 test("Minute has no wave of that name any more: Micro goes on, a Submicro whose Micro moved on needs a new look", () => both(turn => {
   const PARENT_B = {degree: "minute", wave: "B"}, counts = [minute(), micro({parent: PARENT_B}), micro({id: "sub", degree: "submicro", pattern: "1-5", points: [P(START, 0)], parent: {degree: "micro", wave: "C"}})], build = c => buildWaveCards({document: document(c, turn), bars10m: bars([...RUN.slice(0, 5), 7400], turn), barContract: "BBB1", evaluationTimeMs: T0 + 6 * CANDLE + 90000, zonesText: null}).cards;

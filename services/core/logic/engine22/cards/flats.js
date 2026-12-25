@@ -5,13 +5,15 @@
 //     the count stays alive with a warning and is not settled for trading.
 //   - No exception while the inside A runs, or when the inside count is not known or does not start where this wave starts.
 //   - An inside B that ended short of the start gives none either: this wave then closes past its start only if B was not over.
+//   - Brian's own line on the inside B (ownLine.js) is the line of the bigger wave too, whatever is inside A: he decided how far it may go.
 //   - A triangle in wave 4 or B gets the same room for its leg b (a running triangle).
 import {closedPast} from "./lines.js";
+import {ownLineOf, OWN_LINE} from "./ownLine.js";
 import {TRIANGLE, TRIANGLE_PLACES} from "./shapeRules.js";
-import {DEGREE_NAMES, money, waveText} from "./waveNames.js";
+import {DEGREE_NAMES, PATTERNS, money, waveText} from "./waveNames.js";
 import {FLAT_B_LIMIT, limitFor} from "./waveRules.js";
 
-const MAY_BE_FLAT = ["2", "4", "B"];
+const MAY_BE_FLAT = ["2", "4", "B"], BY_BRIAN = "Brian counts it, with a line of his own";
 const known = p => p.price !== null && p.afterMs !== null;
 /** Which shape this small count makes the running wave, if it goes past its start. */
 function shapeInside({count, analysis}, wave) {
@@ -23,13 +25,17 @@ function shapeInside({count, analysis}, wave) {
 export function flatInside(it, small) {
   const run = it?.analysis?.shape.running, parent = small?.count?.parent;
   if (!run || !small?.analysis || !MAY_BE_FLAT.includes(run.wave) || parent?.degree !== it.degree || parent.wave !== run.wave) return null;
-  const as = shapeInside(small, run.wave), {waves, done} = small.analysis.shape, [A, B] = waves, start = it.analysis.lines.wrongIf;
+  const {waves, done, own} = small.analysis.shape, [A, B] = waves, start = it.analysis.lines.wrongIf, inner = PATTERNS[small.count.pattern][1];
+  if (start.own) return null; // Brian gave this wave itself a line
+  const {price, side} = A ? limitFor("B", {A}, {direction: small.count.direction, correction: null}) ?? {} : {}, shapeSeen = shapeInside(small, run.wave);
+  const his = A ? ownLineOf(own, {wave: inner, direction: side === "ABOVE" ? "UP" : "DOWN"}, {far: true, normal: shapeSeen ? price : start.price}) : null;
+  if (his && !closedPast(his.price, start)) return null; // that B may not even reach the start of this wave
+  const as = shapeSeen ?? (his ? BY_BRIAN : null);
   if (!as || !A || A.direction !== run.direction || A.from.price !== run.from.price || !known(run.from) || !known(A.to)) return null;
   if (B && !(B.to.price !== null && closedPast(B.to.price, start))) return null;
-  const {price, side} = limitFor("B", {A}, {direction: small.count.direction, correction: null});
   return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, smallDegree: small.degree, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree],
     inside: {degree: small.degree, pattern: "A-B-C", direction: small.count.direction, points: small.count.points.slice(0, 2)},
-    line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`}};
+    innerWave: inner, line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`, ...(his ? {price: his.price, what: OWN_LINE, mark: his.mark, own: his.own} : {})}};
 }
 /** The wrong-if line as pieces in time. hit(analysis, degree) = the first close past the smaller wave's own wrong-if line: a B that fell back past the
  *  end of A is over, or its count is wrong, so from there on the start is the line again. */
@@ -39,9 +45,9 @@ export function wrongIfPieces({flat, lines: {wrongIf}}, hit) {
   return [{...wrongIf, toMs: flat.fromMs}, {...flat.line, toMs}, ...(toMs === null ? [] : [{...wrongIf, fromMs: toMs}])];
 }
 /** The start of A as a line for this count's own wave B, only while nobody can tell whether A has three or five smaller waves: with three B may
- *  go past it (a flat), with five it may not (a zigzag). null when the question is not open. */
-export function openQuestion(count, {legsInA, shape: {waves: [A, B]}, lines}) {
-  if (count.pattern !== "A-B-C" || legsInA !== null || !A || !known(A.from) || !known(A.to)) return null;
+ *  go past it (a flat), with five it may not (a zigzag). null when the question is not open, also when Brian gave B a line of his own. */
+export function openQuestion(count, {legsInA, shape: {waves: [A, B], own}, lines}) {
+  if (count.pattern !== "A-B-C" || legsInA !== null || own?.B || !A || !known(A.from) || !known(A.to)) return null;
   const side = count.direction === "UP" ? "BELOW" : "ABOVE";
   return {id: "START_OF_A", side, price: A.from.price, fromMs: A.to.afterMs, toMs: B ? B.to.afterMs : null, what: "the start of wave A", bEnd: B?.to.price ?? null, limit: lines.limit};
 }
@@ -56,15 +62,16 @@ export function flatWarnings({flat, wick, wave}) {
   if (wick) return [`A candle wicked past the start ${money(flat.start.price)} (${money(wick.price)}) and closed back. The count is still good.`];
   if (!flat?.closedPast) return [];
   const room = flat.gone ? `That was allowed as ${flat.as}, and the smaller waves are counted another way now, so this count needs a new look`
+    : flat.open && flat.line.own ? `Brian's own line ${money(flat.line.price)} is the line now, not the start`
     : flat.open ? `It is still good only as ${flat.as}, up to ${money(flat.line.price)}${flat.pastNow ? "" : "; price is back inside the start now"}`
       : `It was good only as ${flat.as}, and the ${flat.insideName} wave B is over, so the start is the line again`;
-  return [`${Name(wave)} closed past the start ${money(flat.start.price)}${closeOf(flat.closedPast)}. ${room}.${flat.notTold && !flat.gone ? ` ${NOT_TOLD}.` : ""}`];
+  return [`${Name(wave)} closed past the start ${money(flat.start.price)}${closeOf(flat.closedPast)}. ${room}.${flat.notTold && !flat.gone && !flat.line?.own ? ` ${NOT_TOLD}.` : ""}`];
 }
 export const openQuestionWarning = q => `Wave B closed past the start of wave A ${money(q.start)}${closeOf(q.closedPast)}. It is still good only as a flat${q.limit === null ? "" : `, up to ${money(q.limit)}`}. ${NOT_TOLD}.`;
 export const FLAT_NOT_SEEN = "The bot calls this a flat, but nobody can see three smaller waves inside wave A, so that is not known.";
 /** Why a card may not be read as settled while a flat is not sure, or []. */
 export const flatNotSettled = ({wave, flatOnly: f, threeOrFive: q, flatNotSeen}) => [
   ...(!f?.closedPast ? [] : f.gone ? [`${waveText(wave)} closed past its start, which was allowed as ${f.as}, and the smaller waves are counted another way now`]
-    : f.open || f.notTold ? [`${waveText(wave)} closed past its start, so it is good only as ${f.as}`] : []),
+    : f.own ? [] : f.open || f.notTold ? [`${waveText(wave)} closed past its start, so it is good only as ${f.as}`] : []),
   ...(q ? ["wave B closed past the start of wave A, and nobody can tell whether A has three or five smaller waves"] : []),
   ...(flatNotSeen && !q ? ["the bot calls it a flat, and nobody can see three smaller waves inside wave A"] : [])];

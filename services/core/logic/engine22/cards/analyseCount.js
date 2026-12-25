@@ -4,8 +4,9 @@ import {forgivenMs} from "./breakRecord.js";
 import {azText, azTime, candleOf, utcMs} from "./countFile.js";
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
+import {ownByWave} from "./ownLine.js";
 import {bigParts} from "./smallMoves.js";
-import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumberInside, typeIsBrians, wavesInside} from "./shapeRules.js";
+import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumberInside, startedByBrian, typeIsBrians, wavesInside} from "./shapeRules.js";
 import {DEGREES, DEGREE_NAMES, isPullback, money, rulerWave, standsAlone, startsCorrection, waveText} from "./waveNames.js";
 import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 
@@ -26,8 +27,8 @@ export const pointsKey = (c, rolls) => countKey({...c, pattern: null, degree: nu
 const pricesKey = (c, rolls) => pointsKey({...c, points: c.points.map(p => ({...p, at: null}))}, rolls);
 /** What a break is looked up by: {points, prices, lastMs: the candle of its latest point}. */
 export const identity = (c, rolls) => ({points: pointsKey(c, rolls), prices: pricesKey(c, rolls), lastMs: Math.max(...c.points.map(p => candleOf(p.at) ?? azTime(p.at)?.ms ?? -Infinity))});
-/** The same count read with other limits (zigzag or flat, a diagonal) is another reading. Only Brian may read a broken count again. */
-export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true]);
+/** The same count read with other limits (zigzag or flat, a diagonal, a line of Brian's own) is another reading. Only Brian may read a broken count again. */
+export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true, ...(c.ownLines?.length ? [Object.entries(ownByWave(c, baseContract(rolls), rolls)).map(([wave, l]) => [wave, l.side, l.price])] : [])]);
 
 /** One file point in the chart's contract, with its time. afterMs: candles must start after this (a day without a time ends that day). */
 export function place(p, contract, rolls) {
@@ -54,11 +55,11 @@ function bookOnEnds(count, shape) {
  *  waves makes any A-B-C a zigzag, so it is read with a zigzag's rules. */
 export function analyse(asCounted, doc, contract, legsInA = null) {
   const count = legsInA === 5 ? {...asCounted, correction: "ZIGZAG"} : asCounted;
-  const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = wavesOf({...count, points: pts});
+  const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = {...wavesOf({...count, points: pts}), own: ownByWave(count, contract, doc.rolls)};
   const move = count.lastMove ? {from: place(count.lastMove.from, contract, doc.rolls), to: place(count.lastMove.to, contract, doc.rolls)} : null;
   const bad = legProblem(shape) ?? shortestProblem(shape) ?? insideProblem(count.lastMove, contract, doc);
   if (bad) return {problem: bad};
-  const big = bigParts(count.degree, shape, move), notHis = big.find(b => !isBrians(count, b.wave));
+  const big = bigParts(count.degree, shape, move), notHis = big.find(b => !isBrians(count, b.wave) && !startedByBrian(count, b.wave));
   if (notHis) return {problem: issue(25, notHis.text)};
   const lines = countLines(count, shape), {running, waves} = shape;
   if (lines.diagonal && !lines.diagonal.allowed) return {problem: issue(2, "this is marked a diagonal but does not pass", lines.diagonal.failed.join("; "))};

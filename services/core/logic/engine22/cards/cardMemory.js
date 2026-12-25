@@ -48,7 +48,7 @@ function sameContract(a, b, rolls) {
 /** What was allowed past the start of one wave, from two records, the earlier first (waveProgress.js). */
 function mergeRoom(rooms) {
   const accepted = rooms.map(r => r.acceptedMs).filter(Number.isFinite), [doubt] = rooms.map(r => r.doubt).filter(Boolean).sort((p, q) => q.forMs - p.forMs || p.sinceMs - q.sinceMs), {doubt: _d, acceptedMs: _a, ...first} = rooms[0];
-  return {...first, lastMs: Math.max(...rooms.map(r => r.lastMs)), ...(doubt ? {doubt} : {}), ...(accepted.length ? {acceptedMs: Math.max(...accepted)} : {})};
+  return {...first, ...(rooms.some(r => r.own) ? {own: true} : {}), lastMs: Math.max(...rooms.map(r => r.lastMs)), ...(doubt ? {doubt} : {}), ...(accepted.length ? {acceptedMs: Math.max(...accepted)} : {})};
 }
 function mergeWave(x, y, rolls) {
   if (!x) return y;

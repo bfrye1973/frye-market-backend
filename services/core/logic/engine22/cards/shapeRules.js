@@ -119,6 +119,8 @@ export function isBrians(count, wave) {
   if (!count.brianPart) return false;
   return wave === null || PATTERNS[count.pattern].indexOf(wave) + 1 < count.brianPart.points;
 }
+/** Was this the wave that ran when Brian gave the count? The bot may end it; where it ended is the bot's, that it is on this card is Brian's. */
+export const startedByBrian = (count, wave) => Boolean(count.brianPart) && wave !== null && PATTERNS[count.pattern].indexOf(wave) + 1 === count.brianPart.points;
 /** Did Brian himself name the type of this A-B-C (zigzag, flat)? When the bot takes his count further and names it, it is the bot's word. */
 export const typeIsBrians = ({madeBy, brianPart}) => madeBy !== "bot" || Boolean(brianPart?.correction);
 export const isFlatType = count => typeOf(count)?.flat === true;

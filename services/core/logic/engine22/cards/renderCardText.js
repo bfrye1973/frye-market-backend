@@ -1,5 +1,6 @@
 // Engine 22 wave cards: the plain text of a card, one layout for all six (rule 10), written from the card's own numbers.
 // It only describes the wave. It never tells anyone to trade.
+import {ownLineWords} from "./ownLine.js";
 import {DEGREE_NAMES, isKnownToReaders, money, waveText} from "./waveNames.js";
 const azHm = utc => (utc ? new Date(Date.parse(utc) - 7 * 3600000).toISOString().slice(5, 16).replace("T", " ") : "");
 const at = p => (p?.ms != null ? ` (${new Date(p.ms - 7 * 3600000).toISOString().slice(5, p.exact ? 16 : 10).replace("T", " ")} AZ)` : "");
@@ -22,13 +23,14 @@ function wavePart(c) {
   } else if (c.running?.wave === "1") out.push("No boxes while wave 1 is running.");
   for (const h of c.checkedSince.holes) out.push(`NOT CHECKED: ${h.candles} candle${h.candles === 1 ? " is" : "s are"} missing between ${azHm(h.fromUtc)} and ${azHm(h.toUtc)} AZ. A close past the wrong-if line could be hiding there.`);
   out.push(`Wrong if: ${close(c.wrongIf)}`);
-  if (c.flatOnly?.open) out.push(`Past its start ${money(c.flatOnly.start.price)} it is still good only as ${c.flatOnly.as}${gap(c.flatOnly.start)}`);
+  for (const l of c.ownLines) out.push(ownLineWords(l, money));
+  if (c.flatOnly?.open && !c.flatOnly.own) out.push(`Past its start ${money(c.flatOnly.start.price)} it is still good only as ${c.flatOnly.as}${gap(c.flatOnly.start)}`);
   if (c.limit) out.push(`Also breaks if: ${close(c.limit)} (${c.limit.what})`);
   if (c.bookLimit) out.push(`The book warns if: ${close(c.bookLimit)} (${c.bookLimit.what}). It does not break Brian's count.`);
   if (c.expectedNext) out.push(`Next: ${waveText(c.expectedNext.wave)} ${c.expectedNext.direction}`);
   return out;
 }
-const brokePart = b => `This count broke before: 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ. Brian counted it again.`;
+const brokePart = b => `This count broke before: 10-minute close ${money(b.close)} ${b.side.toLowerCase()} ${money(b.price)} at ${azHm(b.closeAtUtc)} AZ. ${b.inside ? "Brian gave the smaller wave another line, or counted it again" : "Brian counted it again"}.`;
 const provenPart = p => `Price proved this count: idea ${p.rank}, 10-minute close ${money(p.close)} ${p.line.side.toLowerCase()} ${money(p.line.price)} at ${azHm(p.atUtc)} AZ.`;
 export function renderCardText(c) {
   const name = DEGREE_NAMES[c.degree].toUpperCase(), belongs = c.parent ? `Part of ${DEGREE_NAMES[c.parent.degree] ?? c.parent.degree} ${waveText(c.parent.wave)}. ` : "",

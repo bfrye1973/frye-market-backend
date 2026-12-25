@@ -4,7 +4,9 @@
 // For Brian's own counts the wave-end findings are only told back to the caller, never a refusal: his word wins.
 import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
+import {ownLineOf, ownByWave} from "./ownLine.js";
 import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
+import {isTooBig, tooBigWords} from "./smallMoves.js";
 import {shownInside, smallHistory} from "./smallWaves.js";
 import {money, PATTERNS, waveText} from "./waveNames.js";
 import {azText, candleOf} from "./countFile.js";
@@ -16,21 +18,22 @@ const slot = p => candleOf(p.at);
 /** Is every wave's start and end really the lowest and highest price of that wave? A new point must be the exact extreme. A point that was
  *  already on file may have been wicked past (rule 18: a wick only warns), but a finished wave may not hold a close past its own start. */
 export function extremeFindings({count, name, known, bars, contract, rolls}) {
-  const out = [], legs = [], all = namedPoints(count), named = p => all.filter(x => x.role.startsWith(p)), move = named("last move"), pts = all.filter(x => /^(start|end) of/.test(x.role));
-  const names = PATTERNS[count.pattern], leg = (from, to, what) => legs.push({from: from.point, to: to?.point ?? null, up: !from.top, what, fresh: x => !known(x.point, x.role), a: from, b: to});
+  const own = ownByWave(count, contract, rolls), out = [], legs = [], all = namedPoints(count), named = p => all.filter(x => x.role.startsWith(p)), move = named("last move"), pts = all.filter(x => /^(start|end) of/.test(x.role));
+  const names = PATTERNS[count.pattern], leg = (from, to, what, wave = null) => legs.push({wave, from: from.point, to: to?.point ?? null, up: !from.top, what, fresh: x => !known(x.point, x.role), a: from, b: to});
   if (move.length) { leg(move[0], move.at(-1), "the last move"); if (move.length > 2) move.slice(1).forEach((x, i) => leg(move[i], x, `turn ${i + 1} inside the last move`)); }
-  pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? waveText(names[i]) : `the move after ${waveText(names.at(-1))}`));
-  for (const {from, to, up, what, fresh, a: first, b: last} of legs) {
+  pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? waveText(names[i]) : `the move after ${waveText(names.at(-1))}`, names[i] ?? null));
+  for (const {wave, from, to, up, what, fresh, a: first, b: last} of legs) {
     if (from.price === null || to?.price === null) continue;
     const a = slot(from), b = to ? slot(to) : Infinity;
     if (a === null || b === null) continue; // the wick check already said this time cannot be checked
     const since = Math.max(a, comparableFromMs(from.contract, contract, rolls), to ? comparableFromMs(to.contract, contract, rolls) : -Infinity);
     const inside = bars.filter(x => x.t > a && x.t >= since && x.t <= b), start = convertPrice(from.price, from.contract, contract, rolls), end = to ? convertPrice(to.price, to.contract, contract, rolls) : null;
     // The candle that prints the end may have dipped after it, so its other side is not asked about.
-    const past = inside.filter(x => x.t < b && (up ? x.low < start : x.high > start)), closes = inside.filter(x => x.t < b && (up ? x.close < start : x.close > start));
+    const line = ownLineOf(own, {wave, direction: up ? "UP" : "DOWN"}, {far: false, normal: start})?.price ?? start; // Brian's own line in place of the start
+    const past = inside.filter(x => x.t < b && (up ? x.low < start : x.high > start)), closes = inside.filter(x => x.t < b && (up ? x.close < line : x.close > line));
     const worst = list => list.reduce((m, x) => (up ? x.low < m.low : x.high > m.high) ? x : m);
     if (fresh(first) && past.length) { const w = worst(past); out.push(`${name}: ${what} starts at ${money(start)} but price went to ${money(up ? w.low : w.high)} at ${azText(w.t)}, so that is not where it started`); }
-    else if (to && closes.length) out.push(`${name}: ${what} holds a 10-minute close ${money(closes[0].close)} at ${azText(closes[0].t)}, past its own start ${money(start)}`);
+    else if (to && closes.length) out.push(`${name}: ${what} holds a 10-minute close ${money(closes[0].close)} at ${azText(closes[0].t)}, past ${line === start ? "its own start" : "Brian's own line"} ${money(line)}`);
     if (to && fresh(last)) {
       const more = inside.filter(x => (up ? x.high > end : x.low < end));
       if (more.length) {
@@ -44,6 +47,8 @@ export function extremeFindings({count, name, known, bars, contract, rolls}) {
 
 /** Does this count go on from the other one: it keeps everything of it and maybe has more points, or it starts where that one ended? */
 export const goesOnFrom = (count, old) => keepsCount(count, old) || startsAfter(count, old);
+/** After the last point of the other one, whichever wave runs there. */
+const startsLater = (count, old) => { const end = slot(old.points.at(-1)), start = slot(count.points[0]); return end !== null && start !== null && start > end; };
 function startsAfter(count, old) {
   // A new count may only follow when the old one was in its last wave (it ended later) or was finished.
   const waves = PATTERNS[old.pattern].length, end = slot(old.points.at(-1)), start = slot(count.points[0]);
@@ -57,13 +62,21 @@ function afterBreak({count, old, before, name}) {
 }
 
 /** Brian's count wins: while his count is alive the bot may carry it on, but may not change or drop a point of it, or how it is read (its
- *  type, its limits, the move it is measured on, the bigger wave). A wave end the bot added itself it may take back. */
+ *  type, its limits, the move it is measured on, the bigger wave). A wave end the bot added itself it may take back. When the running wave grew too big
+ *  for a small card, the bot may also start the next count after it (smallMoves.js). */
 function overBrian({count, old, oldCard, name}) {
   const his = brianPartOf(old);
   if (!his || oldCard.broken || oldCard.status === "DONE" || oldCard.status === "PROBLEM") return null;
   if (keepsCount(count, old, his) && (count.points.length > his.points || old.points.length > his.points)) return null;
-  if (startsAfter(count, old)) return null;
+  if (startsAfter(count, old) || (isTooBig(count.degree, oldCard.runningPoints) && startsLater(count, old))) return null;
   return `${name}: Brian's own count (${old.id}) is still good and this one changes it. Only Brian can change it while it holds`;
+}
+
+/** A small card is for small moves: a new count or idea may not begin with a wave that already went too far. A wave the card on the server showed running or
+ *  ended already is not new: it may go on growing, and the bot may take its end back. */
+function alreadyTooBig({count, old, card, asIdea, name}) {
+  const there = !asIdea && old && !old.blank && old.points.length >= count.points.length && keepsCount(old, count);
+  return there || !isTooBig(count.degree, card.runningPoints) ? [] : [`${name}: ${tooBigWords(count.degree, waveText(card.wave), card.runningPoints)}. It already went that far, so it does not belong on this card`];
 }
 
 /** Rule 12: a Micro wave is over only when the smaller waves inside it are finished, five or three of them by its shape (shapeRules.js). So a
@@ -103,6 +116,7 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   const over = overBrian({count, old, oldCard: before, name}), carried = Boolean(count.brianPart); // Brian's count, only taken further
   if (over) r.push(over);
   if (count.diagonal && !carried) r.push(`${name}: only Brian can say yes to a diagonal`);
+  r.push(...alreadyTooBig({count, old, card: pack.cards[count.degree], asIdea, name}));
   const fresh = namedPoints(count).filter(x => !known(x.point, x.role)).map(x => x.point);
   for (const p of fresh) if (p.price === null) r.push(`${name}: a price is missing (${p.at ?? "no time"})`);
   if (typeMatters(count) && !count.correction && !(count.brianPart?.points > 1)) r.push(`${name}: it must say ZIGZAG or FLAT, because that decides how far wave B may go and how many smaller waves are inside`);

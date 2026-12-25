@@ -41,7 +41,8 @@ export function legacyCard(c, {stopLine = null, evaluatedAtUtc = null} = {}) {
     ...(l.showOnly || !usable ? {displayOnly: true} : {}), ...(l.isLimit ? {isHardLimit: true} : {}), ...(l.notAllowed ? {notAllowed: true, notAllowedBecause: l.notAllowedBecause} : {}),
     ...(l.zone ? {zoneMatch: l.zone} : {}), ...(l.linesUpWith.length ? {linesUpWith: l.linesUpWith} : {})}));
   // While a wave 2, 4 or B may be a flat, today's readers keep the strict line, the start of the wave: they do not know "good only as a flat".
-  const strict = c.flatOnly?.start ?? c.wrongIf, wrong = lineOf(strict, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
+  // A line Brian gave himself is the line, for them too.
+  const strict = c.flatOnly && !c.flatOnly.own ? c.flatOnly.start : c.wrongIf, wrong = lineOf(strict, contract, {status: usable ? "WATCHING" : "BROKEN", fromUtc: pub}), side = c.direction === "UP" ? "highSoFar" : "lowSoFar";
   const up = c.waves.length ? c.waves[0].direction === "UP" : c.direction === "UP";
   return {
     ...base, activeWave: active, direction: c.direction, stage: `${active}_${c.direction}_${usable || !["RUNNING", "DONE"].includes(c.status) ? c.status : "NOT_CHECKED"}`,

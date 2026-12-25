@@ -19,6 +19,7 @@ import {buildWith, checkChange, checkIdeas, countOnCard, lookAt} from "./checkSa
 import {azText, countInForce, MAX_IDEAS, utcMs, validateFile} from "./countFile.js";
 import {brianPartOf, keepsCount, sameSoFar} from "./countPoints.js";
 import {withFileLock} from "./fileLock.js";
+import {ownLineMisplaced, ownLinesFor} from "./ownLine.js";
 import {validateRolls} from "./priceFrame.js";
 import {ideaCount} from "./readIdeas.js";
 import {CHANGE, COUNT, shapeProblems} from "./submissionShape.js";
@@ -74,7 +75,9 @@ function refuseCaller(change) {
   if (change.words || change.saidAz) return no("the bot cannot send words of Brian's");
   const notBots = (change.counts ?? []).filter(c => !INTRADAY.includes(c?.degree));
   if (notBots.length) return no(...notBots.map(c => `only Brian counts ${DEGREE_NAMES[c?.degree] ?? "that wave"}: the bot may only write Submicro and Micro`));
-  if ([...(change.counts ?? []), ...(change.ideas ?? []).flatMap(i => Object.values(i?.counts ?? {}))].some(c => c?.bringBack)) return no("only Brian can bring a broken count back");
+  const all = [...(change.counts ?? []), ...(change.ideas ?? []).flatMap(i => Object.values(i?.counts ?? {}))];
+  if (all.some(c => c?.bringBack)) return no("only Brian can bring a broken count back");
+  if (all.some(c => c?.ownLine !== undefined)) return no("only Brian can give a wave a line of his own, or take it off. It stays by itself while that wave runs");
   return change.roll ? no("only Brian approves a contract change") : null;
 }
 /** Why the contents cannot be saved together, or null. */
@@ -85,26 +88,32 @@ function refuseShape({counts = [], ideas = [], roll}) {
   if (ideas.length > MAX_IDEAS) return no(`there must be 1 to ${MAX_IDEAS} ideas`);
   if (ideas.length && (!degrees.length || degrees.some(d => !isIntraday(d)) || ideas.some(g => cards(g).join() !== degrees.join()))) return no("every idea must give a count for the same cards: Micro, Submicro or both");
   if (ideas.some(i => Object.values(i?.counts ?? {}).some(c => c?.bringBack))) return no("a broken count is brought back as a count, not as an idea");
+  if (ideas.some(i => Object.values(i?.counts ?? {}).some(c => c?.ownLine))) return no("a line of Brian's own goes with a count, not with an idea");
+  const misplaced = counts.map(c => [c, ownLineMisplaced(c)]).filter(([, why]) => why);
+  if (misplaced.length) return no(...misplaced.map(([c, why]) => `${DEGREE_NAMES[c.degree] ?? "that wave"}: ${why}`));
   if (new Set(counts.map(c => c?.degree)).size !== counts.length || counts.some(c => !DEGREES.includes(c?.degree))) return no("each count must name a different one of the six wave sizes");
   return null;
 }
-/** What Brian said about a count, kept with it: which points are his, when he said how they are read, and when he brought it back after a break. */
-const marksOf = c => (!c || c.blank ? {} : {part: brianPartOf(c), saidUtc: c.madeBy === "owner" ? c.publishFromUtc : c.brianSaidUtc, broughtBackUtc: c.broughtBackUtc});
-/** The marks of a new entry. They stay when the bot takes his count further, and come back when someone steps back to it (restored). */
-function marksFor(c, {by, was, restored}) {
+/** What Brian said about a count, kept with it: which points are his, when he said how they are read, when he brought it back after a break, and his own
+ *  lines (ownLine.js). */
+const marksOf = c => (!c || c.blank ? {} : {part: brianPartOf(c), saidUtc: c.madeBy === "owner" ? c.publishFromUtc : c.brianSaidUtc, broughtBackUtc: c.broughtBackUtc, ownLines: c.ownLines});
+/** The marks of a new entry. They stay when the bot takes his count further, and come back when someone steps back to it (restored). c.ownLine = what
+ *  Brian sends now. His lines never go along on a count that is not his. */
+function marksFor(c, {by, was, restored, rolls}) {
   if (c.blank) return {};
   const {part, saidUtc, broughtBackUtc} = restored ?? marksOf(was), his = by === "bot" && part && (restored || keepsCount(c, was, part));
-  return {...(his ? {brianPart: part, ...(saidUtc ? {brianSaidUtc: saidUtc} : {})} : {}), ...(broughtBackUtc && (restored || sameSoFar(c, was)) ? {broughtBackUtc} : {})};
+  const ownLines = by === "owner" || his ? ownLinesFor(c, restored ? {...c, ownLines: restored.ownLines} : was, rolls) : [];
+  return {...(his ? {brianPart: part, ...(saidUtc ? {brianSaidUtc: saidUtc} : {})} : {}), ...(broughtBackUtc && (restored || sameSoFar(c, was)) ? {broughtBackUtc} : {}), ...(ownLines.length ? {ownLines} : {})};
 }
 /** The next file: everything before, plus the new entries and one history line. */
 function nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored}) {
   const publishFromUtc = new Date(nowMs).toISOString(), {by, who = null, words = null, saidAz = null, reason = null, counts = [], ideas: given = [], roll} = change, inForce = d => countInForce(before, d, nowMs).count;
   const about = {madeBy: by, words, saidAz, reason, savedBy: who, publishFromUtc};
-  const fresh = counts.map(({bringBack, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`, ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null} : {}),
-    ...marksFor(c, {by, was: countOnCard(before, old.cards[c.degree], nowMs), restored: restored.get(c.degree)}), ...(bringBack ? {broughtBackUtc: publishFromUtc} : {})}));
+  const fresh = counts.map(({bringBack, ownLine, ...c}) => ({...c, ...about, id: `${c.degree}-r${revision}`, ...(by === "bot" ? {replaces: inForce(c.degree)?.id ?? null} : {}),
+    ...marksFor({...c, ownLine}, {by, was: countOnCard(before, old.cards[c.degree], nowMs), restored: restored.get(c.degree), rolls}), ...(bringBack ? {broughtBackUtc: publishFromUtc} : {})}));
   const ideas = Object.keys(given[0]?.counts ?? {}).sort().map(d => ({id: `${d}-ideas-r${revision}`, degree: d, joint: `ideas-r${revision}`, forCount: inForce(d)?.id ?? null,
     list: given.map(({name, prove, kill, counts: c}) => ({name, prove, kill, count: c[d]})), ...about}));
-  const changes = fresh.map(c => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id, ...(c.broughtBackUtc === publishFromUtc ? {broughtBack: true} : {}), ...(old.cards[c.degree].provenByPrice ? {provenIdea: old.cards[c.degree].provenByPrice.id} : {})}));
+  const changes = fresh.map((c, i) => ({degree: c.degree, oldCount: inForce(c.degree)?.id ?? null, newCount: c.id, ...(counts[i].ownLine === undefined ? {} : {ownLine: counts[i].ownLine ?? "taken off"}), ...(c.broughtBackUtc === publishFromUtc ? {broughtBack: true} : {}), ...(old.cards[c.degree].provenByPrice ? {provenIdea: old.cards[c.degree].provenByPrice.id} : {})}));
   const line = {revision, atUtc: publishFromUtc, action: undoOf ? "UNDO" : "SAVE", ...(undoOf ? {undoOf} : {}), by, who, words, reason, changes, ideas: ideas.map(i => i.id), ...(roll ? {roll} : {})};
   return {about, fresh, ideas, doc: {...before, revision, rolls, counts: [...before.counts, ...fresh], ideas: [...(before.ideas ?? []), ...ideas], history: [...(before.history ?? []), line]}};
 }
@@ -173,7 +182,7 @@ export function undoLastCount({storePath, by, who = null, words = null, reason =
       return Object.fromEntries(Object.entries(old).filter(([k]) => Object.hasOwn(COUNT, k)));
     });
     // An undo repeats counts that were already accepted, so there are no boxes from the caller to compare.
-    const boxes = boxesOf({counts: counts.map(c => ({...c, ...(restored.get(c.degree).broughtBackUtc ? {broughtBackUtc: restored.get(c.degree).broughtBackUtc} : {})})), words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
+    const boxes = boxesOf({counts: counts.map(c => ({...c, ...Object.fromEntries(["broughtBackUtc", "ownLines"].filter(k => restored.get(c.degree)[k]).map(k => [k, restored.get(c.degree)[k]]))})), words, reason, doc: now.document, bars10m, barContract, nowMs, memory});
     return saveCounts({storePath, basedOn: now.revision, change: {by, who, words, reason, counts, boxes}, bars10m, barContract, memory, nowMs, io, undoOf: h.revision, restored});
   } catch (err) { return no(`the undo failed (${err?.message ?? err})`); }
 }
