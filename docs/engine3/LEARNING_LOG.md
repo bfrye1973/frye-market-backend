@@ -6,6 +6,8 @@ A miss of the same kind seen on 3 or more separate days becomes a **proposal** i
 
 Format of a note (≤ 12 lines): date · zones visited · calls (LONG/SHORT/NEUTRAL, grade, entry OK, what blocked) · outcomes (+10/+30/+60 min) · trades taken · misses and which principle · repeat count · proposals opened (if any).
 
+### 2026-12-25 — CME holiday (Christmas Day): ES closed, no session to grade (last 10m bar Dec 24 11:10 AZ; only one saved Replay record, 14:28, no bars). No calls, no zone visits, repeat counts unchanged, no proposals.
+
 ### 2026-12-24 (session Dec 23 16:00 → Dec 24 11:15 AZ, Christmas Eve early close) — Engine 3 v8 day logs Dec 23 + Dec 24, v8 GO ledger, v8 AI caller day log, 298 saved Replay records (gaps 17:39–17:51, 18:03–18:21), 4 snapshots, 5m/10m bars, trade journal; outcomes judged afterwards only
 - **Zones visited:** none overnight — price 7440–7466, between A 7390–7428 and C 7470–7510 (`NOT_AT_THE_ZONE` / `NO_ZONE`). **07:30 cash open (38.7k vs ~2k overnight) rip 7461.5 → 7477.25 into C from below**, climb to C's midline 7490 by 08:10, then two-way at the midline 7483–7499.75 from 08:10 to the 11:15 close (negotiation alerts 10:00, 11:00, 11:10). Range ≈ 59 pts. **PAPER trades: none** (journal).
 - **GO (1 live) → +10/+30/+60, result at the GO's end:** **LONG 07:40 (formed 07:45 @7480.5, C's bottom half, 10m close 7476.75 above the EMA10) → +1.75/+12.5/+14.25, MFE 15.5 (7496 at 08:30), MAE 7.75 (07:45 bar), ended 08:40 `NO_FILL_60_MIN` +11.5** — right call, no fill ⚠. Entry OK the whole hour (entry area 7470–7500), no trade open.
