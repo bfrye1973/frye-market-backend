@@ -5,8 +5,8 @@
 //     it is a warning.
 //   - A new bot count or idea whose running wave already went further is refused (botGate.js).
 //   - A wave that runs on the card may grow past it: the count stays and the card says so. The bot cannot end such a wave in a count of its own. In
-//     Brian's count it may, or it starts the next count after it: nobody has to wait for him (Brian, 12/25 09:59). His count stays in the file, and
-//     his next word wins.
+//     Brian's count it may, or it starts the next count where that wave ended, not in the middle of it: nobody has to wait for him (Brian, 12/25 09:59). His
+//     count stays in the file, and his next word wins. A wave with a line of Brian's own is his to judge: there the bot may only put its end (botGate.js).
 //   - The whole way of a count is not limited: Brian's own Micro of 12/16 was 274.50 points from high to low when he saved it.
 import {DEGREE_NAMES, isIntraday, money, waveText} from "./waveNames.js";
 

@@ -11,7 +11,7 @@ import {buildWaveCards} from "../logic/engine22/cards/buildWaveCards.js";
 import {forgetProcessMemory, mergeMemory, openMemory, replayMemory} from "../logic/engine22/cards/cardMemory.js";
 import {readCounts, undoLastCount} from "../logic/engine22/cards/countStore.js";
 import {boxesFor, ratiosFor} from "../logic/engine22/cards/fibs.js";
-import {smallLineMoved} from "../logic/engine22/cards/ownLine.js";
+import {heldLine, smallLineMoved} from "../logic/engine22/cards/ownLine.js";
 import {runWaveCardsShadow} from "../logic/engine22/cards/runWaveCardsShadow.js";
 import {startCounts} from "../logic/engine22/cards/startCounts.js";
 import {submitCount} from "../logic/engine22/cards/submitCount.js";
@@ -201,8 +201,8 @@ test("Brian's line on Minute 2 and an old doubt about its flat: he gave the line
   assert.deepEqual([his.status, his.settled, his.flatOnly], ["RUNNING", true, null], his.text);
 }));
 test("only a line Brian gave after the break takes back the break of the bigger wave", () => {
-  const b = {inside: {degree: "micro", pattern: "A-B-C", direction: "DOWN", points: MICRO.points}, side: "ABOVE", price: 7490.25, contract: "ESH7", closeAtUtc: "2026-12-24T15:30:00.000Z"}, entry = o => ({degree: "micro", madeBy: "owner", ...MICRO, publishFromUtc: "2026-12-24T16:00:00.000Z", ownLines: [{wave: "B", ...line(7510)}], ...o});
-  const moved = (o, more = {}) => smallLineMoved({...b, ...more}, {doc: {counts: [entry(o)]}, rolls: ROLLS, evalMs: Date.parse("2026-12-24T17:00:00Z")});
+  const b = {inside: {degree: "micro", pattern: "A-B-C", direction: "DOWN", points: MICRO.points}, side: "ABOVE", price: 7490.25, contract: "ESH7", closeAtUtc: "2026-12-24T15:30:00.000Z"}, entry = o => ({id: "m", degree: "micro", madeBy: "owner", words: "test", reason: "x", ...MICRO, publishFromUtc: "2026-12-24T16:00:00.000Z", ownLines: [{wave: "B", ...line(7510)}], ...o});
+  const moved = (o, more = {}) => smallLineMoved({...b, ...more}, {doc: {rolls: ROLLS, priceRange: {min: 100, max: 90000}, counts: [entry(o)]}, rolls: ROLLS, evalMs: Date.parse("2026-12-24T17:00:00Z")});
   assert.equal(moved({}), true);
   for (const o of [{madeBy: "bot"}, {publishFromUtc: "2026-12-24T15:00:00.000Z"}, {publishFromUtc: "2026-12-24T18:00:00.000Z"}, {ownLines: undefined}, {ownLines: [{wave: "B", ...line(7490.25)}]}, {ownLines: [{wave: "B", ...line(7510, "BELOW")}]}, {direction: "UP"}, {degree: "submicro"}]) assert.equal(moved(o), false, JSON.stringify(o));
   assert.equal(moved({}, {inside: undefined}), false);
@@ -248,3 +248,118 @@ test("two processes at once: that a close was allowed by Brian's line is not los
   const plain = {first: close(1e12), lastMs: 1e12, as: "a flat", inside}, his = {first: close(1e12 + CANDLE), lastMs: 1e12 + CANDLE, as: "a flat", inside, own: true};
   for (const [a, b] of [[plain, his], [his, plain]]) assert.equal(mergeMemory(wave(a), wave(b)).waves.w.room.own, true);
 });
+// Last review of 12/25: his number sat on the Micro count only, so another count on Micro made Minute 2 fall back to 7434.50 and break, with 7510 never hit.
+const up1 = {idea: (points = [P(A)]) => ({pattern: "1-5", direction: "UP", parent: null, abcLookedFor: true, points})}, off = c => ({...c, ownLine: null}), min = p => [p.cards.minute.status, p.cards.minute.wave, p.cards.minute.wrongIf?.price ?? null, p.cards.minute.settled];
+const HOLDS = turn => ["RUNNING", "2", turn(7510), true];
+/** His line on Micro B, a finished Submicro, the bot ends Micro B at 7499.75, and Micro C breaks on the close 7502. */
+function endedTooEarly(t, turn, rest) {
+  const s = server(t, turn, {more: [[7485], [7502, 7503], [7495], [7494], ...rest]});
+  assert.equal(says(s.own(GIVEN, {micro: LINE, submicro: SUB})), "accepted");
+  assert.equal(says(s.own("2026-12-24 11:10", {submicro: SUB_DONE})), "accepted");
+  assert.equal(says(s.byBot(1, {micro: B_OVER}, {micro: six("C", 7499.75, -90.25, turn)})), "accepted");
+  assert.deepEqual([s.pack(2).cards.micro.status, min(s.pack(2))], ["BROKEN", HOLDS(turn)]);
+  const idea = turned({name: "B goes on", prove: line(7503), kill: line(7344.25, "BELOW"), counts: {micro: up1.idea()}}, turn);
+  assert.equal(says(s.byBot(4, {micro: up1.idea()}, undefined, {status: "NOT_PROVEN", counts: undefined, boxes: undefined, ideas: [{...idea, boxes: {micro: []}}]})), "accepted");
+  return s;
+}
+test("Minute 2 holds 7510 when the bot ends Micro B too early and its idea becomes the count; only a close past 7510 breaks it", t => both(turn => {
+  const s = endedTooEarly(t, turn, [[7504], [7507], [7510], [7510.25], [7480], [7481]]);
+  for (const [n, since] of [[4, 0], [5, 0], [6, 6], [7, 7]]) { // the last two: started again with one candle on hand
+    const p = s.pack(n, since);
+    assert.deepEqual(min(p), HOLDS(turn), p.cards.minute.text);
+    assert.match(p.cards.minute.text, new RegExp(`^Brian's own line ${at(turn, 7510)} .*, given on Micro wave B$`, "m"));
+    assert.deepEqual([reader(p, "minute").ownerCountStatus, reader(p, "minute").invalidation.price], ["CURRENT", turn(7510)]);
+  }
+  assert.ok(s.pack(7).cards.micro.provenByPrice, "the bot's idea is the Micro count now");
+  const gone = s.pack(8).cards.minute;
+  assert.deepEqual([gone.status, gone.broken.close, gone.broken.price, gone.broken.what], ["BROKEN", turn(7510.25), turn(7510), "Brian's own line"]);
+  assert.equal(s.pack(9, 9).cards.minute.status, "BROKEN");
+  assert.equal(says(s.own(9, {minute: {...MINUTE, ownLine: line(7530)}})), "accepted", "a new number, now on Minute 2 itself");
+  assert.deepEqual([min(s.pack(10, 10))[0], min(s.pack(10, 10))[2]], ["RUNNING", turn(7530)]);
+}));
+test("Brian puts another count on Micro himself: Minute 2 keeps 7510 until he changes it, takes it off, or ends wave 2", t => both(turn => {
+  const begin = () => { const s = server(t, turn, {more: [[7440], [7436], [7430], [7425], [7420]]}); assert.equal(says(s.own(GIVEN, {micro: LINE})), "accepted"); return s; };
+  const s = begin();
+  assert.equal(says(s.own("2026-12-24 07:30", {micro: up1.idea()})), "accepted");
+  for (const x of ["2026-12-24 07:30", "2026-12-24 08:20", "2026-12-24 11:10"]) assert.deepEqual(min(s.pack(x)), HOLDS(turn), s.pack(x).cards.minute.text);
+  assert.equal(says(s.own("2026-12-24 11:10", {micro: off(up1.idea())})), "accepted");
+  assert.deepEqual(min(s.pack("2026-12-24 11:10")), HOLDS(turn), "nothing was on that count, so nothing was taken off");
+  assert.match(says(s.own(1, {minute: off(MINUTE)})), /already broken/, "a close already went past the normal line");
+  assert.deepEqual(min(s.pack(1)), HOLDS(turn));
+  // Another number, on another small count of this same wave 2.
+  assert.equal(says(s.own(2, {micro: {...MICRO, points: [TOP, X].map(P), ownLine: line(7520)}})), "accepted");
+  assert.equal(min(s.pack(2))[2], turn(7520));
+  assert.equal(says(s.own(3, {micro: up1.idea()})), "accepted");
+  assert.equal(min(s.pack(3))[2], turn(7520), "the newest number is the one it holds");
+  // Wave 2 is over: wave 3 has its own start as the line, and the number is gone. Taking that end back brings it back.
+  assert.equal(says(s.own(4, {minute: {...MINUTE, points: [...MINUTE.points, P(A)]}})), "accepted");
+  assert.deepEqual(min(s.pack(4)).slice(0, 3), ["RUNNING", "3", turn(7344.25)]);
+  assert.doesNotMatch(s.pack(4).cards.minute.text, /own line/);
+  assert.equal(says(s.own(5, {minute: MINUTE})), "accepted");
+  assert.equal(min(s.pack(5))[2], turn(7520));
+}));
+test("the number goes when Brian takes it off, undoes it or moves it short of the start of Minute 2, and a resent count does not bring it back", t => both(turn => {
+  const before = "2026-12-23 12:00", then = "2026-12-23 12:10", last = "2026-12-23 12:20", start = {micro: LINE};
+  const begin = () => { const s = server(t, turn); assert.equal(says(s.own(before, start)), "accepted"); assert.equal(min(s.pack(before))[2], turn(7510)); return s; };
+  const normal = turn(7490.25), a = begin();
+  assert.equal(says(a.own(then, {micro: off(MICRO)})), "accepted");
+  assert.equal(min(a.pack(then))[2], normal, "off the small wave it was given on");
+  const b = begin();
+  assert.equal(says(b.own(then, {minute: off(MINUTE)})), "accepted");
+  assert.deepEqual([min(b.pack(then))[2], b.pack(then).cards.micro.limit.price], [normal, turn(7510)], "off Minute 2 alone");
+  assert.equal(says(b.own(last, {micro: MICRO})), "accepted");
+  assert.equal(min(b.pack(last))[2], normal, "he said nothing new about a line");
+  const c = begin();
+  assert.equal(says(c.own(then, {micro: {...MICRO, ownLine: line(7430)}})), "accepted");
+  assert.equal(min(c.pack(then))[2], turn(7434.5));
+  const d = begin();
+  assert.equal(says(d.undo(then, "owner")), "accepted");
+  assert.equal(min(d.pack(then))[2], normal);
+  const e = begin();
+  assert.equal(says(e.own(then, {micro: {...MICRO, ownLine: line(7520)}})), "accepted");
+  assert.equal(says(e.undo(last, "owner")), "accepted");
+  assert.equal(min(e.pack(last))[2], turn(7510), "one step back is his number before that");
+}));
+test("the bot may not write another count over a live wave with Brian's line, how far it went or not; it may end it the normal way", t => both(turn => {
+  const T = n => az(LAST + n * CANDLE), more = [[7530], [7548, 7550], [7540], [7535], [7536], [7537]], s = server(t, turn, {more}), mine = {...MICRO, ownLine: line(7600)}, no = /Brian gave wave B a line of his own and it still holds/;
+  assert.equal(says(s.own(GIVEN, {micro: mine, submicro: SUB})), "accepted");
+  assert.match(says(s.byBot("2026-12-24 11:10", {micro: {...up1.idea([P(HIGH)]), direction: "DOWN"}}, {micro: []})), no);
+  const down = {...up1.idea([P([7550, T(2)])]), direction: "DOWN"};
+  for (const n of [3, 4]) {
+    assert.ok(s.pack(n).cards.micro.runningPoints > 200);
+    assert.match(says(s.byBot(n, {micro: down}, {micro: []})), no, "205.75 points is no way around it");
+  }
+  assert.deepEqual([min(s.pack(4))[2], s.pack(4).cards.micro.limit.price], [turn(7600), turn(7600)]);
+  const over = {...MICRO, points: [TOP, A, [7550, T(2)]].map(P)}, box = {micro: six("C", 7550, -90.25, turn)};
+  assert.match(says(s.byBot(5, {micro: over}, box)), /wave B is called finished, but the Submicro count does not show/, "not before the smaller waves show it");
+  assert.equal(says(s.byBot(5, {submicro: {...SUB, points: [A, W, X, [7550, T(2)]].map(P)}}, {submicro: []})), "accepted");
+  assert.equal(says(s.byBot(6, {micro: over}, box)), "accepted");
+  assert.deepEqual([s.pack(6).cards.micro.wave, min(s.pack(6))[2]], ["C", turn(7600)]);
+}));
+test("a line on a Submicro wave holds for the Micro wave it is in, after that Submicro wave ended too", t => both(turn => {
+  // Submicro b with a line at 7340, below the start 7344.25 of Micro B; a close at 7342, and then b is over.
+  const T = n => az(LAST + n * CANDLE), more = [[7400], [7342, 7341], [7380], [7430], [7448, 7450], [7440], [7430], [7425], [7339.75], [7345]], s = server(t, turn, {more});
+  const sub = {pattern: "A-B-C", direction: "UP", parent: IN_B, points: [P(A), P(HIGH)], ownLine: line(7340, "BELOW")};
+  assert.equal(says(s.own("2026-12-24 11:10", {micro: {...MICRO, ownLine: line(7510)}, submicro: sub})), "accepted");
+  let p = s.pack(2);
+  assert.deepEqual([p.cards.micro.status, p.cards.micro.wave, p.cards.micro.wrongIf.price], ["RUNNING", "B", turn(7340)], p.cards.micro.text);
+  assert.match(p.cards.micro.text, new RegExp(`^Brian's own line ${at(turn, 7340)} \\(normal ${at(turn, 7248.25)}\\), given on Submicro wave B$`, "m"));
+  assert.equal(says(s.own(3, {submicro: {...sub, ownLine: undefined, points: [P(A), P(HIGH), P([7341, T(2)])]}})), "accepted");
+  p = s.pack(8, 8);
+  assert.deepEqual([p.cards.micro.status, p.cards.micro.wrongIf.price], ["RUNNING", turn(7340)]);
+  assert.deepEqual([s.pack(9).cards.micro.status, s.pack(9).cards.micro.broken.price], ["BROKEN", turn(7340)]);
+}));
+test("which line a bigger wave holds, read from the saved counts alone", () => both(turn => {
+  const entry = (n, o) => ({id: `m${n}`, degree: "micro", madeBy: "owner", words: "test", reason: "x", ...MICRO, publishFromUtc: `2026-12-23T1${n}:00:00.000Z`, ...o}), his = (price, side = "ABOVE") => [{wave: "B", ...line(price, side)}];
+  const wave2 = {degree: "minute", count: turned(MINUTE, turn), analysis: {shape: {running: turned({wave: "2", direction: "DOWN", from: {price: 7434.5}}, turn)}}};
+  const held = (entries, history = []) => heldLine(wave2, {doc: {rolls: ROLLS, priceRange: {min: 100, max: 90000}, counts: turned(entries, turn), history}, rolls: ROLLS, evalMs: Date.parse("2026-12-24T00:00:00Z"), contract: "ESH7"})?.price ?? null, yes = turn(7510);
+  assert.equal(held([entry(1, {ownLines: his(7510)})]), yes);
+  const none = {"a count of the bot": {madeBy: "bot", brianPart: {points: 2, correction: null}}, "another wave of Minute": {parent: {degree: "minute", wave: "4"}}, "another bigger card": {parent: {degree: "minor", wave: "2"}}, "no bigger wave named": {parent: null},
+    "another start": {points: [[7430, "2026-12-21 07:30"], A].map(P)}, "another candle": {points: [[7434.5, "2026-12-21 07:40"], A].map(P)}, "the other side": {ownLines: his(7510, "BELOW")}, "short of the start": {ownLines: his(7434.5)}};
+  for (const [what, o] of Object.entries(none)) assert.equal(held([entry(1, {ownLines: his(7510), ...o})]), null, what);
+  const takenOff = n => [{revision: 2, atUtc: entry(n).publishFromUtc, action: "SAVE", changes: [{newCount: `m${n}`, ownLine: "taken off"}]}];
+  assert.equal(held([entry(1, {ownLines: his(7510)}), entry(2, {})], takenOff(2)), null);
+  assert.equal(held([entry(1, {ownLines: his(7510)}), entry(2, {points: B_OVER.points.map(p => ({...p, at: p.at.replace("12-24", "12-22")}))})], takenOff(2)), yes, "taken off wave C, where it never was");
+  assert.equal(held([entry(1, {ownLines: his(7510)}), entry(2, {points: [TOP, X].map(P)})], takenOff(2)), yes, "taken off another small count");
+  assert.equal(held([entry(1, {ownLines: his(7510)}), entry(2, {points: [P(TOP)], lastMove: {from: P([6922.25, "2026-11-30 07:30"]), to: P(TOP), label: "x"}})], takenOff(2)), yes, "taken off wave A, before B was there");
+}));

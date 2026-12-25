@@ -68,8 +68,9 @@ function wrongIfOf(a, look) {
 function brokenNow({count, a, look}) {
   const {memory, contract, rolls, evalMs, rec, doc} = look, mine = {count, analysis: a, memory, evalMs, doc, rolls}, onFile = breakOnFile(mine), live = [...wrongIfOf(a, look), a.lines.limit].filter(Boolean);
   if (onFile) return {broken: breakInContract(onFile, contract, rolls), rec, live};
-  const forgiven = c => !stillCounts(a, c), {room} = rec, wicks = {...rec.wicks};
-  let found = room && !room.own && !a.flat?.line.own && !a.lines.wrongIf.own && !forgiven(room.first) && fiveInside(room, look) ? {line: a.lines.wrongIf, hit: room.first} : null;
+  const byHim = Boolean(a.flat?.line.own || a.lines.wrongIf.own), room = rec.room?.own && !byHim ? null : rec.room; // he took his line off: what only that allowed is judged by the normal line
+  const forgiven = c => !stillCounts(a, c), wicks = {...rec.wicks};
+  let found = room && !room.own && !byHim && !forgiven(room.first) && fiveInside(room, look) ? {line: a.lines.wrongIf, hit: room.first} : null;
   for (const line of live) {
     const {wick, closes: [hit]} = closesPast(line, look, line.id === "WRONG_IF" && !line.own ? c => forgiven(c) || c.startMs <= (room?.lastMs ?? -Infinity) : forgiven);
     if (wick) wicks[memoryName(line)] ??= wick;

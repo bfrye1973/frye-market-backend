@@ -35,6 +35,8 @@ export function azTime(at) {
   if (+m[2] > 23 || +m[3] > 59) return null;
   return {ms: day + (7 + +m[2]) * 3600000 + +m[3] * 60000, exact: true};
 }
+/** Candles must start after this to come after a point: a day without a time ends that day. null = no time on file. */
+export const afterMsOf = at => { const t = azTime(at); return t ? (t.exact ? t.ms : t.ms + 24 * 3600000 - 1) : null; };
 /** The start of the 10-minute candle a point is in, or null when it has no exact time. This is THE time of a point: the check of its price and the
  *  record of breaks both use it, so 08:30 and 08:35 can never be one candle to the one and two counts to the other. */
 export const candleOf = at => { const t = azTime(at); return t?.exact ? Math.floor(t.ms / CANDLE_MS) * CANDLE_MS : null; };

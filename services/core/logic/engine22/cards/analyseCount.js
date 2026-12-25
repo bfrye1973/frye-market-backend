@@ -1,7 +1,7 @@
 // Engine 22 wave cards: one count checked on its own and against the card of the wave it belongs to, before any candle is looked at.
 import {createHash} from "node:crypto";
 import {forgivenMs} from "./breakRecord.js";
-import {azText, azTime, candleOf, utcMs} from "./countFile.js";
+import {afterMsOf, azText, azTime, candleOf, utcMs} from "./countFile.js";
 import {boxesFor, ratiosFor} from "./fibs.js";
 import {baseContract, comparableFromMs, convertPrice} from "./priceFrame.js";
 import {ownByWave} from "./ownLine.js";
@@ -10,7 +10,6 @@ import {endFindings, insideWords, isBrians, isFlatType, oldPageAgrees, rightNumb
 import {DEGREES, DEGREE_NAMES, isPullback, money, rulerWave, standsAlone, startsCorrection, waveText} from "./waveNames.js";
 import {countLines, legProblem, shortestProblem, wavesOf} from "./waveRules.js";
 
-const DAY = 24 * 3600000;
 export const sha = x => createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 24);
 const sentence = s => `${s[0].toUpperCase()}${s.slice(1)}.`;
 export const issue = (rule, what, detail = null) => ({rule, text: `Problem: ${what}`, ...(detail ? {detail} : {})});
@@ -30,11 +29,11 @@ export const identity = (c, rolls) => ({points: pointsKey(c, rolls), prices: pri
 /** The same count read with other limits (zigzag or flat, a diagonal, a line of Brian's own) is another reading. Only Brian may read a broken count again. */
 export const readingKey = (c, rolls) => sha([countKey(c, rolls), c.correction ?? null, c.diagonal?.ownerYes === true, ...(c.ownLines?.length ? [Object.entries(ownByWave(c, baseContract(rolls), rolls)).map(([wave, l]) => [wave, l.side, l.price])] : [])]);
 
-/** One file point in the chart's contract, with its time. afterMs: candles must start after this (a day without a time ends that day). */
+/** One file point in the chart's contract, with its time. */
 export function place(p, contract, rolls) {
   const at = azTime(p.at);
   return {price: p.price === null ? null : convertPrice(p.price, p.contract, contract, rolls), ms: at?.ms ?? null, exact: at?.exact === true,
-    afterMs: at ? (at.exact ? at.ms : at.ms + DAY - 1) : null, comparableMs: p.price === null ? -Infinity : comparableFromMs(p.contract, contract, rolls)};
+    afterMs: afterMsOf(p.at), comparableMs: p.price === null ? -Infinity : comparableFromMs(p.contract, contract, rolls)};
 }
 
 /** The turns inside the last move must be waves too (rule 12). */

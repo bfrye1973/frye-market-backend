@@ -5,10 +5,12 @@
 //     the count stays alive with a warning and is not settled for trading.
 //   - No exception while the inside A runs, or when the inside count is not known or does not start where this wave starts.
 //   - An inside B that ended short of the start gives none either: this wave then closes past its start only if B was not over.
-//   - Brian's own line on the inside B (ownLine.js) is the line of the bigger wave too, whatever is inside A: he decided how far it may go.
+//   - Brian's own line on a small wave inside is the line of this wave too, whatever the smaller waves are called now or later: he decided how far it
+//     may go, until this wave ends (heldLine in ownLine.js).
 //   - A triangle in wave 4 or B gets the same room for its leg b (a running triangle).
+import {afterMsOf} from "./countFile.js";
 import {closedPast} from "./lines.js";
-import {ownLineOf, OWN_LINE} from "./ownLine.js";
+import {OWN_LINE} from "./ownLine.js";
 import {TRIANGLE, TRIANGLE_PLACES} from "./shapeRules.js";
 import {DEGREE_NAMES, PATTERNS, money, waveText} from "./waveNames.js";
 import {FLAT_B_LIMIT, limitFor} from "./waveRules.js";
@@ -20,22 +22,34 @@ function shapeInside({count, analysis}, wave) {
   if (count.pattern === "A-B-C") return analysis.legsInA === 5 ? null : "a flat";
   return count.pattern === TRIANGLE && TRIANGLE_PLACES.includes(wave) ? "a running triangle" : null;
 }
-/** it = {degree, count, analysis} of the bigger wave, small = the same of the next size down. Returns null, or the exception: between fromMs (the
- *  end of the inside A) and toMs (the end of the last inside wave) the wave breaks past `line`; before and after that past its start, as always. */
-export function flatInside(it, small) {
-  const run = it?.analysis?.shape.running, parent = small?.count?.parent;
-  if (!run || !small?.analysis || !MAY_BE_FLAT.includes(run.wave) || parent?.degree !== it.degree || parent.wave !== run.wave) return null;
-  const {waves, done, own} = small.analysis.shape, [A, B] = waves, start = it.analysis.lines.wrongIf, inner = PATTERNS[small.count.pattern][1];
-  if (start.own) return null; // Brian gave this wave itself a line
-  const {price, side} = A ? limitFor("B", {A}, {direction: small.count.direction, correction: null}) ?? {} : {}, shapeSeen = shapeInside(small, run.wave);
-  const his = A ? ownLineOf(own, {wave: inner, direction: side === "ABOVE" ? "UP" : "DOWN"}, {far: true, normal: shapeSeen ? price : start.price}) : null;
-  if (his && !closedPast(his.price, start)) return null; // that B may not even reach the start of this wave
-  const as = shapeSeen ?? (his ? BY_BRIAN : null);
+/** The room the smaller waves of now give the running wave: between fromMs (the end of the inside A) and toMs (the end of the last inside wave) the wave
+ *  breaks past `line`; before and after that past its start, as always. Or null. */
+function roomInside(it, small) {
+  const run = it.analysis.shape.running, parent = small?.count?.parent;
+  if (!small?.analysis || !MAY_BE_FLAT.includes(run.wave) || parent?.degree !== it.degree || parent.wave !== run.wave) return null;
+  const {waves, done} = small.analysis.shape, [A, B] = waves, start = it.analysis.lines.wrongIf, as = shapeInside(small, run.wave);
   if (!as || !A || A.direction !== run.direction || A.from.price !== run.from.price || !known(run.from) || !known(A.to)) return null;
+  const his = small.analysis.shape.own[PATTERNS[small.count.pattern][1]];
+  if (his?.side === start.side && !closedPast(his.price, start)) return null; // by Brian's own line that B may not even reach the start of this wave
   if (B && !(B.to.price !== null && closedPast(B.to.price, start))) return null;
-  return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, smallDegree: small.degree, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree],
-    inside: {degree: small.degree, pattern: "A-B-C", direction: small.count.direction, points: small.count.points.slice(0, 2)},
-    innerWave: inner, line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`, ...(his ? {price: his.price, what: OWN_LINE, mark: his.mark, own: his.own} : {})}};
+  const {price, side} = limitFor("B", {A}, {direction: small.count.direction, correction: null});
+  return {as, start, fromMs: A.to.afterMs, toMs: done ? waves.at(-1).to.afterMs : null, bRunning: !B, small: small.analysis, smallDegree: small.degree, notTold: small.analysis.legsInA === null, insideName: DEGREE_NAMES[small.degree], innerWave: PATTERNS[small.count.pattern][1],
+    inside: insideOf(small.degree, small.count, 2), line: {id: "WRONG_IF", side, price, fromMs: A.to.afterMs, what: `${FLAT_B_LIMIT} x the wave A inside ${waveText(run.wave)}`}};
+}
+/** The first points of the small count a line came from: what a break at that line is remembered with (followCount.js). */
+const insideOf = (degree, {direction, points}, n) => ({degree, pattern: "A-B-C", direction, points: points.slice(0, n)});
+/** it = {degree, count, analysis} of the bigger wave, small = the same of the next size down, held = Brian's number this wave holds (ownLine.js). Returns
+ *  null, or the exception. With held it stands until this wave ends: no smaller wave that ends, breaks or is counted another way takes it away. */
+export function flatInside(it, small, held) {
+  const run = it?.analysis?.shape.running;
+  if (!run || it.analysis.lines.wrongIf.own) return null; // nothing runs, or Brian gave this wave itself a line
+  const room = roomInside(it, small);
+  if (!held) return room;
+  // From the end of the first small wave on, the earliest he gave a line with. On the first small wave itself: from the start.
+  const {price, side, mark, from, wave, all} = held, start = it.analysis.lines.wrongIf, since = c => (c.points.length > 1 ? afterMsOf(c.points[1].at) : null) ?? start.fromMs;
+  const fromMs = Math.min(...all.map(since));
+  return {as: room?.as ?? BY_BRIAN, start, fromMs, toMs: null, bRunning: false, small: null, smallDegree: from.degree, notTold: room?.notTold === true, insideName: DEGREE_NAMES[from.degree], innerWave: wave,
+    inside: insideOf(from.degree, from, 2), line: {id: "WRONG_IF", side, price, fromMs, what: OWN_LINE, mark, own: {normal: room?.line.price ?? start.price}}};
 }
 /** The wrong-if line as pieces in time. hit(analysis, degree) = the first close past the smaller wave's own wrong-if line: a B that fell back past the
  *  end of A is over, or its count is wrong, so from there on the start is the line again. */

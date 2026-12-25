@@ -363,6 +363,7 @@ test("200 points: when Brian's own running wave grew past it the bot may end it,
   const b = begin(); b.live(8, 9);
   assert.match(says(b.byBot(9, {submicro: {...NEXT, direction: "UP", points: [P(7100, 3)]}}, {submicro: []})), /Brian's own count .* is still good and this one changes it/, "a next count starts after his last point");
   assert.match(says(b.byBot(9, {submicro: {...SO_FAR, points: [P(7000, 0)]}}, {submicro: []})), /Brian's own count .* is still good and this one changes it/, "and may not count his waves again");
+  assert.match(says(b.byBot(9, {submicro: {...NEXT, direction: "UP", points: [P(7200, 4)]}}, {submicro: []})), /Brian's wave 3 went to .*, and this count starts in the middle of it\. The next count starts where that wave ended/);
   assert.equal(says(b.byBot(9, {submicro: NEXT}, {submicro: []})), "accepted");
   assert.deepEqual([good(b.pack(9), "submicro", "1").direction, b.pack(9).cards.submicro.madeBy], [turned("DOWN", turn, "direction"), "bot"]);
   const saved = b.doc().counts.filter(c => c.degree === "submicro");
@@ -444,4 +445,18 @@ test("the same prices later are a new count; a break saved before prices were ke
   assert.equal(brokeBefore({...look(c([P(7000, 1), P(7100, 4)])), memory})?.close, turn(6999));
   delete Object.values(memory.data.breaks)[0].prices;
   assert.deepEqual([broke(pts), broke([P(7000, 1), P(7100, 4)])], [true, false]);
+}));
+test("the bot's own Micro B holds the line Brian gave on the Submicro wave inside: the bot writes no other Micro over it, and ends it the normal way", t => both(turn => {
+  const closes = [{c: 7430, w: START}, 7400, 7380, 7360, {c: 7346, w: A}, {c: 7398, w: 7400}, {c: 7342, w: 7341}, 7390, {c: 7429, w: 7431}, 7410, 7405, 7400, 7395], IN_B = {degree: "micro", wave: "B"};
+  const s = server(t, turn, [minor(), minute(), {...micro({correction: "FLAT"}), ...bot, words: undefined, replaces: null}], closes, 5), mine = {pattern: "A-B-C", direction: "UP", parent: IN_B, correction: "FLAT", points: [P(A, 4), P(7400, 5)]};
+  assert.equal(says(s.own(6, {submicro: {...mine, ownLine: line(7340, "BELOW")}})), "accepted");
+  const now = n => { const c = s.pack(n).cards.micro; return [c.status, c.wave, c.wrongIf.price, c.madeBy]; };
+  assert.deepEqual(now(7), ["RUNNING", "B", turn(7340), "bot"]);
+  const other = {pattern: "1-5", direction: "UP", parent: null, abcLookedFor: true, points: [P(7341, 6)]}, over = {...sent(micro({correction: "FLAT"})), points: [...M2, P(7431, 8)]};
+  assert.match(says(s.byBot(8, {micro: other}, {micro: []})), /Brian gave wave B a line of his own and it still holds\. The bot may only put the end of that wave, or wait/);
+  assert.equal(says(s.byBot(8, {submicro: {...mine, points: [...mine.points, P(7341, 6)]}}, {submicro: six("C", 7341, 55.75, turn)})), "accepted");
+  assert.equal(says(s.byBot(10, {submicro: {...mine, points: [...mine.points, P(7341, 6), P(7431, 8)]}}, {submicro: []})), "accepted");
+  assert.match(says(s.byBot(11, {micro: other}, {micro: []})), /Brian gave wave B a line of his own/);
+  assert.equal(says(s.byBot(11, {micro: over}, {micro: six("C", 7431, A - START, turn)})), "accepted");
+  assert.deepEqual([now(12), s.pack(12).cards.micro.ownLines], [["RUNNING", "C", turn(7431), "bot"], []]);
 }));
