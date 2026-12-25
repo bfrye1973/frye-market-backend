@@ -1741,3 +1741,8 @@ Newest at the bottom. One short entry per work session.
 - Graded Dec 24 (Christmas Eve, early close; up +44, close ~7490). First visit to 7470–7510, from below at the open: fight 7493.8, err +3.8 (10m −0.4, 5m +0.9) — on the midline; highs capped at 7499–7499.75 (7500), top edge 7510 never tested. Overnight parked in the 7428–7470 gap; highs stopped 3.5–5.5 under 7470 (A5 case). Day 3.8; running 10.6 over 54 visits.
 - No new auto lesson. No trades; no Analyst runs; zones file unchanged.
 - Still for the owner: review A1–A6; 7390–7428 rule-3 count met (mixed); gap parking (rule 7); lesson 7 vs file (7186–7226).
+
+## 2026-12-25 — Engine 20 Manager: ES Master strategy trades overlay
+- Owner's new idea: trade zone to zone with the ES Master colored 20 EMA (green long, red short, yellow + close under the 20 EMA = exit), 30m and 1h. First research run (NOT VERIFIED): 1h 76 trades, win 29%, +392 pts, PF 1.29; 30m 100 trades, +268, PF 1.21. Strong in Aug–Oct, flat in Oct–Dec. A quick 10-pt P1 then stop to entry gives ~68–69% wins but small profit.
+- Owner said "I guarantee you have the strategy wrong" and asked to see the trades on his chart: Frye-Dashboard PR #377 (DESIGN) adds Indicators → ES Master → "ES Master strategy trades (backtest)". Preview screenshot sent. **Waits on owner preview approval before merge.**
+- Next: owner marks which entries/exits are wrong → fix the rule sheet first, then rerun.
