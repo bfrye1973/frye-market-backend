@@ -356,6 +356,10 @@ const statusBlock = model => {
       publishedAtUtc: we.publishedAtUtc ?? null, label: we.label ?? null,
       ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== null && v !== undefined)) };
   }
+  // Owner 12/24 09:43 AZ (count-line-7510-20261224): the owner's upper wrong-if line (10m close above) on the Minute / Micro card.
+  const ol = [model.w1NotDone, model.bWrongIfAbove].find(x => x && typeof x === "object" && x.ownerLine === true);
+  if (ol) o.ownerLine = { price: num(ol.price), ...(num(ol.displayPrice) !== null ? { displayPrice: num(ol.displayPrice), displayContract: ol.displayContract ?? null } : {}), type: ol.type ?? null, rule: ol.rule ?? null, status: ol.status ?? null, fromUtc: ol.fromUtc ?? null,
+    brokenAtUtc: ol.brokenAtUtc ?? null, wickWarningOnly: ol.wickWarningOnly === true, label: ol.label ?? null };
   if (model.countVoid && typeof model.countVoid === "object") o.countVoid = { status: "COUNT_VOID", reason: model.countVoid.reason ?? null,
     since: model.countVoid.since ?? null, cLowSoFar: num(model.countVoid.cLowSoFar), label: model.countVoid.label ?? null };
   if (model.submicroRestart && typeof model.submicroRestart === "object") o.submicroRestart = { status: model.submicroRestart.status ?? null,
