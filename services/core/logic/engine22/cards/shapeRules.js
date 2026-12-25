@@ -45,13 +45,15 @@ export function wavesInside(count, wave) {
 }
 /** Can this smaller pattern be the inside of that wave? */
 export function fitsInside(count, wave, pattern) {
-  return rightNumberInside(count, wave, pattern) && (pattern !== TRIANGLE || TRIANGLE_PLACES.includes(wave));
+  return rightNumberInside(count, wave, pattern) && !notInAThree(count, wave, pattern) && (pattern !== TRIANGLE || TRIANGLE_PLACES.includes(wave));
 }
+/** Chapter 3 (locked 12/25): no W-X-Y inside a W-X-Y, and in a triple three the triangle may be an X or the last part, never Y. */
+const notInAThree = (count, wave, pattern) => count.pattern.startsWith("W-X-Y") && (pattern.startsWith("W-X-Y") || (pattern === TRIANGLE && count.pattern === "W-X-Y-X-Z" && wave === "Y"));
 /** Three or five, that alone (a triangle in a wrong place is a finding of its own). */
 export const rightNumberInside = (count, wave, pattern) => { const need = wavesInside(count, wave); return need === null || need === (pattern === "1-5" ? 5 : 3); };
 export function insideWords(count, wave) {
   const need = wavesInside(count, wave), of = count.pattern === "A-B-C" && typeOf(count) ? ` in a ${typeOf(count).label}` : "";
-  return need === null ? "a finished set of smaller waves" : `${need === 5 ? "five smaller waves (1-5)" : `three smaller waves (A-B-C${TRIANGLE_PLACES.includes(wave) ? ", W-X-Y or a triangle" : " or W-X-Y"})`}${of}`;
+  return need === null ? "a finished set of smaller waves" : `${need === 5 ? "five smaller waves (1-5)" : `three smaller waves (${["A-B-C", "W-X-Y", TRIANGLE].filter(p => fitsInside(count, wave, p)).map(p => (p === TRIANGLE ? "a triangle" : p)).join(", ").replace(/, ([^,]*)$/, " or $1")})`}${of}`;
 }
 /** The page this one replaces said: 1, 3 and 5 hold five, every other wave an a-b-c. Where both pages agree it stays a problem for everyone. */
 export const oldPageAgrees = (count, wave) => wavesInside(count, wave) === (/^[135]$/.test(wave) ? 5 : 3) && ["1-5", "A-B-C"].includes(count.pattern);

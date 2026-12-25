@@ -8,7 +8,7 @@
 import {analyse} from "../cards/analyseCount.js";
 import {goesOnFrom} from "../cards/botGate.js";
 import {countOnCard} from "../cards/checkSave.js";
-import {candleOf} from "../cards/countFile.js";
+import {azText, candleOf} from "../cards/countFile.js";
 import {convertPrice} from "../cards/priceFrame.js";
 import {standingSwings} from "../cards/proofLines.js";
 import {shapeLabel} from "../cards/shapeRules.js";
@@ -16,8 +16,8 @@ import {legsInA, smallHistory} from "../cards/smallWaves.js";
 import {COUNT} from "../cards/submissionShape.js";
 import {DEGREE_NAMES, INTRADAY, money, PATTERNS, startsCorrection, waveText} from "../cards/waveNames.js";
 import {fitsInside, guideFit, insideOf, legMap, pathsFrom, pointAt, typesAt} from "./legs.js";
-import {CHECK_MOST, LIST_MOST, NEAR_MISS_MOST, OTHERS_KEPT, SAME_SUBMICRO_MOST} from "./settings.js";
-import {withPoints} from "./swings.js";
+import {CHECK_MOST, FINE_MOST, FINE_RULE, LIST_MOST, NEAR_MISS_MOST, NEW_MICRO_MOST, OTHERS_KEPT, SAME_MICRO_MOST, SAME_MICRO_TRIES, SAME_SUBMICRO_MOST} from "./settings.js";
+import {findSwings, withPoints} from "./swings.js";
 
 const SMALL_PATTERNS = Object.keys(PATTERNS), OWN = Object.keys(COUNT).filter(k => !["degree", "blank", "bringBack", "possibleEnd", "note", "diagonal"].includes(k));
 export const bare = c => Object.fromEntries(Object.entries(c).filter(([k, v]) => OWN.includes(k) && v !== undefined && v !== null));
@@ -47,7 +47,34 @@ function microCounts({now, mode, map, contract, find}) {
   const first = find(base.points[0]);
   if (first >= 0) for (const j of map.next(first).filter(x => map.open(x))) for (const inside of insideOf(map, first, j).slice(0, 2)) for (const pattern of ["A-B-C", "W-X-Y", "1-5"])
     out.push({fresh: true, count: {pattern, direction: map.swings[j].type === "LOW" ? "UP" : "DOWN", points: [pointAt(map.swings[j], contract)], parent: base.parent, ...(pattern === "1-5" ? {abcLookedFor: true} : {}), lastMove: moveOf(map, inside, "the Micro move before it", contract)}});
+  // The same new start, with some of its waves finished already. Price can be well on its way before the old count breaks.
+  if (first >= 0) out.push(...map.next(first).flatMap(j => {
+    const [inside] = insideOf(map, first, j);
+    return inside ? SMALL_PATTERNS.flatMap(pattern => pathsFrom(map, j, PATTERNS[pattern].length - 1).filter(p => p.length > 1).flatMap(path => typesAt(pattern, path.length).map(type => ({path, pattern, type, inside, score: guideFit(map, {pattern, type, path}).score})))) : [];
+  }).sort((a, b) => a.score - b.score).flatMap(x => { const shown = shownFor(map, x, contract); return shown ? [{...x, shown: shown.moves, small: shown.small}] : []; }).slice(0, NEW_MICRO_MOST).map(({path, pattern, type, inside, score, shown, small}) => ({fresh: true, score: score + small.length * 0.5, small, count: {pattern, direction: map.swings[path[0]].type === "LOW" ? "UP" : "DOWN", points: path.map(k => pointAt(map.swings[k], contract)), parent: base.parent, ...(type ? {correction: type} : {}), shown, lastMove: moveOf(map, inside, "the Micro move before it", contract)}})));
   return out;
+}
+/** The smaller turns between two swings, as a map of their own. Remembered; null when there are none, or too many to mean anything. */
+function fineMap(map, i, j) {
+  map.fine ??= new Map();
+  const key = `${i}-${j}`;
+  if (!map.fine.has(key)) {
+    const a = map.swings[i], b = map.swings[j], {swings, candles} = findSwings({bars10m: map.bars10m, nowMs: map.nowMs, fromMs: a.t, rule: FINE_RULE}), between = swings.filter(s => s.t > a.t && s.t < b.t);
+    map.fine.set(key, between.length < 2 || between.length > FINE_MOST ? null : {...legMap([a, ...between, b], candles.filter(c => c.t <= b.t)), a: 0, b: between.length + 1});
+  }
+  return map.fine.get(key);
+}
+/** The smaller waves inside each finished wave of a new Micro count, or null when one of them does not hold the number it must. */
+function shownFor(map, {path, pattern, type}, contract) {
+  const waves = PATTERNS[pattern], fits = i => x => fitsInside({pattern, correction: type, points: []}, waves[i], x.pattern), small = [];
+  const out = path.slice(1).map((to, i) => {
+    const found = insideOf(map, path[i], to).find(fits(i));
+    if (found) return moveOf(map, found, "the smaller waves inside", contract);
+    const fine = fineMap(map, path[i], to), seen = fine && insideOf(fine, fine.a, fine.b).find(fits(i));
+    if (seen) small.push(waves[i]);
+    return seen ? moveOf(fine, seen, "the smaller waves inside, small turns", contract) : null;
+  });
+  return out.every(Boolean) ? {moves: out, small} : null;
 }
 const moveOf = (map, {pattern, path}, label, contract) => { const [from, ...rest] = path.map(i => pointAt(map.swings[i], contract)), to = rest.pop(); return {from, to, inside: rest, finished: pattern, label}; };
 
@@ -101,20 +128,28 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
   const contract = pack.contract, rolls = document.rolls, onCard = Object.fromEntries(INTRADAY.map(d => [d, countOnCard(document, pack.cards[d], nowMs)]));
   const modes = Object.fromEntries(INTRADAY.map(d => [d, cardMode(pack.cards[d])])), none = note => ({modes, counts: [], refused: [], checked: 0, note});
   if (INTRADAY.some(d => modes[d] === "WAIT")) return none("Your ideas are open. Price decides which one is right, so there is nothing to pick now.");
+  // The start of a count on the card must be in the candles, or nothing can be measured. Said out loud, never guessed around.
+  const needMs = Math.min(...INTRADAY.flatMap(d => (onCard[d]?.points ?? []).map(p => candleOf(p.at)).filter(t => t !== null)));
+  if (Number.isFinite(needMs) && !(candles[0]?.t <= needMs)) return {...none(`CANDLE HISTORY TOO SHORT: the count on the card starts ${azText(needMs)} and the candles here start ${candles[0] ? azText(candles[0].t) : "nowhere"}. No list can be made. Keep the count, or say you do not know.`), historyTooShort: true};
   const all = withPoints(swings, INTRADAY.flatMap(d => (onCard[d]?.points ? pointTypes(onCard[d], contract, rolls) : [])).filter(p => candleOf(p.at) >= (candles[0]?.t ?? Infinity)));
   if (!all.length) return none("There are no swings to count yet.");
-  const map = legMap(all, candles), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
+  const map = Object.assign(legMap(all, candles), {bars10m, nowMs}), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
   const {tries, refused} = firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs}});
-  const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], have = new Set(), perSubmicro = new Map();
+  const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], have = new Set(), perSubmicro = new Map(), perMicro = new Map();
   let checked = 0;
-  for (const [group, most] of [[t => t.how !== "OTHER", LIST_MOST - OTHERS_KEPT], [t => t.how === "OTHER", LIST_MOST]]) for (const t of tries.filter(group)) {
+  for (const [group, most] of [[t => t.how !== "OTHER", LIST_MOST - (tries.some(t => t.how === "OTHER") ? OTHERS_KEPT : 0)], [t => t.how === "OTHER", LIST_MOST]]) for (const t of tries.filter(group)) {
     if (checked >= CHECK_MOST || counts.length >= most) break;
     const key = JSON.stringify([t.submicro.points, t.submicro.pattern]);
     if (have.has(t.words) || (perSubmicro.get(key) ?? 0) >= SAME_SUBMICRO_MOST) continue;
-    checked++;
+    // Not all tries on one and the same Micro: he must see different answers.
+    const microKey = t.micro ? JSON.stringify([t.micro.points, t.micro.pattern]) : "on the card", used = perMicro.get(microKey) ?? {tried: 0, listed: 0};
+    if (t.micro && (used.tried >= SAME_MICRO_TRIES || used.listed >= SAME_MICRO_MOST)) continue;
+    perMicro.set(microKey, used);
+    used.tried++; checked++;
     const r = t.how === "GOES_ON" ? trial(submissionFor(pick(t.change, t.degrees), pick(t.boxes, t.degrees), pack)) : trial(submissionFor(t.change, t.boxes, pack), {open: Object.keys(t.change)});
     await new Promise(resolve => setImmediate(resolve));
     if (!r.accepted) { addMiss(refused, t, r.reasons.join("; ")); continue; }
+    used.listed++;
     have.add(t.words); perSubmicro.set(key, (perSubmicro.get(key) ?? 0) + 1);
     const cards = Object.fromEntries(Object.keys(t.change).map(d => [d, cardFacts(r.pack.cards[d])]));
     counts.push({...t, id: `C${counts.length + 1}`, cards, lines: readyLines({count: t.submicro, wrongIf: cards.submicro.wrongIf, limit: cards.submicro.limit, standing, contract})});
@@ -127,11 +162,12 @@ const cardFacts = c => ({status: c.status, wave: c.wave, direction: c.direction,
 function firstCheck({onCard, modes, map, contract, find, pack, about}) {
   const tries = [], refused = new Map();
   for (const micro of microCounts({now: onCard.micro, mode: modes.micro, map, contract, find})) {
-    const m = micro.count, extra = m && micro.end !== undefined ? guideFit(map, {pattern: m.pattern, type: m.correction ?? null, path: m.points.map(find)}).score : micro.fresh ? 0.5 : 0;
+    if (micro.count?.points.some(p => find(p) < 0)) continue; // a point that is no swing here cannot be measured
+    const m = micro.count, extra = m && micro.end !== undefined ? guideFit(map, {pattern: m.pattern, type: m.correction ?? null, path: m.points.map(find)}).score : micro.score !== undefined ? micro.score : micro.fresh ? 0.5 : 0;
     if (m && !micro.same && modes.micro === "OPEN" && onCard.micro?.points?.length === m.points.length && m.points.every((p, i) => p.at === onCard.micro.points[i].at)) continue; // the count on the card under another name
     for (const s of submicroCounts({micro, now: onCard.submicro, map, contract, find})) {
       const change = {...(m && !micro.same ? {micro: m} : {}), submicro: s.count}, few = [1, 0.75][s.path.length - 1] ?? 0; // a count that names no wave yet says little
-      const t = {words: `${countWords("submicro", s.count)}${change.micro ? `; ${countWords("micro", m)}` : ""}`, score: extra + s.fit.score + few, notes: s.fit.notes, change, submicro: s.count, micro: change.micro ?? null};
+      const t = {words: `${countWords("submicro", s.count)}${change.micro ? `; ${countWords("micro", m)}` : ""}`, score: extra + s.fit.score + few, notes: [...s.fit.notes, ...(micro.small?.length ? [`the smaller waves inside Micro ${micro.small.map(waveText).join(" and ")} are only seen in small turns of ${FINE_RULE.minSwingPts} points, so that part is weak`] : [])], change, submicro: s.count, micro: change.micro ?? null};
       const read = Object.fromEntries(Object.entries(change).map(([d, c]) => [d, boxesOfCount(d, c, {...about, small: s.count})])), bad = Object.values(read).find(x => x.problem);
       if (bad) { if (s.path.length > 2) addMiss(refused, t, bad.problem); continue; }
       tries.push({...t, boxes: Object.fromEntries(Object.entries(read).map(([d, x]) => [d, x.boxes])), ...mayGoOnNow(change, {onCard, modes, pack})});

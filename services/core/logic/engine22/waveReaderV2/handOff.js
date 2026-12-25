@@ -7,6 +7,7 @@ import {ZONE_FILE} from "../cards/zones.js";
 import {submitCount} from "../cards/submitCount.js";
 import {DEGREE_NAMES, INTRADAY, money, PATTERNS} from "../cards/waveNames.js";
 import {bare, boxesOfCount, mayGoOnNow, submissionFor} from "./countHelper.js";
+import {START_OVER_TYPES} from "./settings.js";
 
 const short = (s, n = 300) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`); // only the short reason on the card; the record keeps all his words
 const runningWave = c => (c && !c.blank ? PATTERNS[c.pattern]?.[c.points.length - 1] ?? null : null);
@@ -21,12 +22,13 @@ function taken(take, {list, onCard, contract}) {
   const point = p => ({price: p.price, contract, at: p.at}), change = {};
   for (const d of INTRADAY) {
     if (!take[d]) continue;
-    const {pattern, direction, points, correction, lastMove, abcLookedFor} = take[d];
+    const {pattern, direction, points, correction, lastMove, shown, abcLookedFor} = take[d];
     if (!PATTERNS[pattern] || !["UP", "DOWN"].includes(direction)) return {why: `${DEGREE_NAMES[d]}: the pattern or the direction is not one of the form`};
     const micro = change.micro ?? onCard.micro, inMicro = d === "submicro" ? runningWave(micro) : null;
     const parent = inMicro ? {degree: "micro", wave: inMicro} : onCard[d]?.parent?.degree === "micro" ? null : onCard[d]?.parent ?? null;
     change[d] = {pattern, direction, points: points.map(point), parent, ...(correction ? {correction} : {}), ...(abcLookedFor === true ? {abcLookedFor} : {}),
-      ...(lastMove ? {lastMove: {from: point(lastMove.from), to: point(lastMove.to), inside: lastMove.inside.map(point), finished: lastMove.finished, label: `the ${DEGREE_NAMES[d]} move before it`}} : {})};
+      ...(lastMove ? {lastMove: {from: point(lastMove.from), to: point(lastMove.to), inside: lastMove.inside.map(point), finished: lastMove.finished, label: `the ${DEGREE_NAMES[d]} move before it`}} : {}),
+      ...(shown?.length ? {shown: shown.map(m => ({from: point(m.from), to: point(m.to), inside: m.inside.map(point), finished: m.finished, label: "the smaller waves inside"}))} : {})};
   }
   return {change};
 }
@@ -78,6 +80,12 @@ export function planAnswer(answer, state) {
   reasons.push(...ideas.flatMap(x => (x.why ? [x.why] : [])));
   if (ideasFor.length && !ideas.length) reasons.push("the count broke, so you must give one to three ideas, or say DONT_KNOW");
   if (ideasFor.length && changing.length) reasons.push("ideas for a broken count and a change of the other card cannot go together; write the ideas first");
+  // Brian, 12/25: every time we are off he starts over with the charts, goes through chapter 3 type by type, and says why he was wrong.
+  if (ideasFor.length) {
+    if (!answer.whyWrong) reasons.push("the count broke: say why it was wrong (whyWrong)");
+    const said = answer.startOver.map(x => x.type), missing = START_OVER_TYPES.filter(t => !said.includes(t));
+    if (missing.length) reasons.push(`the count broke: startOver must go through every type. Missing: ${missing.join(", ")}`);
+  }
   let submission = null;
   if (changing.length) {
     const t = answer.take ? taken(answer.take, state) : {why: "you change a count, but take is empty"};
@@ -127,4 +135,18 @@ export function hisCards({pack, noCount = [], marks = {}, done = {}, answer = nu
     const end = done[d] ? `Done: ${name} wave ${done[d].wave} at ${money(done[d].price)} (${done[d].at.slice(5)} AZ).` : mark && !mark.passed ? `End possible: ${name} wave ${mark.wave} at ${money(mark.price)} (${mark.at.slice(5)} AZ). Done when a 10-minute candle closes ${mark.prove.side.toLowerCase()} ${money(mark.prove.price)}.` : null;
     return [d, {status: card.status, countId: card.countId ?? null, wave: card.wave, direction: card.direction, end: end ? {state: done[d] ? "DONE" : "POSSIBLE", wave: (done[d] ?? mark).wave, price: (done[d] ?? mark).price} : null, text: [card.text, end].filter(Boolean).join("\n")}];
   }));
+}
+
+/** His Minute ideas for Brian: each one held against the same wave rules and real highs and lows. They go on no card and in no count file. */
+export function checkMinuteIdeas(ideas, state) {
+  const good = [], left = [];
+  ideas.forEach((x, i) => {
+    const {contract, look, document, nowMs} = state, point = p => ({price: p.price, contract, at: p.at}), {pattern, direction, points, correction, lastMove, abcLookedFor} = x.count;
+    const where = `Minute idea ${i + 1} "${x.name}"`;
+    if (!PATTERNS[pattern] || !["UP", "DOWN"].includes(direction)) { left.push(`${where}: the pattern or the direction is not one of the form`); return; }
+    const count = {pattern, direction, points: points.map(point), parent: null, ...(correction ? {correction} : {}), ...(abcLookedFor === true ? {abcLookedFor} : {}), ...(lastMove ? {lastMove: {from: point(lastMove.from), to: point(lastMove.to), inside: lastMove.inside.map(point), finished: lastMove.finished, label: "the Minute move before it"}} : {})};
+    const prove = lineOf(x.prove, contract), kill = lineOf(x.kill, contract), a = boxesOfCount("minute", count, {document, contract, nowMs}), found = lineFindings({prove, kill}, look, document.rolls), bad = [...(a.problem ? [a.problem] : []), ...found.bad, ...found.notSwing];
+    if (bad.length) left.push(`${where}: ${bad.join("; ")}`); else good.push({name: short(x.name, 200), why: x.why, count, prove, kill, boxes: a.boxes, wrongIf: a.wrongIf});
+  });
+  return {good, left};
 }

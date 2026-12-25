@@ -117,6 +117,12 @@ export function countProblem(c, doc) {
     if (!Array.isArray(c.lastMove.inside) || c.lastMove.inside.length !== need) return problem(12, "the last move does not have the right number of turns inside");
     for (const [i, p] of c.lastMove.inside.entries()) { const bad = pointProblem(p, `turn ${i + 1} inside the last move`, doc, publishMs, {}); if (bad) return bad; }
   }
+  for (const m of c.shown ?? []) {
+    // The smaller waves inside a finished Micro wave, written on the Micro count itself: a bot count that starts late has no Submicro count for each of them.
+    const need = Object.hasOwn(PATTERNS, m?.finished ?? "") ? PATTERNS[m.finished].length - 1 : null;
+    if (c.degree !== "micro" || !Array.isArray(m?.inside) || m.inside.length !== need) return problem(12, "the smaller waves shown inside a wave cannot be read");
+    for (const p of [m.from, ...m.inside, m.to]) { const bad = pointProblem(p, "a turn of the smaller waves", doc, publishMs, {}); if (bad) return bad; }
+  }
   if (startsCorrection(names[last]) && !c.lastMove) return problem(4, `${waveText(names[last])} has no finished move to measure`);
   if (c.correction !== undefined && c.correction !== null) {
     if (!Object.hasOwn(CORRECTIONS, c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);

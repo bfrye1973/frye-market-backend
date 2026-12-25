@@ -15,6 +15,10 @@ export function namedPoints(count) {
   add(move?.from, "last move start", "the start of the last move", !began);
   (move?.inside ?? []).forEach((p, i) => add(p, `last move turn ${i + 1} of ${move.inside.length}`, `turn ${i + 1} inside the last move`, (i % 2 === 0) === began));
   add(move?.to, "last move end", "the end of the last move", began);
+  (count.shown ?? []).forEach((m, k) => {
+    const low = m.from.price < m.to.price, turns = [m.from, ...m.inside, m.to];
+    turns.forEach((p, i) => add(p, `shown ${k + 1} point ${i + 1}`, i ? `turn ${i} of the smaller waves shown` : "the start of the smaller waves shown", (i % 2 === 1) === low));
+  });
   add(count.possibleEnd, `possible end of ${end ? job(count.points.length - 1) : "it"}`, "the possible end", isTop(count.points?.length ?? 0));
   return out;
 }

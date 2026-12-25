@@ -21,6 +21,8 @@ import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // 
 import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
 import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
 import { waveOverlayEnabled, waveReaderEnabled } from "./logic/engine22/waveReader/switches.js";
+import { makeWaveReaderV2 } from "./logic/engine22/waveReaderV2/liveReader.js"; // Engine 22 Wave Reader V2 (trial; switch OFF)
+import { makeEngine22WaveReaderV2Router } from "./routes/engine22WaveReaderV2.js";
 import { setAiReadSourceV1 } from "./logic/engine22/lanes/aiReadSourceV1.js"; // two-lane cards: AI read shown beside the bot lane
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
 import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
@@ -298,6 +300,10 @@ const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLat
 setWaveReaderForInputs(engine22WaveReader);
 setAiReadSourceV1(() => (waveReaderEnabled() ? engine22WaveReader.latestSummary?.() ?? null : null)); // owner 12/22: beside the bot lane, never instead
 app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowledge[/images] (open); POST images needs ENGINE22_KNOWLEDGE_OWNER_KEY
+// Wave Reader V2: the new AI bot on his own trial files, beside the old one. Off unless ENGINE22_WAVE_READER_V2=on. Never trades, never changes a live card.
+const engine22WaveReaderV2 = makeWaveReaderV2({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
+  getBars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [] });
+app.use("/api/v1", makeEngine22WaveReaderV2Router({ reader: engine22WaveReaderV2 })); // GET /api/v1/engine22/wave-reader-v2/* — read only
 app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);
@@ -577,7 +583,7 @@ app.listen(PORT, HOST, () => {
     const pictureDeps = defaultPictureDeps({ port: PORT });
     // Engine 22 wave layer on the shared pictures: only when ENGINE22_WAVE_OVERLAY_ENABLED is on (off = Engine 3 pictures unchanged).
     if (waveOverlayEnabled()) pictureDeps.waveOverlay = makeWaveOverlayProvider(getWaveReadInputs); // 5 s timeout: never delays the pictures
-    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine3V8AiCaller.onPicture(m); engine22WaveReader.onPicture(m); engine3MarketReader.onPicture(m); engine29ChartReader.onPicture(m); } });
+    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine3V8AiCaller.onPicture(m); engine22WaveReader.onPicture(m); engine22WaveReaderV2.onPicture(m); engine3MarketReader.onPicture(m); engine29ChartReader.onPicture(m); } });
     engine22WaveReader.start(); // event poll (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); no-op when the switch is off
     console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
   }

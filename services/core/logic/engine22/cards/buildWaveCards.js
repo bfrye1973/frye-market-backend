@@ -173,10 +173,15 @@ function askAboutBiggerWaves(items, cards) {
   }
 }
 
+/** Every card whose count is broken now, for the phone text "your count broke". The key stays the same for one break, so one break is one text. */
+const brokenCounts = cards => DEGREES.filter(d => cards[d].broken && !cards[d].provenByPrice).map(d => {
+  const b = cards[d].broken;
+  return {kind: "COUNT_BROKEN", degree: d, key: `broken:${d}:${b.price}:${b.closeAtUtc}`, closeAtUtc: b.closeAtUtc, text: `${DEGREE_NAMES[d]} count broke: a 10-minute candle closed ${b.close.toFixed(2)}, ${String(b.side).toLowerCase()} ${b.price.toFixed(2)}.`};
+});
 function finish(cards, {evalMs, memory}, extra = {}) {
   for (const d of DEGREES) cards[d].text = renderCardText(cards[d]);
   const problems = DEGREES.filter(d => cards[d].alertNeeded).map(d => ({kind: "CARD_PROBLEM", degree: d, key: cards[d].alertKey, text: `${DEGREE_NAMES[d]}: ${cards[d].problem.text}`}));
-  return {schema: WAVE_CARDS_SCHEMA, evaluatedAtUtc: iso(evalMs), ...SAFE, degreeOrder: DEGREES, cards, alertsNeeded: [...problems, ...deadIdeas(cards)],
+  return {schema: WAVE_CARDS_SCHEMA, evaluatedAtUtc: iso(evalMs), ...SAFE, degreeOrder: DEGREES, cards, alertsNeeded: [...problems, ...deadIdeas(cards)], brokenCounts: brokenCounts(cards),
     notSettled: DEGREES.filter(d => !cards[d].settled && cards[d].status !== "NO_COUNT"), memory: {status: memory.status, note: memory.note ?? null}, ...extra};
 }
 /** Something that makes every card unusable, or null. */

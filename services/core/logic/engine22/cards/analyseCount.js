@@ -56,7 +56,7 @@ export function analyse(asCounted, doc, contract, legsInA = null) {
   const count = legsInA === 5 ? {...asCounted, correction: "ZIGZAG"} : asCounted;
   const pts = count.points.map(p => place(p, contract, doc.rolls)), shape = {...wavesOf({...count, points: pts}), own: ownByWave(count, contract, doc.rolls)};
   const move = count.lastMove ? {from: place(count.lastMove.from, contract, doc.rolls), to: place(count.lastMove.to, contract, doc.rolls)} : null;
-  const bad = legProblem(shape) ?? shortestProblem(shape) ?? insideProblem(count.lastMove, contract, doc);
+  const bad = legProblem(shape) ?? shortestProblem(shape) ?? [count.lastMove, ...(count.shown ?? [])].map(m => insideProblem(m, contract, doc)).find(Boolean) ?? null;
   if (bad) return {problem: bad};
   const big = bigParts(count.degree, shape, move), notHis = big.find(b => !isBrians(count, b.wave) && !startedByBrian(count, b.wave));
   if (notHis) return {problem: issue(25, notHis.text)};

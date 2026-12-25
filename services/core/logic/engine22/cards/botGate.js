@@ -7,7 +7,7 @@ import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {ownLineOf, ownByWave} from "./ownLine.js";
 import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
 import {isTooBig, tooBigWords} from "./smallMoves.js";
-import {shownInside, smallHistory} from "./smallWaves.js";
+import {shownInside, shownOnCount, smallHistory} from "./smallWaves.js";
 import {money, PATTERNS, waveText} from "./waveNames.js";
 import {azText, candleOf} from "./countFile.js";
 import {brianPartOf, keepsCount, namedPoints, sameCount, samePoint, typeMatters} from "./countPoints.js";
@@ -22,6 +22,7 @@ export function extremeFindings({count, name, known, bars, contract, rolls, held
   const own = {...held, ...ownByWave(count, contract, rolls)}, out = [], legs = [], all = namedPoints(count), named = p => all.filter(x => x.role.startsWith(p)), move = named("last move"), pts = all.filter(x => /^(start|end) of/.test(x.role));
   const names = PATTERNS[count.pattern], leg = (from, to, what, wave = null) => legs.push({wave, from: from.point, to: to?.point ?? null, up: !from.top, what, fresh: x => !known(x.point, x.role), a: from, b: to});
   if (move.length) { leg(move[0], move.at(-1), "the last move"); if (move.length > 2) move.slice(1).forEach((x, i) => leg(move[i], x, `turn ${i + 1} inside the last move`)); }
+  (count.shown ?? []).forEach((_, k) => { const turns = named(`shown ${k + 1} point`); turns.slice(1).forEach((x, i) => leg(turns[i], x, `smaller wave ${i + 1} inside a finished wave`)); });
   pts.forEach((x, i) => leg(x, pts[i + 1], names[i] ? waveText(names[i]) : `the move after ${waveText(names.at(-1))}`, names[i] ?? null));
   for (const {wave, from, to, up, what, fresh, a: first, b: last} of legs) {
     if (from.price === null || to?.price === null) continue;
@@ -98,7 +99,7 @@ function alreadyTooBig({count, old, card, asIdea, name}) {
 export function smallerWavesMissing({count, name, known, small, show = () => null}) {
   const names = PATTERNS[count.pattern], out = [];
   namedPoints(count).filter(x => x.role.startsWith("end of")).forEach(({point: to, role}, i) => {
-    const from = count.points[i], old = known(to, role), seen = old ? show(from, to) : shownInside(small, from, to, samePoint);
+    const from = count.points[i], old = known(to, role), seen = (old ? show(from, to) : shownInside(small, from, to, samePoint)) ?? shownOnCount(count, from, to, samePoint);
     if (old && (!seen || isBrians(count, names[i]))) return;
     if (!seen) out.push(`${name}: ${waveText(names[i])} is called finished, but the Submicro count does not show the ${insideWords(count, names[i])} inside it`);
     else if (!fitsInside(count, names[i], seen)) out.push(`${name}: ${waveText(names[i])} must have ${insideWords(count, names[i])}, and the Submicro count shows ${seen}`);

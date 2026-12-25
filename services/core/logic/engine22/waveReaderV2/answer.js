@@ -6,12 +6,14 @@ import {candleOf, MAX_IDEAS} from "../cards/countFile.js";
 import {DEGREES, INTRADAY} from "../cards/waveNames.js";
 import {redactRead, splitSentences} from "../waveReader/wording.js";
 import {ANSWERS} from "./allowed.js";
+import {MINUTE_IDEAS_MOST, START_OVER_TYPES, WHY_WRONG} from "./settings.js";
 
 export const NO_PRICE = "[removed: a price that is not on the page]";
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v), text = v => typeof v === "string", quarter = p => Number.isInteger(p * 4);
 const BIGGER = DEGREES.filter(d => !INTRADAY.includes(d)), PRICE = 1000; // smaller numbers are sizes and shares, not prices
-const FORM = {top: ["micro", "submicro", "take", "ideas", "bigger", "doubt", "changeMyMind", "note"], size: ["answer", "why", "end", "prove"], idea: ["name", "take", "prove", "kill", "why"], line: ["price", "side"], end: ["price", "at"], bigger: ["degree", "suggestion"],
-  count: ["pattern", "direction", "points", "correction", "lastMove", "abcLookedFor"], move: ["from", "to", "inside", "finished"]};
+const FORM = {top: ["micro", "submicro", "take", "ideas", "bigger", "doubt", "changeMyMind", "note", "whyWrong", "startOver", "minuteIdeas", "disagree"], size: ["answer", "why", "end", "prove"], idea: ["name", "take", "prove", "kill", "why"], line: ["price", "side"], end: ["price", "at"], bigger: ["degree", "suggestion"],
+  count: ["pattern", "direction", "points", "correction", "lastMove", "shown", "abcLookedFor"], move: ["from", "to", "inside", "finished"],
+  whyWrong: ["degree", "reason", "words"], startOver: ["type", "fits", "why"], minuteIdea: ["name", "count", "prove", "kill", "why"]};
 const extra = (v, keys, where) => Object.keys(v).filter(k => !keys.includes(k)).map(k => `${where} has a field that is not on the form: ${k}`);
 
 function lineProblems(l, where) {
@@ -23,6 +25,10 @@ function countProblems(c, where) {
   if (!isObj(c)) return [`${where} is not a count`];
   if (!Array.isArray(c.points) || !c.points.length) return [`${where} has no points`];
   const m = c.lastMove, turns = m === undefined || m === null ? [] : !isObj(m) || !Array.isArray(m.inside) ? [`${where}: the last move needs from, to, inside and finished`] : [...extra(m, FORM.move, `${where}, last move`), ...[m.from, m.to, ...m.inside].flatMap(p => pointProblems(p, `${where}, last move`))];
+  if (c.shown !== undefined && c.shown !== null) {
+    if (!Array.isArray(c.shown) || c.shown.some(x => !isObj(x) || !Array.isArray(x.inside))) turns.push(`${where}: shown must be a list of moves with from, to, inside and finished`);
+    else turns.push(...c.shown.flatMap((x, i) => [...extra(x, FORM.move, `${where}, shown ${i + 1}`), ...[x.from, x.to, ...x.inside].flatMap(p => pointProblems(p, `${where}, shown ${i + 1}`))]));
+  }
   return [...extra(c, FORM.count, where), ...c.points.flatMap((p, i) => pointProblems(p, `${where}, point ${i + 1}`)), ...turns];
 }
 function takeProblems(take, where) {
@@ -55,6 +61,11 @@ function formProblems(a) {
   }
   if (!Array.isArray(a.bigger) || a.bigger.some(b => !isObj(b) || !BIGGER.includes(b.degree) || !text(b.suggestion))) out.push(`bigger must be a list of {degree, suggestion}, only for ${BIGGER.join(", ")}`);
   for (const k of ["doubt", "changeMyMind", "note"]) if (!text(a[k])) out.push(`${k} is not a text`);
+  if (a.disagree !== undefined && !text(a.disagree)) out.push("disagree is not a text");
+  const w = a.whyWrong;
+  if (w !== undefined && w !== null) out.push(...(isObj(w) ? [...extra(w, FORM.whyWrong, "whyWrong"), ...(INTRADAY.includes(w.degree) ? [] : ["whyWrong needs the degree that broke, micro or submicro"]), ...(Object.hasOwn(WHY_WRONG, w.reason ?? "") ? [] : [`whyWrong: the reason must be one of ${Object.keys(WHY_WRONG).join(", ")}`]), ...(text(w.words) && w.words.trim() ? [] : ["whyWrong needs words"])] : ["whyWrong cannot be read"]));
+  if (a.startOver !== undefined && (!Array.isArray(a.startOver) || a.startOver.some(x => !isObj(x) || !START_OVER_TYPES.includes(x.type) || typeof x.fits !== "boolean" || !text(x.why) || !x.why.trim()))) out.push(`startOver must be a list of {type, fits, why}, with the types ${START_OVER_TYPES.join(", ")}`);
+  if (a.minuteIdeas !== undefined && !Array.isArray(a.minuteIdeas)) out.push("minuteIdeas must be a list");
   return out;
 }
 /** Every price in the counts and lines, not in his words. */
@@ -63,7 +74,17 @@ function structuredPrices(v, out = []) {
   else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (k === "price" && typeof x === "number") out.push(x); else if (!text(x)) structuredPrices(x, out);
   return out;
 }
-const WORDS = ["why", "name", "suggestion", "doubt", "changeMyMind", "note"];
+const WORDS = ["why", "name", "suggestion", "doubt", "changeMyMind", "note", "words", "disagree"];
+/** The Minute ideas that can be used. A bad one is left out and named: it must not cost him his two cards. */
+function minuteIdeas(list, given) {
+  const good = [], left = [];
+  (list ?? []).forEach((x, i) => {
+    const where = `Minute idea ${i + 1}`, bad = !isObj(x) ? [`${where} cannot be read`] : [...extra(x, FORM.minuteIdea, where), ...(text(x.name) && x.name.trim() ? [] : [`${where} has no name`]), ...countProblems(x.count, where), ...lineProblems(x.prove, `${where}, prove line`), ...lineProblems(x.kill, `${where}, kill line`), ...structuredPrices(x).filter(p => !given.has(p)).map(p => `${where}: ${p} is not on your page or pictures`)];
+    if (i >= MINUTE_IDEAS_MOST) bad.push(`${MINUTE_IDEAS_MOST} Minute ideas is the most`);
+    if (bad.length) left.push(...bad); else good.push(x);
+  });
+  return {good, left};
+}
 /** His words with every sentence taken out that holds a price nobody gave him. */
 function cleanWords(v, ok, removed) {
   if (Array.isArray(v)) return v.map(x => cleanWords(x, ok, removed));
@@ -77,10 +98,12 @@ export function readAnswer(reply, {page, pictures = []}) {
   if (!isObj(raw)) return {ok: false, reasons: [String(reply ?? "").trim() ? "the answer is not the JSON form" : "there was no answer"]};
   const bad = formProblems(raw);
   if (bad.length) return {ok: false, reasons: [...new Set(bad)]};
-  const given = new Set([...factPrices(page), ...pictures]), made = structuredPrices(raw).filter(p => !given.has(p));
+  const given = new Set([...factPrices(page), ...pictures]), minute = minuteIdeas(raw.minuteIdeas, given);
+  Object.assign(raw, {minuteIdeas: minute.good, whyWrong: raw.whyWrong ?? null, startOver: raw.startOver ?? [], disagree: raw.disagree ?? ""});
+  const made = structuredPrices(raw).filter(p => !given.has(p));
   if (made.length) return {ok: false, reasons: [`these prices are not on your page or pictures: ${[...new Set(made)].join(", ")}`]};
   const flags = [], removed = [], {read, removed: trades} = redactRead(raw), answer = cleanWords(read, p => given.has(p), removed);
   if (trades) flags.push("TRADE_WORDING_REMOVED");
   if (removed.length) flags.push("UNKNOWN_PRICE_REMOVED");
-  return {ok: true, answer, flags};
+  return {ok: true, answer, flags, leftOut: minute.left};
 }

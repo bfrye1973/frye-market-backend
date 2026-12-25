@@ -22,6 +22,9 @@ export const trialPaths = dir => ({storePath: path.join(dir, "trial-counts.json"
 /** The one swing finder's setting. It is the Card Builder's own (its proof lines are tested with it), so a swing on his page is a swing there. */
 export const SWING_RULE = SWING;
 
+/** Only to look INSIDE a finished Micro wave when it holds no swing of the normal size: smaller turns. His page says so when a count leans on them. */
+export const FINE_RULE = Object.freeze({type: "BARS", left: 1, right: 1, minSwingPts: 4});
+
 /** Where waves often end. Guides only: they put the likelier counts higher on his list and are words in his rulebook. They never refuse a count.
  *  best = [from, to], least = at least this much. */
 export const GUIDES = Object.freeze({
@@ -33,10 +36,25 @@ export const GUIDES = Object.freeze({
 export const LIST_MOST = 10;        // counts on his list
 export const OTHERS_KEPT = 4;       // places kept on the list for counts he can only write down as other ideas
 export const SAME_SUBMICRO_MOST = 2; // readings of Micro around one and the same Submicro count
+export const FINE_MOST = 26;         // more small turns than this between two swings: not looked at
+export const NEW_MICRO_MOST = 16;    // new Micro counts with waves finished already, closest to the usual sizes
 export const NEAR_MISS_MOST = 8;    // refused counts shown with the reason
-export const CHECK_MOST = 48;       // counts sent through the Card Builder's full check in one read
+export const SAME_MICRO_MOST = 2;    // counts on the list around one and the same new Micro
+export const SAME_MICRO_TRIES = 5;   // and tries spent on it
+export const CHECK_MOST = 60;       // counts sent through the Card Builder's full check in one read
 export const CANDLES_SHOWN = 36;    // six hours
 export const ZONES_WITHIN = 120;    // points from price
 export const TV_SIGNALS_SHOWN = 10;
 export const FACTS_LIMIT = 60000;   // characters. Nothing is ever cut: a longer page is sent whole and marked (tests fail on it)
-export const ORDERS_LIMIT = 24000;
+export const ORDERS_LIMIT = 45000;
+export const STALE_MS = 20 * 60000;  // older than this while the market is open: no read, no cost
+export const MINUTE_IDEAS_MOST = 3;
+export const LEVELS_SHOWN = 16;      // Engine 18 levels, nearest first
+
+/** Why a count was wrong. He picks one when a count broke; the diary adds them up. */
+export const WHY_WRONG = Object.freeze({
+  SMALL_END_TAKEN_FOR_BIG: "a small wave ended and I called the bigger one done", FIRST_BOUNCE_AS_WAVE_1: "I took the first bounce for a new wave 1", WRONG_TYPE: "right points, wrong type of correction",
+  STARTED_AT_WRONG_POINT: "I started the count at the wrong high or low", BIGGER_WAVE_IGNORED: "the bigger wave said something else", STRETCHED_WAVE_MISSED: "a stretched wave was not finished", RULE_BENT: "I bent a rule to keep the count", OTHER: "something else",
+});
+/** Every type of chapter 3 he goes through when he starts over. */
+export const START_OVER_TYPES = Object.freeze(["ZIGZAG", "REGULAR_FLAT", "EXPANDING_FLAT", "RUNNING_FLAT", "SHRINKING_TRIANGLE", "BARRIER_TRIANGLE", "RUNNING_TRIANGLE", "WIDENING_TRIANGLE", "W-X-Y", "W-X-Y-X-Z"]);
