@@ -193,3 +193,40 @@ test("a live fill whose time lands outside today is reported, never dropped sile
   assert.equal(out.fills.length, 0);
   assert.ok(out.warnings.includes("IRONBEAM_FILLS_OUTSIDE_TODAY:1"));
 });
+
+test("Dec 23: last night's stop-out + this morning's new short are NOT one fake LONG; Today matches the Journal", () => {
+  // Yesterday 13:15 short 2 (two 1-lot fills), stopped out 00:17 today (session starts 16:00 yesterday), new short 2 at 07:54.
+  const recorded = {
+    a: fill("a", "SELL", 1, 1070, "2099-03-03T13:15:00", "S1"),
+    b: fill("b", "SELL", 1, 1069.5, "2099-03-03T13:15:05", "S2"),
+    c: fill("c", "BUY", 2, 1081, "2099-03-04T00:17:00", "SL"),
+  };
+  const live = [fill("c", "BUY", 2, 1081, "2099-03-04T00:17:00", "SL"), fill("d", "SELL", 1, 1102.25, "2099-03-04T07:54:00", "N1"), fill("e", "SELL", 1, 1102.5, "2099-03-04T07:54:01", "N2")];
+  const out = buildOwnerTrades({ liveFills: live, recordedFills: recorded, nowMs: AZ("2099-03-04T07:56:00") });
+  const closed = out.trades.filter((t) => !t.open);
+  assert.deepEqual(closed.map((t) => [t.side, t.entryPrice, t.exitPrice]), [["SHORT", 1070, 1081], ["SHORT", 1069.5, 1081]]);
+  assert.equal(out.summary.netUsd, -112.5);
+  assert.equal(out.summary.openQty, 2);
+  assert.ok(out.trades.filter((t) => t.open).every((t) => t.side === "SHORT"));
+  assert.equal(out.trades.some((t) => t.side === "LONG"), false);
+  // Today's fills only (yesterday's entries are not listed as today's fills).
+  assert.deepEqual(out.fills.map((f) => f.price), [1081, 1102.25, 1102.5]);
+  assert.equal(out.fills.some((f) => "timeMs" in f), false);
+});
+
+test("Dec 23: a trade opened AND closed yesterday is not in Today", () => {
+  const recorded = { a: fill("a", "SELL", 1, 1070, "2099-03-03T09:00:00", "S1"), b: fill("b", "BUY", 1, 1060, "2099-03-03T10:00:00", "T1") };
+  const out = buildOwnerTrades({ liveFills: [], recordedFills: recorded, nowMs: AZ("2099-03-04T07:56:00") });
+  assert.equal(out.trades.length, 0);
+  assert.equal(out.summary.trades, 0);
+});
+
+test("Dec 23 review: exit fill from Ironbeam with no time still counts today; open lot from before today warns", () => {
+  const recorded = { a: fill("a", "SELL", 1, 1070, "2099-03-03T13:15:00", "S1"), z: fill("z", "SELL", 1, 1050, "2099-03-01T09:00:00", "OLD") };
+  const live = [{ fillId: "x", side: "BUY", fillQuantity: 1, fillPrice: 1060, orderId: "T1", exchSym: SYM }];
+  const out = buildOwnerTrades({ liveFills: live, recordedFills: recorded, nowMs: AZ("2099-03-04T07:56:00") });
+  // FIFO: the old lot (1050) closes first at 1060 -> shown, since the exit is today's (no time, live).
+  assert.equal(out.trades.filter((t) => !t.open).length, 1);
+  assert.ok(out.warnings.some((w) => w.startsWith("OPEN_FROM_BEFORE_TODAY:1")));
+  assert.equal(out.trades.some((t) => "_entryMs" in t || "_exitLiveNoTime" in t), false);
+});
