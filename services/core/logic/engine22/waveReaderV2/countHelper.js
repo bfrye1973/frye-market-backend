@@ -146,7 +146,10 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
     if (t.micro && (used.tried >= SAME_MICRO_TRIES || used.listed >= SAME_MICRO_MOST)) continue;
     perMicro.set(microKey, used);
     used.tried++; checked++;
-    const r = t.how === "GOES_ON" ? trial(submissionFor(pick(t.change, t.degrees), pick(t.boxes, t.degrees), pack)) : trial(submissionFor(t.change, t.boxes, pack), {open: Object.keys(t.change)});
+    // An idea is asked as an idea, with its two lines: then a count that died before, or one no real high or low can prove, is not on his list.
+    const ready = readyLines({count: t.submicro, wrongIf: t.read.submicro.wrongIf, limit: t.read.submicro.limit, standing, contract}), without = ["prove", "kill"].filter(k => !ready[k]);
+    if (t.how === "IDEA" && without.length) { addMiss(refused, t, `no real high or low is left to ${without.join(" or to ")} it`); continue; }
+    const r = t.how === "IDEA" ? trial(ideaFor(t, ready, pack)) : t.how === "GOES_ON" ? trial(submissionFor(pick(t.change, t.degrees), pick(t.boxes, t.degrees), pack)) : trial(submissionFor(t.change, t.boxes, pack), {open: Object.keys(t.change)});
     await new Promise(resolve => setImmediate(resolve));
     if (!r.accepted) { addMiss(refused, t, r.reasons.join("; ")); continue; }
     used.listed++;
@@ -156,6 +159,8 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
   }
   return {modes, counts, refused: nearMisses([...refused.values()]), checked, tried: tries.length, note: counts.length ? null : "The Card Builder allows none of the counts these swings make."};
 }
+/** One idea as it would be sent for real. */
+const ideaFor = (t, {prove, kill}, pack) => ({...submissionFor(pick(t.change, t.degrees), {}, pack), counts: undefined, boxes: undefined, status: "NOT_PROVEN", ideas: [{name: "count helper", prove, kill, counts: pick(t.change, t.degrees), boxes: pick(t.boxes, t.degrees)}]});
 const cardFacts = c => ({status: c.status, wave: c.wave, direction: c.direction, wrongIf: c.wrongIf, limit: c.limit ?? null, warnings: c.warnings,
   boxes: c.levels.map(l => ({ratio: l.ratio, price: l.price, touched: l.touched, often: Boolean(l.oftenEnds), zone: l.zone?.text ?? null}))});
 /** Every pair the swings can make, through the Card Builder's wave check. Closest to the guides first. */
@@ -170,7 +175,7 @@ function firstCheck({onCard, modes, map, contract, find, pack, about}) {
       const t = {words: `${countWords("submicro", s.count)}${change.micro ? `; ${countWords("micro", m)}` : ""}`, score: extra + s.fit.score + few, notes: [...s.fit.notes, ...(micro.small?.length ? [`the smaller waves inside Micro ${micro.small.map(waveText).join(" and ")} are only seen in small turns of ${FINE_RULE.minSwingPts} points, so that part is weak`] : [])], change, submicro: s.count, micro: change.micro ?? null};
       const read = Object.fromEntries(Object.entries(change).map(([d, c]) => [d, boxesOfCount(d, c, {...about, small: s.count})])), bad = Object.values(read).find(x => x.problem);
       if (bad) { if (s.path.length > 2) addMiss(refused, t, bad.problem); continue; }
-      tries.push({...t, boxes: Object.fromEntries(Object.entries(read).map(([d, x]) => [d, x.boxes])), ...mayGoOnNow(change, {onCard, modes, pack})});
+      tries.push({...t, read, boxes: Object.fromEntries(Object.entries(read).map(([d, x]) => [d, x.boxes])), ...mayGoOnNow(change, {onCard, modes, pack})});
     }
   }
   return {tries: tries.filter(t => t.how !== "ON_CARD").sort((a, b) => a.score - b.score), refused};

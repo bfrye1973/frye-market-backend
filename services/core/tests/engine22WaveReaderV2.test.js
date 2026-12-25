@@ -1,0 +1,311 @@
+// Engine 22 Wave Reader V2 (the AI bot). Every line of the "what we missed" list of 12/25 has a test here. Candles are made up: straight lines between
+// Brian's points of 12/21 to 12/23. Temp folders only, a stand-in for the model, no network, no paid call, no live files.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {globexOpenAtV1} from "../logic/engine22/gate/countGateV1.js";
+import {COUNT_FILE} from "../logic/engine22/cards/runWaveCardsShadow.js";
+import {ratiosFor} from "../logic/engine22/cards/fibs.js";
+import {fitsInside} from "../logic/engine22/cards/shapeRules.js";
+import {forgetProcessMemory} from "../logic/engine22/cards/cardMemory.js";
+import {gradeReadV1} from "../logic/engine22/waveReader/gradeReadsV1.js";
+import {costOf, makeAsk} from "../logic/engine22/waveReaderV2/ask.js";
+import {addCandles, candleFile, tenFromOne} from "../logic/engine22/waveReaderV2/candleStore.js";
+import {diaryLines, readDiary, updateDiary} from "../logic/engine22/waveReaderV2/diary.js";
+import {gradeRead, oldRecord, oldShape, scorecard} from "../logic/engine22/waveReaderV2/grade.js";
+import {makeWaveReaderV2} from "../logic/engine22/waveReaderV2/liveReader.js";
+import {candleShape} from "../logic/engine22/waveReaderV2/lookBack.js";
+import {minutesToOpen, notReadable, prepareRead, readOnce, readRecords} from "../logic/engine22/waveReaderV2/readOnce.js";
+import {ordersText} from "../logic/engine22/waveReaderV2/rulebook.js";
+import {FACTS_LIMIT, ORDERS_LIMIT, START_OVER_TYPES, WHY_WRONG} from "../logic/engine22/waveReaderV2/settings.js";
+import {spending} from "../logic/engine22/waveReaderV2/spending.js";
+import {sendTexts, textsFile} from "../logic/engine22/waveReaderV2/texts.js";
+import {makeEngine22WaveReaderV2Router} from "../routes/engine22WaveReaderV2.js";
+
+const M10 = 600000, ms = at => Date.parse(`${at.replace(" ", "T")}:00-07:00`), azOf = t => new Date(t - 7 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+const PATH = [[7434.5, "2026-12-21 07:30"], [7383, "2026-12-21 10:10"], [7431.25, "2026-12-21 16:10"], [7366.25, "2026-12-22 06:10"], [7390.25, "2026-12-22 07:10"], [7344.25, "2026-12-22 10:30"], [7386.75, "2026-12-22 11:40"], [7368, "2026-12-22 13:10"], [7398.75, "2026-12-22 16:10"], [7353.75, "2026-12-22 19:30"], [7397.75, "2026-12-23 06:10"], [7406.5, "2026-12-23 06:30"], [7380, "2026-12-23 09:00"]];
+/** Straight-line candles; every point is the exact high or low of its candle. The 06:20 candle of 12/23 closes 7400.25, past 7398.75. */
+function candles(points = PATH, special = {"2026-12-23 06:20": {high: 7402.5, low: 7393.25, close: 7400.25}}) {
+  const out = [];
+  points.slice(1).forEach(([to, toAt], i) => {
+    const [from, fromAt] = points[i], a = ms(fromAt), b = ms(toAt), lo = Math.min(from, to), hi = Math.max(from, to);
+    for (let t = a + (i ? M10 : 0); t <= b; t += M10) if (globexOpenAtV1(t)) {
+      const mid = Math.round((from + (to - from) * (t - a) / (b - a)) * 4) / 4, c = {time: t / 1000, high: Math.min(hi - 0.25, mid + 1), low: Math.max(lo + 0.25, mid - 1)};
+      if (t === a || t === b) { const p = t === a ? from : to, top = p === hi; c.high = top ? p : p + 2; c.low = top ? p - 2 : p; }
+      c.close = c.open = (c.high + c.low) / 2;
+      out.push(Object.assign(c, special[azOf(t)] ?? {}));
+    }
+  });
+  return out;
+}
+const BARS = candles(), upTo = (now, bars = BARS) => bars.filter(b => b.time * 1000 + M10 <= now), at = when => ms(when) + 61000;
+const GOOD = at("2026-12-22 20:40"), BROKE = at("2026-12-23 06:30");
+const liveAt = now => { const d = JSON.parse(fs.readFileSync(COUNT_FILE, "utf8")); return {...d, counts: d.counts.filter(c => Date.parse(c.publishFromUtc) <= now), ideas: []}; };
+const newDir = () => { forgetProcessMemory?.(); return fs.mkdtempSync(path.join(os.tmpdir(), "wr2-")); };
+const look = (now, o = {}) => ({dir: newDir(), live: liveAt(now), bars10m: upTo(now), barContract: "ESH7", nowMs: now, zonesText: "", triggers: ["TEN_MIN_CLOSE"], ...o});
+const base = {take: null, ideas: [], bigger: [], whyWrong: null, startOver: [], minuteIdeas: [], disagree: "", doubt: "", changeMyMind: "", note: ""};
+const KEEP = {...base, micro: {answer: "KEEP", why: "price did nothing"}, submicro: {answer: "KEEP", why: "price did nothing"}};
+const startOver = START_OVER_TYPES.map(type => ({type, fits: type === "W-X-Y", why: "checked with the prices"})), whyWrong = {degree: "micro", reason: "SMALL_END_TAKEN_FOR_BIG", words: "A small wave ended and I called B done."};
+const AFTER = {...base, micro: {answer: "NEW_IDEAS", why: "the count broke"}, submicro: {answer: "NEW_IDEAS", why: "the count broke"}, ideas: [{name: "first on the list", take: "C1", why: "closest"}], whyWrong, startOver};
+const says = (...answers) => { const calls = []; let i = 0; const ask = async x => { calls.push(x); const a = answers[Math.min(i++, answers.length - 1)]; if (a instanceof Error) throw a; return {text: typeof a === "string" ? a : JSON.stringify(a), usd: 0.1, model: "stand-in", usage: {}}; }; return Object.assign(ask, {calls}); };
+
+// ---- reading at all ----
+test("short candle history: no crash, no made-up list, and it is said out loud", async () => {
+  for (const [now, n] of [[GOOD, 20], [GOOD, 60], [GOOD, 120], [BROKE, 60], [BROKE, 120], [BROKE, 200]]) {
+    const s = await prepareRead(look(now, {bars10m: upTo(now).slice(-n)}));
+    assert.equal(s.list.historyTooShort, true, `${n} candles`);
+    assert.equal(s.list.counts.length, 0);
+    assert.match(s.page, /CANDLE HISTORY TOO SHORT: the count on the card starts 2026-12-21 07:30/);
+  }
+  const r = await readOnce({...look(GOOD, {bars10m: upTo(GOOD).slice(-60)}), ask: says(KEEP)});
+  assert.equal(r.status, "KEPT"); assert.match(r.historyTooShort, /TOO SHORT/);
+});
+test("old candles or a closed market: no read and no cost", async () => {
+  const ask = says(KEEP), now = GOOD + 3 * 3600000;
+  const r = await readOnce({...look(now, {bars10m: upTo(GOOD)}), ask});
+  assert.equal(r.status, "NOT_READ"); assert.match(r.error, /too old to read/); assert.equal(r.usd, 0); assert.equal(ask.calls.length, 0);
+  assert.equal(notReadable({bars10m: BARS, nowMs: ms("2026-12-26 10:00")}), "the market is closed");
+  // Right after the open the newest candle may be a weekend old.
+  assert.equal(notReadable({bars10m: upTo(ms("2026-12-18 14:00")).length ? BARS : [{time: ms("2026-12-18 13:50") / 1000, high: 2, low: 1, close: 1}], nowMs: ms("2026-12-20 16:05")}), null);
+});
+test("a page that cannot be made is a record with the reason, never a lost read", async () => {
+  const dir = newDir(), r = await readOnce({...look(GOOD, {dir}), live: null, ask: says(KEEP)});
+  assert.equal(r.status, "NOT_READ"); assert.ok(r.error); assert.equal(readRecords(dir, GOOD).length, 1);
+  const bad = await readOnce({...look(GOOD), bars10m: undefined, ask: says(KEEP)});
+  assert.equal(bad.status, "NOT_READ");
+});
+
+// ---- after a break ----
+test("after a break he must say why he was wrong and go through every type of chapter 3", async () => {
+  const s = await prepareRead(look(BROKE));
+  assert.deepEqual(s.allowed.micro.answers, ["NEW_IDEAS", "DONT_KNOW"]); assert.ok(s.list.counts.length >= 3);
+  const ask = says({...AFTER, whyWrong: null, startOver: startOver.slice(1)}, AFTER), r = await readOnce({...look(BROKE), ask});
+  assert.match(r.refusals[0].join(" "), /say why it was wrong/); assert.match(r.refusals[0].join(" "), /Missing: ZIGZAG/);
+  assert.equal(r.status, "ACCEPTED", JSON.stringify(r.refusals)); assert.equal(r.attempts, 2);
+  assert.equal(r.whyWrong.reason, "SMALL_END_TAKEN_FOR_BIG"); assert.equal(r.startOver.length, 10); assert.equal(r.cards.micro.status, "NOT_PROVEN");
+});
+test("the page tells what happened since the break and which lines are still worth watching", async () => {
+  const s = await prepareRead(look(at("2026-12-23 08:10")));
+  const line = s.page.split("\n").find(l => l.startsWith("- Micro broke above 7398.75"));
+  assert.match(line, /high 7406\.50/); assert.match(line, /took the line back with a close at/); assert.match(line, /Lines still worth watching: above 7406\.50, 7431\.25; below 7353\.75/);
+});
+test("a new Micro that is already under way can be shown whole, with the smaller waves inside each finished wave", async () => {
+  const now = BROKE, bars = candles([...PATH.slice(0, 9), [7372, "2026-12-22 17:20"], [7384, "2026-12-22 18:10"], ...PATH.slice(9)]), s = await prepareRead(look(now, {bars10m: upTo(now, bars)}));
+  const late = s.list.counts.filter(c => c.micro?.shown);
+  assert.ok(late.length, "such a count is on his list"); for (const c of late) assert.equal(c.micro.shown.length, c.micro.points.length - 1);
+  const p = (price, when) => ({price, contract: "ESH7", at: when}), A = p(7344.25, "2026-12-22 10:30"), B = p(7398.75, "2026-12-22 16:10"), C = p(7353.75, "2026-12-22 19:30");
+  const before = {from: p(7434.5, "2026-12-21 07:30"), to: A, inside: [p(7383, "2026-12-21 10:10"), p(7431.25, "2026-12-21 16:10")], finished: "A-B-C", label: "before"}, x = {from: B, to: C, inside: [p(7372, "2026-12-22 17:20"), p(7384, "2026-12-22 18:10")], finished: "A-B-C", label: "inside"};
+  const w = {from: A, to: B, inside: [p(7386.75, "2026-12-22 11:40"), p(7368, "2026-12-22 13:10")], finished: "A-B-C", label: "inside"};
+  const micro = {pattern: "W-X-Y", direction: "UP", points: [A, B, C], parent: null, lastMove: before}, sub = {pattern: "A-B-C", direction: "UP", points: [C], parent: {degree: "micro", wave: "Y"}, lastMove: x};
+  const reasons = m => s.trial({author: "bot", who: "t", reason: "t", status: "CURRENT", counts: {micro: m, submicro: sub}, boxes: {}, replaces: {}}, {open: ["micro", "submicro"]}).reasons.join("; ");
+  assert.match(reasons(micro), /wave W is called finished, but the Submicro count does not show the three smaller waves/);
+  assert.doesNotMatch(reasons({...micro, shown: [w]}), /does not show/);
+  assert.match(reasons({...micro, shown: [{...w, inside: [p(7388, "2026-12-22 11:40"), w.inside[1]]}]}), /7388/, "a turn that was never printed is refused");
+  assert.match(reasons({...micro, shown: [{...w, inside: [...w.inside, w.inside[0], w.inside[1]], finished: "1-5"}]}), /./, "five waves in a W are refused");
+});
+
+// ---- end possible, boxes, notes ----
+test("end possible on Brian's own count shows on his card, with the wave and the line", async () => {
+  const dir = newDir(), end = {...KEEP, submicro: {answer: "END_POSSIBLE", why: "five down", end: {price: 7353.75, at: "2026-12-22 19:30"}, prove: {price: 7398.75, side: "ABOVE"}}};
+  const r = await readOnce({...look(GOOD, {dir}), ask: says(end)});
+  assert.equal(r.status, "KEPT", JSON.stringify(r.refusals));
+  assert.match(r.hisCards.submicro.text, /End possible: Submicro wave A at 7353\.75 .* Done when a 10-minute candle closes above 7398\.75/);
+  assert.equal(r.hisCards.submicro.end.state, "POSSIBLE");
+});
+test("boxes: held or broke by a 10-minute close, worked out by code", async () => {
+  const s = await prepareRead(look(GOOD)), rows = s.boxes;
+  assert.ok(rows.length >= 2);
+  for (const b of rows) assert.equal(b.result === "BROKE", s.candles.some(c => c.close < b.price && c.t >= ms("2026-12-22 16:10")), JSON.stringify(b));
+  assert.match(s.page, /box [\d.]+ [\d.]+: (price closed past it|touched, and no candle has closed past it)/);
+});
+test("his page carries wicks, 1-hour swings, Engine 18 levels, the diary and the charts", async () => {
+  const levels18 = {status: "OK", contract: "ESH7", levels: [{level: 7350, text: "BUY 7350.00 · swept & held · swept 2×"}], profile: {poc: 7370, val: 7350, vah: 7400}};
+  const s = await prepareRead(look(GOOD, {levels18, charts: ["4-hour, 30 trading days"], diary: [{key: "x", atMs: GOOD - 1e6, kind: "END", result: "WRONG", text: "You said Micro wave B may have ended."}]}));
+  for (const re of [/swept & held/, /Most traded price 7370/, /1-HOUR HIGHS AND LOWS[^=]*==\n- 12-/, /wick top \d+%, bottom \d+%/, /WRONG\. You said Micro wave B/, /1\. 4-hour, 30 trading days/]) assert.match(s.page, re);
+  assert.match((await prepareRead(look(GOOD, {levels18: {...levels18, contract: "ESZ6"}}))).page, /not shown: these levels are ESZ6/);
+  assert.match((await prepareRead(look(GOOD, {levels18: {status: "UNAVAILABLE", reason: "ENGINE18_RECORD_STALE"}}))).page, /not available now \(ENGINE18_RECORD_STALE\)/);
+  assert.ok(s.page.length < FACTS_LIMIT);
+  assert.equal(candleShape({open: 1, high: 5, low: 0, close: 4}), "wick top 20%, bottom 20%, closed 80% up the candle");
+});
+test("he may disagree with a card: it is kept in his record and changes nothing", async () => {
+  const r = await readOnce({...look(GOOD), ask: says({...KEEP, disagree: "I read Micro C as wave X."})});
+  assert.equal(r.disagree, "I read Micro C as wave X."); assert.equal(r.submitted, null); assert.equal(oldShape(r).agreeWithCode, false);
+});
+
+// ---- Minute ----
+test("a broken Minute asks for ideas before the open, and a bad Minute idea never costs him his two cards", async () => {
+  assert.equal(minutesToOpen(ms("2026-12-23 07:00")), 30); assert.equal(minutesToOpen(ms("2026-12-23 08:00")), null); assert.equal(minutesToOpen(ms("2026-12-26 07:00")), null);
+  const up = [...PATH.slice(0, -1), [7450, "2026-12-23 12:00"], [7440, "2026-12-23 12:30"]], bars = candles(up), now = at("2026-12-23 12:20"), s = await prepareRead(look(now, {bars10m: upTo(now, bars)}));
+  assert.equal(s.pack.cards.minute.status, "BROKEN"); assert.match(s.page, /BRIAN NEEDS MINUTE IDEAS/);
+  const bad = {name: "made up", count: {pattern: "1-5", direction: "UP", points: [{price: 1111.25, at: "2026-12-22 10:30"}]}, prove: {price: 7406.5, side: "ABOVE"}, kill: {price: 7344.25, side: "BELOW"}, why: "x"};
+  const r = await readOnce({...look(now, {bars10m: upTo(now, bars)}), ask: says({...AFTER, minuteIdeas: [bad]})});
+  assert.equal(r.status, "ACCEPTED", JSON.stringify(r.refusals)); assert.deepEqual(r.minuteIdeas, []); assert.match(r.minuteLeftOut.join(" "), /1111\.25 is not on your page/);
+});
+
+test("a count that already died as an idea, or that nothing can prove, is not offered again", async () => {
+  const dir = newDir(), r = await readOnce({...look(BROKE, {dir}), ask: says(AFTER)}), first = r.submitted.ideas[0], up = first.kill.side === "ABOVE", dead = [...upTo(BROKE), {time: (BROKE - 61000) / 1000, open: first.kill.price, high: first.kill.price + 3, low: first.kill.price - 3, close: first.kill.price + (up ? 2 : -2)}], now = BROKE + M10;
+  const s = await prepareRead(look(now, {dir, bars10m: dead, live: liveAt(BROKE), records: [r]}));
+  assert.equal(s.pack.cards.micro.ideas.allDead, true, "the one idea is dead"); assert.deepEqual(s.allowed.micro.answers, ["NEW_IDEAS", "DONT_KNOW"]);
+  const same = s.list.counts.filter(c => JSON.stringify(c.change.submicro.points) === JSON.stringify(first.counts.submicro.points) && c.change.submicro.pattern === first.counts.submicro.pattern && JSON.stringify(c.change.micro?.points) === JSON.stringify(first.counts.micro?.points));
+  assert.equal(same.length, 0); for (const c of s.list.counts.filter(x => x.how === "IDEA")) assert.ok(c.lines.prove && c.lines.kill);
+});
+
+// ---- memory ----
+test("the diary writes down what price settled, once, and it survives", async () => {
+  const dir = newDir(), read = await readOnce({...look(BROKE, {dir}), ask: says(AFTER)}), idea = read.submitted.ideas[0], up = idea.prove.side === "ABOVE";
+  const after = [{t: BROKE + M10, high: 0, low: 0, close: up ? idea.prove.price + 1 : idea.prove.price - 1}], one = updateDiary({dir, records: [read], candles: after});
+  assert.deepEqual(one.map(e => [e.kind, e.result]), [["WHY_WRONG", "SMALL_END_TAKEN_FOR_BIG"], ["IDEA", "RIGHT"]]);
+  assert.equal(updateDiary({dir, records: [read], candles: after}).length, 2, "never twice"); assert.equal(readDiary(dir).length, 2);
+  assert.match(diaryLines(readDiary(dir)).join("\n"), /first idea was right 1 and wrong 0 times.*SMALL_END_TAKEN_FOR_BIG 1/);
+});
+test("his candles: a longer history than the live feed, one contract, no half candles, a bad file is left alone", () => {
+  const dir = newDir(), add = o => addCandles({dir, contract: "ESH7", nowMs: GOOD, ...o});
+  add({bars10m: upTo(GOOD).slice(0, 150)});
+  assert.ok(add({bars10m: upTo(GOOD).slice(-120)}).candles.length > 200);
+  assert.equal(add({contract: "ESM7", bars10m: upTo(GOOD).slice(-5)}).candles.length, 5, "another contract starts a new file");
+  assert.equal(add({contract: "ESM7", bars10m: upTo(GOOD).slice(-9), fromMs: GOOD - 45 * 60000}).candles.length, 4);
+  const min = i => ({time: ms("2026-12-22 12:00") / 1000 + i * 60, open: 1, high: 5 + i, low: 1, close: 2});
+  assert.equal(tenFromOne([0, 1, 2, 3].map(min)).length, 0); assert.equal(tenFromOne([...Array(10).keys()].map(min))[0].high, 14);
+  fs.writeFileSync(candleFile(dir), "{broken"); assert.match(add({bars10m: upTo(GOOD)}).note, /cannot be read/); assert.equal(fs.readFileSync(candleFile(dir), "utf8"), "{broken");
+});
+
+// ---- money ----
+test("cost: the rulebook is sent as a cached block, and a failed call still counts", async () => {
+  let sent;
+  const good = makeAsk({apiKey: "k", model: "claude-sonnet-5-5", fetchImpl: async (u, o) => { sent = JSON.parse(o.body); return {ok: true, json: async () => ({content: [{type: "text", text: "hi"}], usage: {input_tokens: 1000, cache_read_input_tokens: 10000, output_tokens: 100}})}; }});
+  const r = await good({system: "rules", text: "page", images: [Buffer.from("x")]});
+  assert.deepEqual(sent.system[0].cache_control, {type: "ephemeral", ttl: "1h"}); assert.equal(sent.messages[0].content.at(-1).text, "page");
+  assert.ok(Math.abs(r.usd - (1000 * 2 + 10000 * 2 * 0.05 + 100 * 10) / 1e6) < 1e-9); assert.ok(costOf("claude-sonnet-5-5", {cache_creation_input_tokens: 1000}) === 0.004);
+  const slow = makeAsk({apiKey: "k", model: "claude-sonnet-5-5", timeoutMs: 5, fetchImpl: (u, o) => new Promise((_, no) => o.signal.addEventListener("abort", () => no(new Error("aborted"))))});
+  await assert.rejects(slow({system: "s", text: "t"}), e => e.usd > 0.15 && /took longer/.test(e.message));
+  const rec = await readOnce({...look(GOOD), ask: says(Object.assign(new Error("down"), {usd: 0.2}))});
+  assert.equal(rec.status, "FAILED"); assert.ok(Math.abs(rec.usd - 0.4) < 1e-9);
+});
+test("one daily limit for the old and the new reader together, read back from disk", () => {
+  const dir = newDir(), old = newDir(), env = {ENGINE22_WAVE_READER_DIR: old, ENGINE22_WAVE_READER_MAX_USD_PER_DAY: "20"}, day = azOf(GOOD).slice(0, 10);
+  fs.writeFileSync(path.join(old, `${day}.jsonl`), `${JSON.stringify({usd: 12})}\n`); fs.writeFileSync(path.join(dir, `${day}.jsonl`), `${JSON.stringify({usd: 7})}\nhalf a li`);
+  const s = spending({dir, nowMs: GOOD, env});
+  assert.equal(s.usd, 19); assert.equal(s.stop, false); assert.equal(spending({dir, nowMs: GOOD, env, extraUsd: 1}).stop, true);
+});
+
+// ---- phone texts ----
+const pack = (o = {}) => ({brokenCounts: [{degree: "micro", key: "broken:micro:7398.75:x", closeAtUtc: new Date(BROKE - 60000).toISOString(), text: "Micro count broke: a 10-minute candle closed 7400.25, above 7398.75."}], cards: {micro: {ideas: null}, submicro: {}, minute: {}}, alertsNeeded: [], ...o});
+const phone = (ok = true) => { const got = []; return Object.assign(async t => { got.push(t); return typeof ok === "function" ? ok(got.length) : {ok}; }, {got}); };
+const ON = {ENGINE22_WAVE_READER_V2_TEXTS: "on"};
+test("texts are off by default; on: one text for one break, not two, and never again after a restart", async () => {
+  const dir = newDir(), p = phone(), t = o => sendTexts({dir, nowMs: BROKE, env: ON, send: p, ...o});
+  assert.equal((await sendTexts({dir, nowMs: BROKE, env: {}, send: p, pack: pack()})).note, "off"); assert.equal(p.got.length, 0);
+  await t({pack: pack()}); await t({pack: pack(), nowMs: BROKE + M10}); await t({pack: pack(), nowMs: BROKE + 2 * M10});
+  assert.equal(p.got.length, 1); assert.match(p.got[0].title, /Micro count broke/); assert.match(p.got[0].message, /7400\.25, above 7398\.75/);
+});
+test("the first look tells nothing old, a failed text is tried again, a late one is dropped", async () => {
+  const old = pack(); old.brokenCounts[0].closeAtUtc = new Date(BROKE - 5 * 3600000).toISOString();
+  let dir = newDir(), p = phone(); await sendTexts({dir, nowMs: BROKE, env: ON, send: p, pack: old}); assert.equal(p.got.length, 0);
+  dir = newDir(); p = phone(n => ({ok: n >= 2}));
+  await sendTexts({dir, nowMs: BROKE, env: ON, send: p, pack: pack()}); await sendTexts({dir, nowMs: BROKE + M10, env: ON, send: p, pack: pack()}); await sendTexts({dir, nowMs: BROKE + 2 * M10, env: ON, send: p, pack: pack()});
+  assert.equal(p.got.length, 2);
+  fs.writeFileSync(textsFile(dir), "{bad"); const r = await sendTexts({dir, nowMs: BROKE, env: ON, send: p, pack: pack()}); assert.match(r.note, /cannot be read/); assert.equal(p.got.length, 2);
+});
+test("missing data is told after two looks and five minutes; the limit once a day; an emergency when every idea is dead; nothing else", async () => {
+  const dir = newDir(), p = phone(), calm = pack({brokenCounts: []}), t = (o, m) => sendTexts({dir, nowMs: BROKE + m * 60000, env: ON, send: p, ...o}), gone = m => ({missing: {kind: "OLD", text: "the newest candle is old", nowMs: BROKE + m * 60000}});
+  await t({pack: calm}, 0); await t(gone(1), 1); assert.equal(p.got.length, 0); await t(gone(11), 11); await t(gone(21), 21);
+  assert.deepEqual(p.got.map(x => x.title), ["Engine 22: count data missing"]);
+  const spend = {stop: true, day: "2026-12-23", usd: 20.1, limitUsd: 20, reads: 90}; await t({pack: calm, spend}, 22); await t({pack: calm, spend}, 32);
+  await t({pack: pack({cards: {micro: {ideas: {allDead: true}}, submicro: {}, minute: {}}, alertsNeeded: [{kind: "ALL_IDEAS_DEAD", key: "k", text: "x"}]})}, 33);
+  assert.deepEqual(p.got.slice(1).map(x => x.title), ["Engine 22 AI bot: daily limit", "Engine 22: Micro count broke", "Engine 22 AI bot: emergency"]);
+});
+
+// ---- live ----
+function live(o = {}) {
+  const dir = o.dir ?? newDir(), clock = {now: o.now ?? GOOD}, ask = o.ask ?? says(KEEP), sent = phone(), env = {ENGINE22_WAVE_READER_V2: "on", ENGINE22_WAVE_READER_DIR: newDir(), ANTHROPIC_API_KEY: "", ...o.env};
+  const inputs = () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true, ...o.feed}}, bars: {tenMinute: upTo(clock.now).slice(-120).map(b => ({time: new Date(b.time * 1000).toISOString(), h: b.high, l: b.low, c: b.close}))}});
+  addCandles({dir, contract: "ESH7", bars10m: upTo(clock.now), nowMs: clock.now});
+  const reader = makeWaveReaderV2({env, dir, now: () => clock.now, ask, send: sent, log: () => {}, getInputs: async () => inputs(), getCounts: () => liveAt(clock.now), readTv: () => [], readZones: () => "", ...o.deps});
+  return {reader, clock, ask, sent, dir, env};
+}
+test("live: off by default and without a key; then nothing is called, read or written", async () => {
+  const dir = path.join(newDir(), "never"), called = [];
+  for (const env of [{}, {ENGINE22_WAVE_READER_V2: "on"}, {ENGINE22_WAVE_READER_V2: "yes", ANTHROPIC_API_KEY: "k"}]) {
+    const r = makeWaveReaderV2({env, dir, getInputs: async () => called.push(1)});
+    assert.equal(await r.onPicture({}), null); assert.equal(r.status().enabled, false);
+  }
+  assert.equal(called.length, 0); assert.equal(fs.existsSync(dir), false);
+});
+test("live: one read per reason per candle; at night only when due, or when something happened", async () => {
+  const x = live({now: at("2026-12-22 20:40")}); // 20:40 is night, and not on the half hour
+  assert.equal(await x.reader.onPicture(null), null); assert.equal(x.reader.status().lastWhy, "NOT_DUE");
+  x.clock.now = at("2026-12-22 21:00"); assert.equal((await x.reader.onPicture(null)).status, "KEPT"); assert.equal(await x.reader.onPicture(null), null);
+  assert.equal((await x.reader.wake()).status, "KEPT"); assert.equal(x.ask.calls.length, 2);
+  // The break at 06:30 wakes him by itself, although it is before the regular session... and an answer is a trial count only.
+  const y = live({now: at("2026-12-23 06:10"), ask: says(KEEP, KEEP, AFTER)}); await y.reader.wake(); y.clock.now = BROKE; const r = await y.reader.onPicture(null);
+  assert.ok(r.triggers.includes("COUNT_BROKE"), r.triggers.join());
+});
+test("live: what comes in during a read is read right after", async () => {
+  let free; const gate = new Promise(ok => { free = ok; }), calls = [], x = live({now: at("2026-12-22 21:00"), ask: async () => { calls.push(1); if (calls.length === 1) await gate; return {text: JSON.stringify(KEEP), usd: 0}; }});
+  const first = x.reader.onPicture(null); await new Promise(ok => setTimeout(ok, 300)); assert.equal(await x.reader.wake(), null); free(); await first; await new Promise(ok => setTimeout(ok, 3000));
+  assert.equal(calls.length, 2);
+});
+test("live: closed market, unconfirmed or wrong contract, old candles, the limit, and errors: no paid read, no throw", async () => {
+  const why = async o => { const x = live(o); await x.reader.wake(); return [x.reader.status().lastWhy, x.ask.calls.length]; };
+  assert.deepEqual(await why({now: ms("2026-12-26 10:00")}), ["MARKET_CLOSED", 0]);
+  assert.deepEqual(await why({feed: {basis: "ROLL_SCHEDULE"}}), ["CONTRACT_NOT_CONFIRMED", 0]);
+  assert.deepEqual(await why({feed: {code: "ESM7"}}), ["CONTRACT", 0]);
+  assert.deepEqual(await why({feed: {code: null}}), ["NO_CONTRACT", 0]);
+  assert.deepEqual(await why({env: {ENGINE22_WAVE_READER_MAX_USD_PER_DAY: "0"}}), ["DAILY_LIMIT", 0]);
+  assert.deepEqual(await why({deps: {getCounts: () => { throw new Error("boom"); }}}), ["ERROR", 0]);
+  const x = live({deps: {getInputs: async () => null}}); await x.reader.wake(); assert.equal(x.reader.status().lastWhy, "NO_CONTRACT");
+  const z = live(); z.clock.now += 3600000; z.reader; const w = makeWaveReaderV2({env: z.env, dir: z.dir, now: () => z.clock.now, ask: z.ask, send: z.sent, log: () => {}, getCounts: () => liveAt(z.clock.now), getInputs: async () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true}}, bars: {tenMinute: []}})});
+  await w.wake(); assert.equal(w.status().lastWhy, "OLD_CANDLES"); assert.equal(z.ask.calls.length, 0);
+});
+test("live: Engine 3's four wave charts are used when they are there and fresh", async () => {
+  const x = live({now: at("2026-12-22 21:00")}), png = {wave4h: Buffer.from("a"), wave1h: Buffer.from("b"), wave15m: Buffer.from("c"), wave10m: Buffer.from("d")};
+  x.reader.onCharts({info: {asOf: new Date(x.clock.now - 60000).toISOString()}, png}); await x.reader.onPicture(null);
+  assert.equal(x.ask.calls[0].images.length, 4); assert.match(x.ask.calls[0].text, /1\. 4-hour, 30 trading days/);
+});
+
+// ---- grading, old readers, pages ----
+test("his record can be graded, also by the old scorecard", async () => {
+  const r = await readOnce({...look(BROKE), ask: says(AFTER)}), later = BARS.filter(b => b.time * 1000 >= BROKE - M10).map(b => ({t: b.time * 1000, high: b.high, low: b.low, close: b.close}));
+  const g = gradeRead(r, later, BROKE + 2 * 3600000); assert.ok(["STOOD", "BROKE"].includes(g.counts.micro[60]));
+  assert.equal(scorecard({records: [r], diary: [], candles: later, nowMs: BROKE + 2 * 3600000}).took, 1);
+  const old = gradeReadV1(oldRecord(r), later.map(c => ({t: c.t, h: c.high, l: c.low, c: c.close})), {nowMs: BROKE + 2 * 3600000});
+  assert.equal(old.gradable, true); assert.ok(["RIGHT", "WRONG", "OPEN"].includes(old.horizons[60].recount.result));
+  const s = oldShape(r); assert.equal(s.noExecution, true); assert.ok(s.counts.some(c => c.degree === "micro")); assert.equal(oldShape(null), null);
+});
+test("the pages are read only, and say so when he is off", async () => {
+  const get = (reader, url) => new Promise(done => { const router = makeEngine22WaveReaderV2Router({reader}), res = {code: 200, status(c) { this.code = c; return this; }, json(b) { done([this.code, b]); }}; router.handle({method: "GET", url, query: Object.fromEntries(new URLSearchParams(url.split("?")[1])), headers: {}}, res, () => done([404, null])); });
+  const off = makeWaveReaderV2({env: {}}); assert.equal((await get(off, "/engine22/wave-reader-v2/latest"))[1].enabled, false);
+  const x = live({now: at("2026-12-22 21:00")}); await x.reader.onPicture(null);
+  const [, body] = await get(x.reader, "/engine22/wave-reader-v2/latest"); assert.match(body.hisCards.micro.text, /MICRO/); assert.equal(body.noEffectOnTrading, true);
+  const [, list] = await get(x.reader, "/engine22/wave-reader-v2/saved?date=2026-12-22"); assert.equal(list.reads.length, 1);
+  assert.equal((await get(x.reader, `/engine22/wave-reader-v2/saved/2026-12-22/${list.reads[0].id}`))[0], 200); assert.equal((await get(x.reader, "/engine22/wave-reader-v2/saved?date=../x"))[0], 400);
+  const router = makeEngine22WaveReaderV2Router({reader: off}); assert.ok(router.stack.every(l => Object.keys(l.route.methods).join() === "get"));
+});
+
+// ---- what he is taught ----
+test("the rulebook: whole, with both chapters and Brian's lessons, and its numbers are the code's numbers", () => {
+  const t = ordersText(); assert.ok(t.length < ORDERS_LIMIT);
+  for (const w of ["2", "3", "5", "C"]) assert.ok(t.includes(ratiosFor("submicro", w === "2" ? "B" : w).join(", ")), w);
+  for (const re of [/nine swings/, /End wedge: 3-3-3-3-3/, /Seven-swing check/, /count A-B-C before you call a wave 1/, /edge or the middle of one of Brian's zones/, /only the first part of something bigger/, /expect a small wave 5/, /Give the other side first/, /START OVER/, /no wave bigger than 200 points/, /Never a W-X-Y inside a W-X-Y/, /never as Y of a triple three/]) assert.match(t, re);
+  for (const k of [...START_OVER_TYPES, ...Object.keys(WHY_WRONG)]) assert.ok(t.includes(`"${k}"`), k);
+  assert.doesNotMatch(ordersText({examples: false}), /7344|7434|7126/, "practice on past days gives no answers away");
+  assert.doesNotMatch(t, /undefined|NaN|\[object/);
+});
+test("chapter 3 in the calculator: no W-X-Y inside a W-X-Y, no triangle as Y of a triple three", () => {
+  const c = pattern => ({pattern, points: []});
+  for (const w of ["W", "X", "Y"]) assert.equal(fitsInside(c("W-X-Y"), w, "W-X-Y"), false);
+  assert.equal(fitsInside(c("W-X-Y"), "Y", "a-b-c-d-e"), true); assert.equal(fitsInside(c("W-X-Y-X-Z"), "Y", "a-b-c-d-e"), false); assert.equal(fitsInside(c("W-X-Y-X-Z"), "X", "a-b-c-d-e"), true);
+  assert.equal(fitsInside(c("1-5"), "4", "W-X-Y"), true); assert.equal(fitsInside(c("W-X-Y"), "W", "A-B-C"), true);
+});
+test("every broken count is on the calculator's list, with one key per break", async () => {
+  const now = at("2026-12-23 07:20"), a = (await prepareRead(look(BROKE))).pack.brokenCounts, b = (await prepareRead(look(now))).pack.brokenCounts;
+  assert.deepEqual(a.map(x => x.degree), ["micro", "submicro"]); assert.deepEqual(a.map(x => x.key), b.map(x => x.key)); assert.match(a[0].text, /closed 7400\.25, above 7398\.75/);
+});
+test("he touches only his own files, and nothing about orders or permissions", async () => {
+  const folder = new URL("../logic/engine22/waveReaderV2/", import.meta.url), code = fs.readdirSync(folder).map(f => fs.readFileSync(new URL(f, folder), "utf8")).join("\n");
+  assert.doesNotMatch(code, /from "[^"]*(engine6|engine8|algos|orders|execution)/); assert.doesNotMatch(code, /KILL_SWITCH/);
+  const before = fs.readFileSync(COUNT_FILE, "utf8"), dir = newDir(); await readOnce({...look(BROKE, {dir}), ask: says(AFTER)});
+  assert.equal(fs.readFileSync(COUNT_FILE, "utf8"), before); assert.ok(fs.readdirSync(dir).every(f => /^(trial-|diary|candles|texts|\d{4}-)/.test(f)), fs.readdirSync(dir).join());
+});
