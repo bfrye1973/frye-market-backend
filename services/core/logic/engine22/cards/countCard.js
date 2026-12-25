@@ -49,20 +49,22 @@ export function countCard({degree, count, analysis: a, state, zones, now, contra
   const next = nextWave(count.pattern, wave.wave), notSaid = count.pattern === "A-B-C" && !count.correction && a.legsInA === null;
   const type = a.legsInA === 5 ? "ZIGZAG" : count.correction ?? null, look = []; // five smaller waves inside A make it a zigzag, whatever it was called
   if (running && (running.wave === "2" || running.wave === "4")) look.push(`Wave ${running.wave} is running: look for A-B-C.`);
-  if (running?.wave === "B" && notSaid) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
+  if (running?.wave === "B" && notSaid && !a.shape.own.B) look.push(`Zigzag or flat is not said: wave B may go as far as a flat, ${FLAT_B_LIMIT} x wave A.`);
   else if (notSaid && waves.length > 1) look.push("Zigzag or flat is not said, so where wave C must end is not checked.");
-  if (a.legsInA === 5 && count.correction !== "ZIGZAG") look.push("Wave A has five smaller waves, so this is a zigzag: wave B may not close past the start of wave A.");
+  if (a.legsInA === 5 && count.correction !== "ZIGZAG" && !a.shape.own.B) look.push("Wave A has five smaller waves, so this is a zigzag: wave B may not close past the start of wave A.");
   if (running?.wave === "Y") look.push(...yNotThereYet(waves[0], running, state.rec.furthest));
   if (done && last.wave === "5") look.push("Five waves are done: look for A-B-C.");
   if (running?.wave === "1" && count.abcLookedFor !== true) look.push("Look for A-B-C first. Is this really wave 1?");
   const far = running && state.rec.furthest ? Math.abs(state.rec.furthest.price - running.from.price) : 0; // how far the running wave went so far
   const grown = isTooBig(degree, far) ? [`It has grown too big for this card: ${tooBigWords(degree, waveText(running.wave), far)}.`] : [];
+  const given = [[wrong, flat?.open && flat.line.own ? {name: flat.insideName, wave: flat.innerWave} : null], [a.lines.limit, null]].filter(([l]) => l?.own);
   return {
     degree, status: done ? "DONE" : "RUNNING", wave: wave.wave, direction: wave.direction, start: wave.from, end: done ? last.to : null,
     pattern: count.pattern, correction: type, shape: shapeLabel({...count, correction: type}), waves, running, ruler: a.ruler, levels,
     nextBox: open ? {ratio: open.ratio, price: open.price, pointsAway: away(open.price, now)} : null,
     allBoxesTouched: levels.length > 0 && !open, wrongIf: line(wrong), limit: a.lines.limit ? line(a.lines.limit) : null, bookLimit: a.lines.warnLine ? line(a.lines.warnLine) : null,
-    flatOnly: flat && {...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, brokeBefore: state.brokeBefore ?? null, flatNotSeen: a.flatNotSeen === true,
+    ownLines: given.map(([l, from]) => ({price: l.price, side: l.side, normal: l.own.normal, from})), runningPoints: running ? far : null,
+    flatOnly: flat && {own: Boolean(flat.line?.own), ...flat, start: line(flat.start), line: flat.line && line(flat.line)}, threeOrFive: state.threeOrFive ?? null, brokeBefore: state.brokeBefore ?? null, flatNotSeen: a.flatNotSeen === true,
     furthest: state.rec.furthest, checkedSince: state.checked,
     expectedNext: next ? {wave: next, direction: flip(wave.direction)} : null, possibleEnd: possibleEndOf(a, state.rec.furthest),
     lookFor: look, warnings: [...grown, ...state.warnings], notChecked: [...a.lines.notRun, ...a.bookNotes], contract,

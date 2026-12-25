@@ -1,6 +1,6 @@
 // Engine 22 wave cards: one count followed through the finished candles and the memory: broken or not, green boxes, warnings.
 import {issue} from "./analyseCount.js";
-import {breakInContract, breakOnFile, brianSaidMs, brokeBefore, rememberBreak, stillCounts} from "./breakRecord.js";
+import {breakInContract, breakOnFile, brianSaidMs, brokeBefore, passedOver, rememberBreak, stillCounts} from "./breakRecord.js";
 import {CANDLE_MS, closeTimeUtc} from "./candles.js";
 import {utcMs} from "./countFile.js";
 import {samePoint} from "./countPoints.js";
@@ -37,8 +37,8 @@ function finishedWaves(lines, rec, mine, missingBetween) {
   }
   return {warnings, rec: {...rec, wickOnly}};
 }
-/** The same limit can sit at two prices (a zigzag's and a flat's), so its words are part of its name in the memory. */
-const memoryName = l => `${l.id}:${l.what}`;
+/** The same limit can sit at two prices (a zigzag's and a flat's, or a line of Brian's own), so its words are part of its name in the memory. */
+const memoryName = l => `${l.id}:${l.mark ?? l.what}`;
 
 /** Would this count be a problem card, because a finished wave closed past its line? {rule, text} or null. */
 export function finishedWavesProblem({analysis: a}, {candles, memory, contract, rolls, missingBetween}) {
@@ -64,20 +64,21 @@ function wrongIfOf(a, look) {
 }
 /** Is the running wave broken? Returns {broken, rec, live}. A break on file stands, whatever the smaller waves say now (breakRecord.js). A close past
  *  the start that was allowed when it closed (rec.room) is not judged again when the smaller waves are called something else, with one exception:
- *  the inside A turns out to have five waves. Then it never was a flat. */
+ *  the inside A turns out to have five waves. Then it never was a flat. That exception is not asked where Brian gave the line himself. */
 function brokenNow({count, a, look}) {
-  const {memory, contract, rolls, evalMs, rec} = look, onFile = breakOnFile({count, analysis: a, memory, evalMs}), live = [...wrongIfOf(a, look), a.lines.limit].filter(Boolean);
+  const {memory, contract, rolls, evalMs, rec, doc} = look, mine = {count, analysis: a, memory, evalMs, doc, rolls}, onFile = breakOnFile(mine), live = [...wrongIfOf(a, look), a.lines.limit].filter(Boolean);
   if (onFile) return {broken: breakInContract(onFile, contract, rolls), rec, live};
-  const forgiven = c => !stillCounts(a, c), {room} = rec, wicks = {...rec.wicks};
-  let found = room && !forgiven(room.first) && fiveInside(room, look) ? {line: a.lines.wrongIf, hit: room.first} : null;
+  const byHim = Boolean(a.flat?.line.own || a.lines.wrongIf.own), room = rec.room?.own && !byHim ? null : rec.room; // he took his line off: what only that allowed is judged by the normal line
+  const forgiven = c => !stillCounts(a, c), wicks = {...rec.wicks};
+  let found = room && !room.own && !byHim && !forgiven(room.first) && fiveInside(room, look) ? {line: a.lines.wrongIf, hit: room.first} : null;
   for (const line of live) {
-    const {wick, closes: [hit]} = closesPast(line, look, line.id === "WRONG_IF" ? c => forgiven(c) || c.startMs <= (room?.lastMs ?? -Infinity) : forgiven);
+    const {wick, closes: [hit]} = closesPast(line, look, line.id === "WRONG_IF" && !line.own ? c => forgiven(c) || c.startMs <= (room?.lastMs ?? -Infinity) : forgiven);
     if (wick) wicks[memoryName(line)] ??= wick;
     if (hit && (!found || hit.startMs < found.hit.startMs)) found = {line, hit};
   }
   if (!found) return {broken: null, rec: {...rec, wicks}, live};
-  const {line: {id, what, price, side}, hit: {close, closeAtUtc, startMs}} = found;
-  return {broken: rememberBreak({count, analysis: a, memory}, {line: id, what, price, side, contract, close, closeAtUtc, startMs}), rec: {...rec, wicks}, live};
+  const {line: {id, what, price, side}, line, hit: {close, closeAtUtc, startMs}} = found;
+  return {broken: rememberBreak({...mine, after: passedOver(mine)}, {line: id, what, price, side, contract, close, closeAtUtc, startMs, ...(a.flat && line.what === a.flat.line.what ? {inside: a.flat.inside} : {})}), rec: {...rec, wicks}, live};
 }
 /** Does the inside A that once gave this wave its room turn out to have five smaller waves? */
 function fiveInside({inside}, {onCards, legsInA}) {
@@ -111,14 +112,15 @@ function newLook(before, count, flat, evalMs) {
  *  past the start, open: the line up to 1.618 is the wrong-if line now, pastNow: price is still past the start, gone: the smaller waves no longer
  *  show the flat that allowed that close, and Brian has not looked since}. room = what to remember (waveProgress.js). */
 function flatNow({flat, lines}, count, pieces, look) {
+  if (lines.wrongIf.own) return {flat: null, wick: null, room: look.rec.room}; // Brian gave this wave its line: there is no exception to explain
   const {rec, mine} = look, start = flat?.start ?? lines.wrongIf, last = mine.at(-1), counts = c => stillCounts(look.analysis, c), before = rec.room && counts(rec.room.first) ? rec.room : null;
   const toMs = flat ? pieces[1].toMs : null, {closes, wick} = flat ? closesPast({...start, fromMs: flat.fromMs, toMs}, look, c => !counts(c)) : {closes: [], wick: null};
   const first = [before?.first, closes[0]].filter(Boolean).sort((x, y) => x.startMs - y.startMs)[0] ?? null, {inDoubt: gone, looked, marks} = newLook(before, count, flat, look.evalMs);
-  const room = first && {first: {close: first.close, closeAtUtc: first.closeAtUtc, startMs: first.startMs}, lastMs: Math.max(before?.lastMs ?? 0, closes.at(-1)?.startMs ?? 0), as: before?.as ?? flat.as, inside: before?.inside ?? flat.inside, ...marks};
+  const room = first && {first: {close: first.close, closeAtUtc: first.closeAtUtc, startMs: first.startMs}, lastMs: Math.max(before?.lastMs ?? 0, closes.at(-1)?.startMs ?? 0), as: before?.as ?? flat.as, inside: before?.inside ?? flat.inside, ...(before?.own || flat?.line.own ? {own: true} : {}), ...marks};
   const shown = looked ? closes[0] ?? null : first; // what Brian looked at is not told again
   if (!flat && !shown) return {flat: null, wick: null, room};
   const open = Boolean(flat) && toMs === null, pastNow = Boolean(shown && last) && closedPast(last.close, start);
-  return {room, wick: shown ? null : rec.wicks.FLAT_START ?? wick, flat: {as: gone ? before.as : flat.as, insideName: flat?.insideName ?? null, open, gone, notTold: flat?.notTold === true, pastNow, start, line: flat?.line ?? null,
+  return {room, wick: shown ? null : rec.wicks.FLAT_START ?? wick, flat: {as: gone ? before.as : flat.as, insideName: flat?.insideName ?? null, innerWave: flat?.innerWave ?? null, open, gone, notTold: flat?.notTold === true, pastNow, start, line: flat?.line ?? null,
     closedPast: shown && {close: shown.close, closeAtUtc: shown.closeAtUtc}}};
 }
 /** This count's own B closed past the start of its A while nobody can tell what A is (flats.js): {start, limit, closedPast}, or null. A finished B whose
@@ -132,7 +134,7 @@ function threeOrFiveNow(count, a, look) {
 /** Lines a candle only wicked past, each told once. */
 function wickWarnings(lines, {wicks}, flat) {
   const told = new Map(lines.filter(l => wicks[memoryName(l)]).map(l => [memoryName(l), l]));
-  const name = l => (l.id !== "WRONG_IF" ? l.what : flat && l.price === flat.start.price ? "its start" : "the wrong-if line");
+  const name = l => (l.id !== "WRONG_IF" || l.own ? l.what : flat && l.price === flat.start.price ? "its start" : "the wrong-if line");
   return [...told].map(([key, l]) => `A candle wicked past ${name(l)} ${money(l.price)} (${money(wicks[key].price)}) and closed back. The count is still good.`);
 }
 /** Follow one count through the candles and the memory. Returns {problem}, or the state the card shows. */
@@ -141,7 +143,7 @@ export function follow({count, analysis: a, memory, candles, missingBetween, con
   const dir = running ? running.direction : flip(waves.at(-1).direction), start = running ? running.from : waves.at(-1).to;
   const done = finishedWaves(a.lines.finished, waveInContract(memory.data.waves[a.key], contract, rolls) ?? emptyWave(dir === "UP", contract), mine, missingBetween);
   if (done.problem) return done;
-  const look = {analysis: a, mine, degree: count.degree, memory, contract, rolls, evalMs, onCards, legsInA, rec: followWave({rec: done.rec, start, up: dir === "UP", boxes: a.boxes, candles: mine, missingBetween})};
+  const look = {analysis: a, mine, degree: count.degree, memory, contract, rolls, evalMs, doc, onCards, legsInA, rec: followWave({rec: done.rec, start, up: dir === "UP", boxes: a.boxes, candles: mine, missingBetween})};
   const {broken, rec, live} = brokenNow({count, a, look});
   const checked = checkedSince(rec, start, {count, confirmedAtUtc: doc.confirmedAtUtc, last: candles.at(-1), missingBetween});
   memory.data.waves[a.key] = rec;

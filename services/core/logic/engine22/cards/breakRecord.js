@@ -6,11 +6,13 @@
 //
 // A broken count comes back in one way only: Brian counts it again.
 //   - He says so (`bringBack` on his count): every close up to that moment is forgiven, and closes after it count again.
-//   - Or he reads the same points another way (a flat, a diagonal), after the break: then the closes are judged by the lines of his new reading.
-// The bot has neither. For Submicro and Micro it writes a new count, with other points, as an idea that price must prove.
+//   - Or he reads the same points another way (a flat, a diagonal, a line of his own), after the break: then the closes are judged by the lines of his new reading.
+//   - A bigger wave that broke at the line it took from the small wave inside comes back when Brian gives that small wave another line (ownLine.js).
+// The bot has none of these. For Submicro and Micro it writes a new count, with other points, as an idea that price must prove.
 import {CANDLE_MS} from "./candles.js";
 import {utcMs} from "./countFile.js";
 import {brianPartOf} from "./countPoints.js";
+import {smallLineMoved} from "./ownLine.js";
 import {convertPrice} from "./priceFrame.js";
 import {typeIsBrians} from "./shapeRules.js";
 
@@ -30,16 +32,18 @@ const belongs = (b, count, mine) => samePoints(b, mine) && (b.degree === count.d
   || (!brianPartOf(count) && b.line !== "BIGGER_WAVE" && closedAt(b) <= utcMs(count.publishFromUtc)));
 
 /** The break of this count that stands at this moment, or null. analysis = {points, prices, lastMs, reading} (analyseCount.js). */
-export function breakOnFile({count, analysis, memory, evalMs}) {
-  return Object.values(memory.data.breaks).filter(b => belongs(b, count, analysis) && closedAt(b) <= evalMs && closedAt(b) > (forgivenMs(count) ?? -Infinity) && !readAgainByBrian(count, analysis, b))
+export function breakOnFile({count, analysis, memory, evalMs, doc, rolls}) {
+  return Object.values(memory.data.breaks).filter(b => belongs(b, count, analysis) && closedAt(b) <= evalMs && closedAt(b) > (forgivenMs(count) ?? -Infinity) && !readAgainByBrian(count, analysis, b) && !smallLineMoved(b, {doc, rolls, evalMs}))
     .sort((x, y) => closedAt(x) - closedAt(y))[0] ?? null;
 }
 /** For a count that is not broken now: the last break of these points on this card, which Brian took back by counting them again, or null. */
 export const brokeBefore = ({count, analysis, memory, evalMs}) => Object.values(memory.data.breaks).filter(b => b.degree === count.degree && samePoints(b, analysis) && closedAt(b) <= evalMs)
   .sort((x, y) => closedAt(y) - closedAt(x))[0] ?? null;
-/** Writes a break down for good. facts = {line, what, price, side, contract, close, closeAtUtc, startMs}. The first one stays. */
-export function rememberBreak({count, analysis: {points, prices, reading}, memory}, facts) {
-  return memory.data.breaks[[points, reading, forgivenMs(count) ?? 0].join(":")] ??= {degree: count.degree, countId: count.id, points, prices, reading, ...facts};
+/** The close of the last break of these points that Brian's line on the small wave took back, or null. The next break is a record of its own. */
+export const passedOver = ({count, analysis, memory, evalMs, doc, rolls}) => Object.values(memory.data.breaks).filter(b => belongs(b, count, analysis) && smallLineMoved(b, {doc, rolls, evalMs})).map(b => b.closeAtUtc).sort().at(-1) ?? null;
+/** Writes a break down for good. facts = {line, what, price, side, contract, close, closeAtUtc, startMs, inside?: the small a-b-c this line came from}. The first one stays. */
+export function rememberBreak({count, analysis: {points, prices, reading}, memory, after = null}, facts) {
+  return memory.data.breaks[[points, reading, forgivenMs(count) ?? 0, ...(after ? [after] : [])].join(":")] ??= {degree: count.degree, countId: count.id, points, prices, reading, ...facts};
 }
 /** May this close still count against the count? Not when Brian forgave it. analysis.forgivenMs = forgivenMs(count). */
 export const stillCounts = ({forgivenMs: until}, {startMs}) => until === null || startMs + CANDLE_MS > until;

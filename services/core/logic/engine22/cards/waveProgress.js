@@ -7,7 +7,7 @@ import {convertPrice} from "./priceFrame.js";
 
 /** room (only when it was used): the closes past the start of the wave that were allowed because it may be a flat (followCount.js).
  *  {first: the first of them, lastMs: the last, as, inside: the inside A that allowed them, doubt: {forMs, sinceMs} since when the smaller waves no longer show
- *  that flat, for the closes up to forMs, acceptedMs: Brian looked again, so the closes up to here need no new look} */
+ *  that flat, for the closes up to forMs, own: a line of Brian's own allowed them, acceptedMs: Brian looked again, so the closes up to here need no new look} */
 export const emptyWave = (up, contract) => ({up, contract, touches: {}, furthest: null, wickOnly: {}, wicks: {}, closes: {highest: null, lowest: null}, seen: []});
 /** A remembered wave in today's contract (only its prices move). */
 export function waveInContract(rec, contract, rolls) {

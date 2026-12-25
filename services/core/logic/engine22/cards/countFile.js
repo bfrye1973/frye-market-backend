@@ -11,6 +11,7 @@
 //   diagonal: {...} | null, parent: {degree, wave} | null, possibleEnd: point | null,
 //   broughtBackUtc: when Brian brought this count back after a break, brianSaidUtc: when he said how a count the bot now carries is read (both are
 //     written by countStore.js, never sent),
+//   ownLines: [{wave, price, contract, side}]   Brian's own line on a wave (ownLine.js), written by countStore.js from the `ownLine` he sends,
 //   abcLookedFor: true | false, madeBy: "owner" | "bot", replaces: id and reason (bot only), words, saidAz (owner), publishFromUtc }
 // A size with no count: { id, degree, blank: true, madeBy, words, publishFromUtc }.
 import {CANDLE_MS} from "./candles.js";
@@ -34,6 +35,8 @@ export function azTime(at) {
   if (+m[2] > 23 || +m[3] > 59) return null;
   return {ms: day + (7 + +m[2]) * 3600000 + +m[3] * 60000, exact: true};
 }
+/** Candles must start after this to come after a point: a day without a time ends that day. null = no time on file. */
+export const afterMsOf = at => { const t = azTime(at); return t ? (t.exact ? t.ms : t.ms + 24 * 3600000 - 1) : null; };
 /** The start of the 10-minute candle a point is in, or null when it has no exact time. This is THE time of a point: the check of its price and the
  *  record of breaks both use it, so 08:30 and 08:35 can never be one candle to the one and two counts to the other. */
 export const candleOf = at => { const t = azTime(at); return t?.exact ? Math.floor(t.ms / CANDLE_MS) * CANDLE_MS : null; };
@@ -71,6 +74,19 @@ function pointProblem(p, name, doc, publishMs, {mayBeUnknown, needsTime}) {
   if (at && at.ms > publishMs) return problem(9, `${name} is dated after the count was published`, `${p.at}`);
   return null;
 }
+/** Brian's own lines: each on a wave this count has, by him. */
+function ownLinesProblem(c, names, doc) {
+  if (c.ownLines === undefined) return null;
+  if (!Array.isArray(c.ownLines) || (c.madeBy === "bot" && !c.brianPart)) return problem(8, "only Brian can give a wave a line of his own");
+  for (const l of c.ownLines) {
+    const i = names.indexOf(l?.wave);
+    if (i < 0 || i >= c.points.length || c.ownLines.filter(x => x?.wave === l.wave).length > 1) return problem(9, "Brian's own line is not on a wave of this count", `${l?.wave}`);
+    if (!["ABOVE", "BELOW"].includes(l.side)) return problem(9, "Brian's own line does not say ABOVE or BELOW", `${l.side}`);
+    const bad = pointProblem({price: l.price, contract: l.contract}, "Brian's own line,", doc, Infinity, {});
+    if (bad) return bad;
+  }
+  return null;
+}
 /** Shape checks for one count. Returns the first problem, or null. Wave rules are in waveRules.js and shapeRules.js. */
 export function countProblem(c, doc) {
   const publishMs = utcMs(c.publishFromUtc);
@@ -106,6 +122,8 @@ export function countProblem(c, doc) {
     if (!Object.hasOwn(CORRECTIONS, c.correction)) return problem(2, "the correction type is unknown", `${c.correction}`);
     if (c.pattern !== "A-B-C") return problem(2, `${c.correction} is a type of A-B-C, and this count is ${c.pattern}`);
   }
+  const own = ownLinesProblem(c, names, doc);
+  if (own) return own;
   if (c.possibleEnd) { const bad = pointProblem(c.possibleEnd, "the possible end", doc, publishMs, {}); if (bad) return bad; }
   const p = c.parent;
   if (p !== null && p !== undefined && (!isObj(p) || !DEGREES.includes(p.degree) || !Object.values(PATTERNS).flat().includes(p.wave)

@@ -4,6 +4,7 @@
 // through a line; Brian's rule (12/22 14:56) is a 10-minute CLOSE past it, and a wick is a warning. So this module returns LINES, and
 // lines.js decides on closes. Every line here is "a close past this price breaks the count".
 import {checkW2, checkW4Overlap, checkDiagonalW4, checkLegDirections, checkW3NotShortest, beyond} from "../scanner/rules.js";
+import {ownLineOf} from "./ownLine.js";
 import {bookBrokenWords, bookLine, isBrians} from "./shapeRules.js";
 import {PATTERNS, flip, money, signOf, waveDirection, waveText} from "./waveNames.js";
 
@@ -73,7 +74,8 @@ export function limitFor(wave, w, {direction, correction, diagonalAllowed}) {
 
 const BROKEN_WORDS = {W2_LIMIT: "wave 2 went past the start of wave 1", W4_LIMIT: "wave 4 closed inside wave 1", B_LIMIT: "wave B went too far", W5_LIMIT: "wave 3 is the shortest"};
 /** Everything that can break this count, as lines. finished = on waves already ended; limit = on the running wave. The book's own lines break a
- *  bot count like any other. On a wave of Brian's they only warn: those are `finishedWarn` and `warnLine`. */
+ *  bot count like any other. On a wave of Brian's they only warn: those are `finishedWarn` and `warnLine`. A line of Brian's own (ownLine.js) takes the
+ *  place of all of them on its wave. shape.own = his lines by wave. */
 export function countLines(count, shape) {
   const w = Object.fromEntries(shape.waves.map(x => [x.wave, x]));
   const diag = diagonalState(count, shape);
@@ -81,6 +83,11 @@ export function countLines(count, shape) {
   const notRun = [], finished = [], finishedWarn = [];
   const book = wave => { const l = bookLine(wave, w, count); return l && l.price !== null ? l : null; };
   for (const x of shape.waves) {
+    const his = ownLineOf(shape.own, x, {far: true, normal: null});
+    if (his) {
+      if (x.to.price !== null && beyond(x.to.price, his.price, his.side === "ABOVE" ? 1 : -1)) finished.push({...his, end: x.to.price, fromMs: x.from.afterMs, toMs: x.to.afterMs, brokenWords: `${waveText(x.wave)} went past Brian's own line`});
+      continue;
+    }
     const b = book(x.wave);
     if (b && x.to.price !== null && beyond(x.to.price, b.price, b.side === "ABOVE" ? 1 : -1)) (isBrians(count, x.wave) ? finishedWarn : finished).push({...b, end: x.to.price, fromMs: x.from.afterMs, toMs: x.to.afterMs, brokenWords: bookBrokenWords(b, shape)});
     const l = limitFor(x.wave, w, opts);
@@ -94,10 +101,12 @@ export function countLines(count, shape) {
   // Rule 18: the wrong-if line of the running wave is its exact start. When the pattern is done it is the end point: past it, the last wave was not over.
   const r = shape.running, last = shape.waves.at(-1);
   const start = r ? r.from : last.to, dir = r ? r.direction : flip(last.direction);
-  const wrongIf = {id: "WRONG_IF", side: sideFor(dir), price: start.price, fromMs: start.afterMs, what: `the ${r ? "start" : "end"} of ${waveText((r ?? last).wave)}`};
+  const normalStart = {id: "WRONG_IF", side: sideFor(dir), price: start.price, fromMs: start.afterMs, what: `the ${r ? "start" : "end"} of ${waveText((r ?? last).wave)}`};
   // A count that follows Brian's own is read his way, so on the running wave the book's line only warns there too.
   const l = r ? limitFor(r.wave, w, opts) : null, b = r ? book(r.wave) : null, hard = b && !isBrians(count, null);
-  const limit = hard ? {...b, fromMs: start.afterMs} : l && l.price !== null ? {...l, fromMs: start.afterMs} : null;
-  if (l && l.price === null) notRun.push(`wave ${r.wave} against ${l.what}: an old price is not on file`);
-  return {finished, finishedWarn, wrongIf, limit, warnLine: b && !hard ? {...b, fromMs: start.afterMs} : null, diagonal: diag, notRun};
+  const hisStart = r && ownLineOf(shape.own, r, {far: false, normal: start.price}), hisLimit = r && ownLineOf(shape.own, r, {far: true, normal: b?.price ?? l?.price ?? null});
+  const wrongIf = hisStart ? {...hisStart, fromMs: start.afterMs} : normalStart;
+  const limit = hisLimit ? {...hisLimit, fromMs: start.afterMs} : hard ? {...b, fromMs: start.afterMs} : l && l.price !== null ? {...l, fromMs: start.afterMs} : null;
+  if (l && l.price === null && !hisLimit) notRun.push(`wave ${r.wave} against ${l.what}: an old price is not on file`);
+  return {finished, finishedWarn, wrongIf, limit, warnLine: b && !hard && !hisLimit ? {...b, fromMs: start.afterMs} : null, diagonal: diag, notRun};
 }
