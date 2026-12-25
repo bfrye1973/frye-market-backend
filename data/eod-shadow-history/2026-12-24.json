@@ -2,19 +2,19 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-24T21:17:07.893044+00:00",
+  "updated_at_utc": "2026-12-25T01:19:50.541215+00:00",
   "completedSessionDate": "2026-12-24",
-  "score": 74.3,
+  "score": 74.4,
   "state": "CONSTRUCTIVE",
-  "breadthScore": 71.9,
+  "breadthScore": 72.0,
   "momentumScore": 76.8,
   "sectorCards": [
     {
       "sector": "Communication Services",
-      "breadth_pct": 79.81,
+      "breadth_pct": 80.58,
       "momentum_pct": 63.64,
       "nh": 83,
-      "nl": 21,
+      "nl": 20,
       "up": 7,
       "down": 4
     },
@@ -144,11 +144,11 @@
     },
     "Financials": {
       "nh": 117,
-      "nl": 102,
+      "nl": 101,
       "up": 17,
-      "down": 4,
-      "breadth_pct": 53.42,
-      "momentum_pct": 80.95
+      "down": 3,
+      "breadth_pct": 53.67,
+      "momentum_pct": 85.0
     },
     "Healthcare": {
       "nh": 163,
@@ -159,11 +159,11 @@
       "momentum_pct": 43.48
     },
     "Industrials": {
-      "nh": 123,
+      "nh": 122,
       "nl": 51,
       "up": 9,
       "down": 3,
-      "breadth_pct": 70.69,
+      "breadth_pct": 70.52,
       "momentum_pct": 75.0
     },
     "Materials": {
@@ -257,18 +257,18 @@
     "all": {
       "members": 5470,
       "nh": 1033,
-      "nl": 510,
+      "nl": 509,
       "up": 86,
       "down": 35,
-      "breadth_pct": 66.95,
+      "breadth_pct": 66.99,
       "momentum_pct": 71.07,
       "prior": {
-        "nh": 881,
-        "nl": 652,
+        "nh": 880,
+        "nl": 651,
         "up": 87,
-        "down": 34,
-        "breadth_pct": 57.47,
-        "momentum_pct": 71.9
+        "down": 33,
+        "breadth_pct": 57.48,
+        "momentum_pct": 72.5
       }
     },
     "large": {
@@ -325,18 +325,18 @@
     "unknown": {
       "members": 5391,
       "nh": 1007,
-      "nl": 510,
+      "nl": 509,
       "up": 84,
       "down": 35,
-      "breadth_pct": 66.38,
+      "breadth_pct": 66.42,
       "momentum_pct": 70.59,
       "prior": {
-        "nh": 861,
-        "nl": 651,
+        "nh": 860,
+        "nl": 650,
         "up": 83,
-        "down": 34,
-        "breadth_pct": 56.94,
-        "momentum_pct": 70.94
+        "down": 33,
+        "breadth_pct": 56.95,
+        "momentum_pct": 71.55
       }
     },
     "thresholds": {
