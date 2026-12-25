@@ -1,5 +1,83 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-25 (Fri, Christmas) — Run 25 (scheduled, 14:23 AZ)
+
+CME holiday: ES closed all day (last 10m bar 12/24 11:10 AZ, holiday close 7490.25). Nothing to grade; count unchanged (Minute (ii) / Micro B CANDIDATE, owner line 10m close > 7510.00, Micro B wrong < 7344.25). Weekly one-pager is in Run 24 (12/24). Old log PRs #1078, #1060, #1033 are superseded by this one. All Run 24 items still pending owner review.
+
+---
+
+## 2026-12-24 (Thu, Christmas Eve, CME early close 11:15 AZ) — Run 24 (scheduled, 14:23 AZ) + weekly one-pager (Friday 12/25 is a CME holiday)
+
+**Data:** wave-read-inputs since 12/23 21:00Z (24 closed 10m bars 07:20 → 11:10 AZ, 9 events, no more pages). Archive 10m 11/18 → 12/24 11:10 (2 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from the Minute (0) 6922.25, 10m from 12/23 06:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: **no bot Wave Reads after the 12/23 RTH reads until 12/24 07:40 (7th night in a row)**; 4 RTH reads today; 3 new Wave-End Proposal rows (27, 28, 29). New owner decision: **count line 7510** (09:43 AZ, PR #1076 merged 10:28, live 11:00): Minute (ii) DOWN and Micro B UP stay alive until a 10m close above **7510.00**; the 7434.50 line and its 12/23 13:50 break are kept as history. Wave Reader AI: 42 reads today (27 OK_WITH_FLAGS, 11 OK, 3 REJECTED, 1 FAILED); EMERGENCY every read until 18:00Z, then none (the new line took effect).
+
+**What happened since Run 23:** after 7447.25 (12/23 14:10) a slow climb: 7455 (14:30), **7464.50** (16:00), dip 7440.00 (18:00), then flat overnight 7449–7466. Cash open: 07:30 bar 7457.75 → 7477.25 (close **7476.75**, above the Run 23 flat-B cap 7469.00), 7494.25 (08:10), **7499.00** (09:20), **7499.75** (10:20 bar). Five tests of 7496–7499.75 from below, inside E26 zone 7470–7510 (mid 7490), 2.25 under P4 B 7502. Lowest pullback 7483.25 (10:40). Holiday close 7490.25. No 10m close above 7510 and none under 7470.
+
+### Calls graded (since Run 23, 12/23 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Learner Run 23 bear case: Minute (ii) expanded flat, Micro B ≤ 7469.00, then C down 7357 / 7332.50 / 7301.25 | Minute / Micro | CANDIDATE | **(B) zone WRONG** — 07:30 close 7476.75 > 7469; B ran to 7499.75 = **1.72 × A**. C not started | B 1.72 × A | OPEN thrust; zone 7470–7510 | (B) zone too short (3rd run in a row) |
+| 2 | Learner Run 23 other case: (i) still running; > 7469 close = flat unlikely; targets 7459 / 7502 | Minute | CANDIDATE | 7459 hit (16:00 7464.50); **7502 missed by 2.25** (7499.75); open | (i) so far 577.50 | OPEN; P4 B 7502 | none so far |
+| 3 | Bot read 07:40: B/C top near 7466.50; "above 7470 = my top call wrong" | Micro (bot) | CANDIDATE | **FAILED** 07:30 bar close 7476.75 (read published after it) | B 1.35 × A at call | OPEN | too early (B end) |
+| 4 | Bot row 27 (08:40): Micro B RULE BREAK at 7494.25 (B 1.66 × A past 1.618 cap 7490.25) | Micro (bot) | flag | flag **right**; extreme **EARLY** (7499.00, 7499.75 later) | B 1.66 → 1.72 | OPEN; zone mid 7490 | too early (extreme) |
+| 5 | Bot row 28 (08:40): Submicro C RULE BREAK at 7494.25, past last box 7442.00 | Submicro (bot) | flag | flag **right**; extreme **EARLY** | c 2.58 → 2.68 × a | OPEN | too early (extreme) |
+| 6 | Bot row 29 (09:40): Minor W1 APPROACH 7499.00 at 1.000 box 7502.00 + zone top 7510 | Minor (bot) | CANDIDATE | **PENDING** — high 7499.75 (+0.75) into the holiday close; no REACTION (no close < 7470) | — | MIDDAY; zone top; Lesson #17 spot | open |
+| 7 | Bot read 10:40: "Submicro 5 up late, top 7499.75; close < 7483.75 = 5 in" | Submicro (bot) | CANDIDATE | **PENDING** — lowest close after it 7487.00 | — | late morning, holiday | open |
+| 8 | Owner 09:43: count lives until a 10m close > 7510 (line moved up from 7434.50) | Minute / Micro | OWNER LINE | **holding** (high 7499.75, best close 7497.25) | — | — | see flag 1 |
+| 9 | Wave Reader AI 00:00 → 11:00: EMERGENCY (Minute dead) every read, then none after the 7510 line | Minute | stand-down | **RIGHT** by P16 (it never went quiet while the card was dead) | — | all sessions | none |
+
+Totals: 2 bot rows EARLY (flags right), 1 bot top call failed, 1 Learner (B) zone wrong, 2 open, AI stand-down right.
+Lesson check: L#2/#4 CANDIDATE wording ✓. **L#3 ✗-risk:** a B now 1.72 × A is past every flat range (regular 0.90–1.05, expanded 1.05–1.38) and past the 1.618 cap; the count survives only because its line moved up (see flag 1). L#8 bear case first ✓. **L#16** applied, (B) zone short again. **L#17 ✓** (row 29 at box + zone top — the right spot to watch). L#18 ✓. **L#19 ✗** — the wave-read chart header still says "from the b end 7290.00" (ESZ6; ESH7 = 7353.75), 6th run. L#21 ✓.
+
+### Wave-End Proposals
+- Column L written: row 27 **EARLY**, row 28 **EARLY**. Row 29 left blank (not resolved: holiday close). Rows 17–24 still hold the bot note in column L. — pending owner review
+- Wave ends since Run 23: **none resolved**. 7499.75 is a candidate top (rows 27–29 + 10:40 read), unresolved.
+- Hit rate, all resolved rows (26): **RIGHT 3 / EARLY 16 / LATE 7 / WRONG 0** (+1 right flag). Submicro 3/15 · Micro 0/6 · Minute 0/3 · Intermediate 0/1 · Subminute 0/1 · Minor 0 resolved (1 open). By wave: C 3/15, A 0/1, B 0/3, W1 0/1 (+1 open), W2 0/1, W3 0/3, W5 0/2.
+- **Headline (called before Brian / all wave ends): 0 / 0 today; 3 / 25 since 12/09.**
+- Repeat 3+: B ends called too early again (07:40 read, rows 27, 28). Already covered by Lessons Learned row 20 (PROPOSED) — evidence added here, **no new row**. Today's B (1.72 × A) is beyond row 20's own 1.382 cap, which supports weekly proposal 1 below.
+
+### Repeat-miss count
+too early 32 → **36** (Run 23 (B) zone, 07:40 top, rows 27, 28) · B end called before a close under B's last higher low: 4 → **7** on the Micro B leg · overnight wave reads missing: **7 nights** · ESZ6 numbers on the ESH7 wave-read chart: 6 runs · bot note in column L: 8 rows.
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Micro | B so far vs A | **1.72** (past the expanded-flat range 1.05–1.38 and the 1.618 cap) | A 7434.50 → 7344.25 = 90.25; B → 7499.75 = 155.50 |
+| Submicro (in Micro B) | c vs a | **2.68** | a 54.50; b 7353.75; c → 7499.75 = 146.00 |
+| Minute (if (i) still running) | (i) so far | 577.50; 0.997 of the P4 C leg (7502 → 6922.25 = 579.75) | 6922.25 → 7499.75 |
+| Note | ES flat B vs A | 0.93 · 0.94 · 1.12 · 1.14 · **1.72** | Lessons row 20 |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** price is back at the P4 B high 7502 (12/02), 2.25 under it, after a near-straight rise from 6922.25. The picture shows a sharp leg 6922 → 7434, a small sideways dip (12/21–12/23, 0.176 deep) and a new leg up. That dip looks like a 4th wave, not an A of a deep (ii). Double-top test of 7502 now.
+- **Rules:** no R1–R6 break in the owner count (Micro B above A's start is allowed in a flat). But Micro B 1.72 × A is past every flat guideline and the P3 1.618 cap. Kill lines (10m close): **> 7510.00** = whole count dead, owner recounts (owner line) · **< 7344.25** = Micro B wrong.
+- **BEAR CASE first:** Micro B ends at **7499.75** in zone 7470–7510 at the P4 B double top (Lesson #17 spot: 1.000 box 7502 + zone top 7510). Then Micro **C down**: 1.0 × A **7409.50** / 1.272 × A **7385.00** / 1.618 × A **7353.75** (= Submicro b low). First signs: 10m close < **7483.25**, then < **7470** (zone low) with a lower high = REACTION.
+- **Lesson #16:** the Submicro a-b-c up inside B (7398.75 / 7353.75 / 7499.75, c 2.68 × a) may be done, but the degree above is not done under either case: bear — it is only Micro B, C down still to come; other — it is not an a-b-c but the 5th of (i).
+- **Other case (the chart favours it):** Minute (i) did not end at 7434.50; 7344.25 was its 4th and the rise is its 5th, now = 0.997 of the P4 C leg at P4 B. A 10m close > 7510 = owner count dead → owner recounts.
+- **Status: CANDIDATE. Nothing CONFIRMED.** Kill: > 7510.00 close (owner) · < 7344.25 close (Micro B wrong).
+
+### Weekly one-pager (12/21 → 12/24)
+- **Calls graded:** 41 (Runs 21–24: 11 / 11 / 10 / 9). Right: 11 · early / failed / wrong: 18 · late: 2 · half right: 1 · open when graded: 9. Worst spot: the Micro B leg from 7344.25 — 0 right of 7 B-end calls (owner 2, bot 4, Learner zone 1). Best: Submicro C ends at boxes inside owner zones (7383.00, 7344.25) and the AI stand-downs (P16).
+- **Wave-end proposal score:** called before Brian **2 of 4** wave ends this week (7434.50 late but first, 7344.25 right; 7398.75 and 7353.75 had no row — both overnight/after hours). Rows graded this week: right 1 / early 5 / late 2 / wrong 0. Since 12/09: **3 / 25**.
+- **Top repeat mistake:** calling a B (or wave-2) end too early inside a strong trend. Example: Micro B from 7344.25 — called ended at 7398.75, 7406.50, 7413.75, 7429.00, 7466.50, 7494.25; it is at 7499.75 (1.72 × A) and the 7434.50 count line broke on the way.
+- **Ratio changes:** ES flat B vs A now 0.93 / 0.94 / 1.12 / 1.14 / 1.72; Minute (ii) "depth at failure" 0.176 (third case under 0.236); Submicro c vs a up to 2.68.
+- **Proposed rules (yes / no) — all pending owner review:**
+  1. **A B past 1.382 × A is not a flat B.** When a B passes 1.382 × A on a 10m close, the proposer stops calling B ends and puts the "wave 4 / still trending" case first. Evidence: Micro B 1.72 (this week), Micro (B) 1.12 (12/14), Lessons row 20. — pending owner review
+  2. **No wave 2 / (ii) is live until it reaches 0.236 of the wave before** (carried; 3 of 3 failed under 0.236: 7276.75, 7383.75, 7434.50). — pending owner review
+  3. **Run the wave-end proposer every 10m bar, day and night** (carried; 7 nights with no reads; 2 of 4 wave ends this week had no row, both after hours). — pending owner review
+
+### Flags
+1. **Count line moved after the old one broke.** 7434.50 broke 12/23 13:40; the line moved to 7510 on 12/24 09:43 with B at 1.72 × A. By the owner's "two strikes" rule (CLAUDE.md, Dec 16) a second fix to the same count line is a redesign signal. Brian's call; the Learner only notes it. — pending owner review
+2. Wave-read chart still prints ESZ6 numbers on the ESH7 chart ("b end 7290.00" = 7353.75) — Lesson #19, 6th run. — pending owner review
+3. No bot Wave Reads after the 12/23 RTH reads until 12/24 07:40 (7th night). — pending owner review
+4. Bot note in Wave-End Proposals column L (rows 17–24). — pending owner review
+
+### Waiting for Brian
+1. Weekly proposals 1–3 above: yes or no. — pending owner review
+2. **Lessons Learned row 20** (flat B zone; no B-end row until a close below B's last higher low): yes or no — today's B passed even its 1.382 cap. — pending owner review
+3. Flag 1: keep the 7510 line, or recount Minute now (7344.25 = (i) wave 4, 5th up)? — pending owner review
+4. Carried: rows 12, 16, 17, 18, 19; Lesson #14 rule 3; Run 9 wording; PR #940. — pending owner review
+
+---
+
 ## 2026-12-23 (Wed) — Run 23 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs since 12/22 21:00Z (12 closed 10m bars 12:20 → 14:10 AZ, 16 events, no more pages). Archive 10m 11/18 → 12/23 14:00 (ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from the Minute (0) 6922.25, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: **no bot Wave Reads 12/22 13:37 → 12/23 07:37 (6th night in a row)**; 7 RTH reads today; 1 new Wave-End Proposal row (12:06). New owner anchor: Submicro b end 7353.75 inside Micro B (12/22 19:30). Owner "idea 2" (06:54, PR #1067, open, not live): Micro B end 7406.50, Micro C down. Wave Reader AI: 72 reads today, 0 FAILED; EMERGENCY reads 07:30 → 12:00 (dead Micro/Submicro cards) and again from 13:52. Trader View at 14:27: **WAIT** (7445.25 not at a zone).
