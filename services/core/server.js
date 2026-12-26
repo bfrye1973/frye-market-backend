@@ -10,6 +10,7 @@ import fs from "fs";
 import {makeEngine2cResearchRoute} from "./routes/engine2cResearchHistory.js";
 import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zones.js";
 import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } from "./routes/engine3Picture.js"; // Engine 3 pictures (describes only; switch OFF)
+import { makeEngine3WaveChartsRouter, startEngine3WaveChartsJob, defaultWaveChartDeps } from "./routes/engine3WaveCharts.js"; // four charts for the Engine 22 AI bot (describes only; switch OFF)
 import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
 import { makeMarketReader, makeEngine3MarketReaderRouter, defaultMarketReaderDeps } from "./routes/engine3MarketReader.js"; // Engine 3 Market Reader AI (cockpit numbers; shadow; switch OFF)
 import { makeEngine29ChartReader, makeEngine29ChartReaderRouter } from "./routes/engine29ChartReader.js"; // Engine 29 Chart Reader AI (#914; shadow; switch OFF)
@@ -275,9 +276,11 @@ app.use("/api/v1", engine6ENoTradeFunnelRouter);
 app.use("/api/v1", makeEngine1ZonesRouter());
 app.use("/api/v1", makeEngine28WhatIfRouter()); // GET /api/v1/engine28/what-if — SHADOW, not traded
 let engine3PictureJob = null;
+let engine3WaveChartsJob = null;
 const engine3ChartReader = makeChartReader(); // shadow AI read of the pictures; off unless ENGINE3_CHART_READER_ENABLED=yes + ANTHROPIC_API_KEY
 const engine3V8AiCaller = makeEngine3V8AiCaller(); // Engine 3 v8 AI caller: full call at zones, shadow; off unless ENGINE3_V8_AI_ENABLED=yes (+ ENGINE3_V8_ENABLED, pictures, API key)
 app.use("/api/v1", makeEngine3PictureRouter({ job: () => engine3PictureJob })); // GET /api/v1/engine3/picture/* — describes only, off unless ENGINE3_PICTURE_ENABLED=yes
+app.use("/api/v1", makeEngine3WaveChartsRouter({ job: () => engine3WaveChartsJob })); // GET /api/v1/engine3/wave-charts/* — off unless ENGINE3_WAVE_CHARTS_ENABLED=yes
 app.use("/api/v1", makeEngine3ChartReaderRouter({ reader: engine3ChartReader })); // GET /api/v1/engine3/chart-reader/* — shadow, never trades
 // Engine 3 Market Reader (owner Dec 11): reads the cockpit numbers at every 10m picture moment, all ES hours. Shadow, never trades.
 // Off unless ENGINE3_MARKET_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the 10m moment).
@@ -582,6 +585,9 @@ app.listen(PORT, HOST, () => {
     console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
   }
   catch (error) { console.error("[engine3-picture] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
+  // Engine 22 AI bot's own four charts: apart from the three pictures above (own timer, own data calls, own thread).
+  try { engine3WaveChartsJob = startEngine3WaveChartsJob({ deps: defaultWaveChartDeps({ getWaveInputs: getWaveReadInputs }) }); console.log("[engine3-wave-charts] startup", JSON.stringify({ enabled: engine3WaveChartsJob.enabled })); }
+  catch (error) { console.error("[engine3-wave-charts] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
   try { const w = startEngine3NextWatcher({ pictureJob: () => engine3PictureJob }); console.log("[engine3-next-watcher] startup", JSON.stringify({ enabled: w.enabled })); }
   catch (e) { console.log("[engine3-next-watcher] startup error", String(e?.message || e).slice(0, 160)); }
   // Engine 28 What-If Log (SHADOW): off unless ENGINE28_WHAT_IF_LOG_ENABLED=true (owner flips it). Child process; never touches orders.

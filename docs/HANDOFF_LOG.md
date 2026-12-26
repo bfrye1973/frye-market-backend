@@ -1741,3 +1741,10 @@ Newest at the bottom. One short entry per work session.
 - Graded Dec 24 (Christmas Eve, early close; up +44, close ~7490). First visit to 7470–7510, from below at the open: fight 7493.8, err +3.8 (10m −0.4, 5m +0.9) — on the midline; highs capped at 7499–7499.75 (7500), top edge 7510 never tested. Overnight parked in the 7428–7470 gap; highs stopped 3.5–5.5 under 7470 (A5 case). Day 3.8; running 10.6 over 54 visits.
 - No new auto lesson. No trades; no Analyst runs; zones file unchanged.
 - Still for the owner: review A1–A6; 7390–7428 rule-3 count met (mixed); gap parking (rule 7); lesson 7 vs file (7186–7226).
+
+## 2026-12-25 — Engine 3 Manager: four charts for the Engine 22 AI bot (NOT MERGED, switch off)
+- Owner 10:47 / 10:50 AZ: the Engine 22 bot needs longer time frames, with the zones, liquidity lines and count drawn on.
+- `logic/engine3/waveCharts/` + `routes/engine3WaveCharts.js`; switch `ENGINE3_WAVE_CHARTS_ENABLED` (off). Engine 3's three pictures: no file changed.
+- The count is only what Engine 22's cards publish. A running wave has no end point ("?"). Left off: moving averages, volume, volume profile.
+- Chart Reader's feedback on Engine 3's own pictures (Dec 24 10:00): labels hide candles on the 10m and 1h; "BOTTOM BROKEN DOWN" and "BREAK FAILED" don't say who or where. Not changed here; for the owner to decide.
+- Waits on owner: judge the four samples; then review, merge word, switch. Engine 22 Manager connects the bot.
