@@ -399,6 +399,12 @@ test("texts: too late is dropped, nothing is sent when the list cannot be saved,
   const q = phone(); await sendTexts({dir: newDir(), nowMs: BROKE, env: ON, send: q, pack: pack({brokenCounts: []}), spend: {stop: true, day: "d", usd: 20, limitUsd: 20, reads: 9}}); assert.equal(q.got.length, 1);
 });
 
+test("the Card Builder's door refuses a move whose five smaller waves break a locked rule", async () => {
+  const s = await prepareRead(look(BROKE)), p = (price, when) => ({price, contract: "ESH7", at: when}), A = p(7344.25, "2026-12-22 10:30");
+  const lastMove = {from: p(7434.5, "2026-12-21 07:30"), to: A, inside: [p(7383, "2026-12-21 10:10"), p(7431.25, "2026-12-21 16:10"), p(7366.25, "2026-12-22 06:10"), p(7390.25, "2026-12-22 07:10")], finished: "1-5", label: "before"};
+  const r = s.trial({author: "bot", who: "t", reason: "t", status: "CURRENT", counts: {submicro: {pattern: "A-B-C", direction: "UP", points: [A], parent: null, lastMove}}, boxes: {}, replaces: {}}, {open: ["micro", "submicro"]});
+  assert.equal(r.accepted, false); assert.match(r.reasons.join("; "), /wave 4 closed inside wave 1/);
+});
 test("the plan itself refuses: another end than his mark, no next step, a side idea on a made-up line, and a mark price went past", async () => {
   const dir = newDir(), one = await readOnce({...look(GOOD, {dir}), ask: says(endOf({}))}), mark = {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")};
   const s = await prepareRead(look(GOOD, {dir, records: [{...one, ends: {submicro: mark}}]})), next = s.list.counts.find(c => c.how === "GOES_ON"), done = {...KEEP, submicro: {answer: "WAVE_DONE", why: "x"}, take: "C1"}, why = (a, o = {}) => (planAnswer(a, {...s, ...o}).reasons ?? []).join(" | ");
