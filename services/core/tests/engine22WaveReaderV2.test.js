@@ -269,7 +269,7 @@ test("live: closed market, unconfirmed or wrong contract, old candles, the limit
 test("live: he waits until the candle has settled, looks by himself when nobody calls, and does not miss the last candle of the day", async () => {
   const waits = []; const x = live({now: ms("2026-12-23 06:30") + 45000, env: {...ON, ENGINE22_WAVE_READER_V2: "on"}, ask: says(AFTER), deps: {wait: async t => { waits.push(t); x.clock.now += t; }}});
   const r = await x.reader.onPicture(null); assert.deepEqual(waits, [16000]); assert.equal(r.status, "ACCEPTED", "he saw the break of this candle"); assert.match(x.sent.got[0].title, /count broke/);
-  assert.equal(x.reader.tick(), null, "this candle was looked at"); x.clock.now = ms("2026-12-23 06:40") + 100000; assert.equal(x.reader.tick(), null, "too soon"); x.clock.now += 60000; assert.ok(await x.reader.tick());
+  assert.equal(x.reader.tick(), null, "this candle was looked at"); x.clock.now = ms("2026-12-23 06:40") + 100000; assert.equal(x.reader.tick(), null, "too soon"); x.clock.now += 60000; await x.reader.tick(); assert.equal(x.reader.status().looks, 2);
   // The break is on the candle that closes at 15:00, when the market closes for the day.
   const y = live({now: ms("2026-12-23 14:50") + 61000, env: ON}), bars = candles([...PATH.slice(0, 10), [7395, "2026-12-23 14:50"]], {"2026-12-23 14:50": {high: 7405, low: 7390, close: 7402}});
   const z = makeWaveReaderV2({env: y.env, dir: newDir(), now: () => y.clock.now, ask: y.ask, send: y.sent, log: () => {}, getCounts: () => liveAt(y.clock.now), readTv: () => [], readZones: () => "", getBars10m: async () => upTo(y.clock.now, bars), getInputs: async () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true}}, bars: {tenMinute: []}})});
