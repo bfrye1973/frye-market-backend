@@ -33,6 +33,7 @@ export const GUIDES = Object.freeze({
   EXPANDING_FLAT_B: {best: [1.236, FLAT_B_LIMIT]}, EXPANDING_FLAT_C: {best: [1.618, 1.618]}, X: {best: [0.5, 0.618]}, Y: {best: [1, 1.236]}, TRIANGLE_LEG: {best: [0.618, 0.618]},
 });
 
+export const LIST_MS = 5000;        // no longer than this on the checks: other engines share the server
 export const LIST_MOST = 10;        // counts on his list
 export const OTHERS_KEPT = 4;       // places kept on the list for counts he can only write down as other ideas
 export const SAME_SUBMICRO_MOST = 2; // readings of Micro around one and the same Submicro count

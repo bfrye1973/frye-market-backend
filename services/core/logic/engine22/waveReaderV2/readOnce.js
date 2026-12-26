@@ -51,7 +51,7 @@ export function trialCards({dir, live, bars10m, barContract, nowMs, zonesText}) 
 }
 /** What happened on the cards since his last read that he should look at now, also between his usual times: the names of the reasons. */
 export function wakeReasons({pack, records, tookOver, candles}) {
-  const last = records.at(-1), out = [];
+  const last = records.filter(r => r.cards).at(-1), out = [];
   if (tookOver.length) out.push("BRIAN_ENTERED_A_COUNT");
   for (const d of INTRADAY) {
     const c = pack.cards[d], was = last?.cards?.[d];

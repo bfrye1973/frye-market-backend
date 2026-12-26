@@ -17,7 +17,7 @@ import {legsInA, smallHistory} from "../cards/smallWaves.js";
 import {COUNT} from "../cards/submissionShape.js";
 import {DEGREE_NAMES, INTRADAY, money, PATTERNS, startsCorrection, waveText} from "../cards/waveNames.js";
 import {fitsInside, guideFit, insideOf, legMap, newStarts, pathsFrom, pointAt, typesAt} from "./legs.js";
-import {CHECK_MOST, FINE_MOST, FINE_RULE, LIST_MOST, NEAR_MISS_MOST, NEW_MICRO_MOST, NEW_STARTS, OTHERS_KEPT, SAME_MICRO_MOST, SAME_MICRO_TRIES, SAME_SUBMICRO_MOST} from "./settings.js";
+import {CHECK_MOST, FINE_MOST, FINE_RULE, LIST_MOST, LIST_MS, NEAR_MISS_MOST, NEW_MICRO_MOST, NEW_STARTS, OTHERS_KEPT, SAME_MICRO_MOST, SAME_MICRO_TRIES, SAME_SUBMICRO_MOST} from "./settings.js";
 import {findSwings, withPoints} from "./swings.js";
 
 const SMALL_PATTERNS = Object.keys(PATTERNS), OWN = Object.keys(COUNT).filter(k => !["degree", "blank", "bringBack", "possibleEnd", "note", "diagonal"].includes(k));
@@ -146,11 +146,11 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
   const all = withPoints(swings, INTRADAY.flatMap(d => (onCard[d]?.points ? pointTypes(onCard[d], contract, rolls) : [])).filter(p => candleOf(p.at) >= (candles[0]?.t ?? Infinity)));
   if (!all.length) return none("There are no swings to count yet.");
   const map = withSound(Object.assign(legMap(all, candles), {bars10m, nowMs}), candles), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
-  const {tries, refused} = firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs}});
-  const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], have = new Set(), perSubmicro = new Map(), perMicro = new Map();
+  const {tries, refused} = await firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs}});
+  const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], began = Date.now(), have = new Set(), perSubmicro = new Map(), perMicro = new Map();
   let checked = 0;
   for (const [group, most] of [[t => t.how !== "OTHER", LIST_MOST - (tries.some(t => t.how === "OTHER") ? OTHERS_KEPT : 0)], [t => t.how === "OTHER", LIST_MOST]]) for (const t of tries.filter(group)) {
-    if (checked >= CHECK_MOST || counts.length >= most) break;
+    if (checked >= CHECK_MOST || counts.length >= most || Date.now() - began > LIST_MS) break;
     const key = JSON.stringify([t.submicro.points, t.submicro.pattern]);
     if (have.has(t.words) || (perSubmicro.get(key) ?? 0) >= SAME_SUBMICRO_MOST) continue;
     // An idea is asked as an idea, with its two lines: then a count that died before, or one no real high or low can prove, is not on his list.
@@ -176,9 +176,10 @@ const ideaFor = (t, {prove, kill}, pack) => ({...submissionFor(pick(t.change, t.
 const cardFacts = c => ({status: c.status, wave: c.wave, direction: c.direction, wrongIf: c.wrongIf, limit: c.limit ?? null, warnings: c.warnings,
   boxes: c.levels.map(l => ({ratio: l.ratio, price: l.price, touched: l.touched, often: Boolean(l.oftenEnds), zone: l.zone?.text ?? null}))});
 /** Every pair the swings can make, through the Card Builder's wave check. Closest to the guides first. */
-function firstCheck({onCard, modes, map, contract, find, pack, about}) {
+async function firstCheck({onCard, modes, map, contract, find, pack, about}) {
   const tries = [], refused = new Map();
   for (const micro of microCounts({now: onCard.micro, mode: modes.micro, subNow: onCard.submicro, subMode: modes.submicro, map, contract, find})) {
+    await new Promise(resolve => setImmediate(resolve)); // let the server breathe
     if (micro.count?.points.some(p => find(p) < 0)) continue; // a point that is no swing here cannot be measured
     const m = micro.count, extra = m && micro.end !== undefined ? guideFit(map, {pattern: m.pattern, type: m.correction ?? null, path: m.points.map(find)}).score : micro.score !== undefined ? micro.score : micro.fresh ? 0.5 : 0;
     if (m && !micro.same && modes.micro === "OPEN" && onCard.micro?.points?.length === m.points.length && m.points.every((p, i) => p.at === onCard.micro.points[i].at)) continue; // the count on the card under another name

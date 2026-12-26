@@ -3,7 +3,7 @@
 // entry in the count file, never new code. Rule numbers below are the card builder rule sheet's.
 // Display and evidence only: no trade permission, and a failed check always shows as a problem (rule 9), never as an older count.
 // Pure apart from filling `memory.data`; the caller opens and saves the memory. Never throws.
-import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
+import {openAt} from "./marketOpen.js"; // market-hours helper only
 import {analyse, familyProblem, issue, sha} from "./analyseCount.js";
 import {rememberBreak} from "./breakRecord.js";
 import {CANDLE_MS, finishedCandles} from "./candles.js";
@@ -38,10 +38,10 @@ function lookAtMarket({doc, bars10m, barContract, currentPrice, zonesText, evalM
   const contract = contractAt(doc.rolls, evalMs), sameContract = barContract === contract;
   const {candles, dropped} = finishedCandles(sameContract ? bars10m : [], evalMs), last = candles.at(-1) ?? null;
   const have = new Set(candles.map(c => c.t));
-  const missingBetween = (a, b) => { let n = 0; for (let t = a; t < b; t += CANDLE_MS) if (!have.has(t) && globexOpenAtV1(t)) n++; return n; };
+  const missingBetween = (a, b) => { let n = 0; for (let t = a; t < b; t += CANDLE_MS) if (!have.has(t) && openAt(t)) n++; return n; };
   let openSince = evalMs;
-  while (evalMs - openSince < STALE_MS && globexOpenAtV1(openSince)) openSince -= CANDLE_MS;
-  const stale = globexOpenAtV1(evalMs) && evalMs - openSince >= STALE_MS && !(last && evalMs - (last.t + CANDLE_MS) <= STALE_MS);
+  while (evalMs - openSince < STALE_MS && openAt(openSince)) openSince -= CANDLE_MS;
+  const stale = openAt(evalMs) && evalMs - openSince >= STALE_MS && !(last && evalMs - (last.t + CANDLE_MS) <= STALE_MS);
   const candleNote = !sameContract ? `candles are ${barContract ?? "an unknown contract"}, the cards are ${contract}: touches and breaks are paused`
     : stale ? "no new 10-minute candle for 20 minutes: touches and breaks may be late" : null;
   return {doc, rolls: doc.rolls, evalMs, memory, legsInA: (count, smallNow) => legsInA(count, smallHistory({doc, evalMs, rolls: doc.rolls}, count.degree, smallNow)), contract, barContract, candles, dropped, last, missingBetween, candleNote, zones: parseZones(zonesText),

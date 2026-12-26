@@ -3,7 +3,7 @@
 // nearly right: a top one candle off, a skipped higher high, a smaller wave going the wrong way, boxes that do not match.
 // For Brian's own counts the wave-end findings are only told back to the caller, never a refusal: his word wins.
 import {insideProblems} from "./insideRules.js";
-import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
+import {openAt} from "./marketOpen.js";
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {ownLineOf, ownByWave} from "./ownLine.js";
 import {fitsInside, insideWords, isBrians} from "./shapeRules.js";
@@ -150,7 +150,7 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   const times = fresh.map(slot).filter(x => x !== null), last = Math.floor((nowMs - 2 * SETTLE_MS) / CANDLE_MS) * CANDLE_MS - CANDLE_MS; // a candle has two minutes to arrive
   const from = times.length ? Math.min(...times) : slot(count.points.at(-1)), have = new Set(bars.map(x => x.t));
   let gone = 0;
-  if (from !== null) for (let t = from; t <= last; t += CANDLE_MS) if (!have.has(t) && globexOpenAtV1(t)) gone++;
+  if (from !== null) for (let t = from; t <= last; t += CANDLE_MS) if (!have.has(t) && openAt(t)) gone++;
   if (gone) r.push(`${name}: ${gone} candle${gone === 1 ? " is" : "s are"} missing since ${azText(from)}, so a bot count cannot be checked`);
   const levels = pack.cards[count.degree].levels ?? [];
   if (levels.length && !Array.isArray(boxes)) r.push(`${name}: the bot must send the six boxes it worked out, so they can be compared`);
