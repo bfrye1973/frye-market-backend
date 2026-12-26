@@ -1741,3 +1741,7 @@ Newest at the bottom. One short entry per work session.
 - Graded Dec 24 (Christmas Eve, early close; up +44, close ~7490). First visit to 7470–7510, from below at the open: fight 7493.8, err +3.8 (10m −0.4, 5m +0.9) — on the midline; highs capped at 7499–7499.75 (7500), top edge 7510 never tested. Overnight parked in the 7428–7470 gap; highs stopped 3.5–5.5 under 7470 (A5 case). Day 3.8; running 10.6 over 54 visits.
 - No new auto lesson. No trades; no Analyst runs; zones file unchanged.
 - Still for the owner: review A1–A6; 7390–7428 rule-3 count met (mixed); gap parking (rule 7); lesson 7 vs file (7186–7226).
+
+## 2026-12-26 13:20 AZ — Atlas (Engine 28)
+- Owner: ES Master chart line turns green at 60 (was 62). Frye-Dashboard #380 (line colours) + this backend PR (history band labels). Display only; Engine 3 AI's own 50–62 share and the gear shifter (50/62/69…) unchanged.
+- Waits on owner: merge both (market closed Saturday).

@@ -16,11 +16,11 @@ export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v3"; // v3: daily sess
 export const TF_SEC = Object.freeze({ "10m": 600, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 });
 export const DEFAULT_HISTORY_FROM = "2026-06-23T00:00:00Z"; // owner Dec 12: six months, across the Sep roll (esContinuousBars.js)
 
-/** Band as the owner reads it: under 50 RED, 50 to under 62 YELLOW, 62 and up GREEN. */
+/** Band as the owner reads it: under 50 RED, 50 to under 60 YELLOW, 60 and up GREEN (owner Dec 26 2026; green was 62). */
 export function esMasterBand(score) {
   if (!Number.isFinite(score)) return null;
   if (score < 50) return "RED";
-  if (score < 62) return "YELLOW";
+  if (score < 60) return "YELLOW";
   return "GREEN";
 }
 

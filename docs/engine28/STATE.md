@@ -20,6 +20,9 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 - Live since Nov 28: 0.25% stop (#428), not-executed journal (#429/#430), 80% C1 target + 50% profit lock (#431), Journal PAPER tab tracking (frontend #242–#244).
 - First live PAPER test of the new rules: next Engine 6 approval after Sunday's open. Engine 8 fix (#426) still unproven until an approval shows `AUTO_PAPER_EXECUTION_COMPLETED`.
 
+## ES Master line colour (owner Dec 26)
+- Green at 60 (was 62): backend #1087 (history band label) + Frye-Dashboard #380 (chart line). Display only; gear shifter, dashboard gauge and Engine 3 AI inputs unchanged. Waiting on owner merge.
+
 ## Assignment queue
 | # | Developer | Assignment | Status | Issue / PR |
 |---|---|---|---|---|
