@@ -8,6 +8,7 @@
 // - The very first look only remembers what is there. After a gap (a restart, an outage) it tells what came since the last look, and nothing older.
 import fs from "node:fs";
 import path from "node:path";
+import {azText} from "../cards/countFile.js";
 import {DEGREE_NAMES, INTRADAY} from "../cards/waveNames.js";
 import {writeFile} from "./trialStore.js";
 
@@ -29,7 +30,7 @@ export function textsWanted({pack = null, spend = null, missing = null, enough =
   for (const b of pack?.brokenCounts ?? []) if (!seen.done?.[b.key]) together.set(b.closeAtUtc, [...(together.get(b.closeAtUtc) ?? []), b]);
   for (const [at, l] of together) {
     const small = l.some(b => INTRADAY.includes(b.degree)), minute = l.some(b => b.degree === "minute");
-    out.push({key: l[0].key, also: l.slice(1).map(b => b.key), atUtc: at, title: `Engine 22: ${names(l)} count broke`, message: [...l.map(b => b.text), ...(small ? ["The bot is working out new ideas."] : ["Your Submicro and Micro cards keep going."]), ...(minute ? ["Minute ideas follow before the open."] : [])].join(" "), high: true});
+    out.push({key: l[0].key, also: l.slice(1).map(b => b.key), atUtc: at, title: `Engine 22: ${names(l)} count broke`, message: [...l.map(b => b.text), `That candle closed ${azText(Date.parse(at)).slice(5)} Arizona time.`, ...(small ? ["The bot is working out new ideas."] : ["Your Submicro and Micro cards keep going."]), ...(minute ? ["Minute ideas follow before the open."] : [])].join(" "), high: true});
   }
   const dead = INTRADAY.filter(d => pack?.cards?.[d]?.ideas?.allDead);
   if (dead.length) out.push({key: `emergency:${dead.map(d => pack.cards[d].ideas.setId ?? d).join("+")}`, title: "Engine 22 AI bot: emergency", message: `${dead.map(d => DEGREE_NAMES[d]).join(" and ")}: no good count. The count broke and every idea of the bot is dead.`, high: true});

@@ -417,6 +417,25 @@ test("the plan itself refuses: another end than his mark, no next step, a side i
   assert.ok(gone.passed); assert.equal(gone.provenBy, null, "price went further, so that was not the end");
 });
 
+// ---- the last holes the checkers found ----
+test("he always has something to choose from: empty cards, and a point of Brian's that is a tick off the real high", async () => {
+  const empty = liveAt(GOOD); empty.counts = empty.counts.filter(c => !["micro", "submicro"].includes(c.degree));
+  const a = await prepareRead(look(GOOD, {live: empty})); assert.deepEqual(a.allowed.micro.answers, ["FIRST_COUNT", "DONT_KNOW"]); assert.ok(a.list.counts.length >= 3, a.list.note); assert.ok(a.list.counts.some(c => c.how === "GOES_ON" && c.micro && c.submicro));
+  const live = liveAt(GOOD); for (const c of live.counts) for (const p of c.points ?? []) if (p.price === 7434.5 && p.at === "2026-12-21 07:30") p.price = 7433.5;
+  const b = await prepareRead(look(GOOD, {live})); assert.ok(b.list.counts.length >= 3, b.list.note);
+});
+test("live: a read that was cut off is written down for good, and a damaged candle file does not blind him", async () => {
+  const z = live({now: at("2026-12-22 21:00")}); fs.writeFileSync(path.join(z.dir, "paying.json"), JSON.stringify({bar: 1, why: ["TEN_MIN_CLOSE"], atMs: z.clock.now - M10, open: true})); await z.reader.onPicture(null);
+  assert.deepEqual(readRecords(z.dir, z.clock.now).map(r => [r.status, r.usd]), [["FAILED", 0.2], ["KEPT", 0.1]]);
+  let asked = 0; const x = live({now: at("2026-12-22 21:00"), deps: {getBars10m: async () => { asked++; return upTo(x.clock.now); }}}); fs.writeFileSync(candleFile(x.dir), "{bad");
+  for (let i = 0; i < 3; i++) { assert.equal((await x.reader.wake()).status, "KEPT"); x.clock.now += M10; } assert.equal(asked, 3);
+});
+test("a contract change alone is no win in his diary, and a text says when the candle closed", async () => {
+  const dir = newDir(), read = await readOnce({...look(BROKE, {dir}), ask: says(AFTER)}), k = read.submitted.ideas[0], c = [{t: BROKE + M10, high: 0, low: 0, close: k.prove.side === "ABOVE" ? k.prove.price + 63.75 : k.prove.price - 63.75}];
+  assert.deepEqual(updateDiary({dir, records: [read], candles: c, contract: "ESM7"}).map(e => e.kind), ["WHY_WRONG"]);
+  const p = phone(); await sendTexts({dir: newDir(), nowMs: BROKE, env: ON, send: p, pack: pack()}); assert.match(p.got[0].message, /That candle closed 12-23 06:30 Arizona time/);
+});
+
 // ---- grading, old readers, pages ----
 test("his record can be graded, also by the old scorecard", async () => {
   const r = await readOnce({...look(BROKE), ask: says(AFTER)}), later = BARS.filter(b => b.time * 1000 >= BROKE - M10).map(b => ({t: b.time * 1000, high: b.high, low: b.low, close: b.close}));

@@ -27,6 +27,9 @@ export function nameSwings(list) {
 }
 /** A point that is on file as a wave start or end is a turning point too, also when the finder's setting skips it. */
 export function withPoints(swings, points) {
+  // His price stands where he read the same candle a little differently (7196.75 where the high was 7197.75): it is the same turning point.
+  const own = new Map(points.map(p => [`${candleOf(p.at)}:${p.type}`, p.price]));
+  swings = swings.map(s => (own.has(`${s.t}:${s.type}`) ? {...s, price: own.get(`${s.t}:${s.type}`)} : s));
   const extra = points.map(p => ({type: p.type, price: p.price, t: candleOf(p.at)})).filter(p => p.t !== null && !swings.some(s => s.t === p.t && s.type === p.type));
-  return extra.length ? nameSwings([...swings, ...extra].sort((a, b) => a.t - b.t)) : swings;
+  return nameSwings([...swings, ...extra].sort((a, b) => a.t - b.t));
 }

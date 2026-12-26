@@ -28,7 +28,7 @@ export function makeAsk({apiKey, model, effort = "high", timeoutMs = 240000, fet
       return {text: (body.content ?? []).filter(c => c.type === "text").map(c => c.text).join("\n"), usd: body.usage ? costOf(PRICES[used] ? used : model, body.usage) : guess(MOST_OUT), model: used, usage: body.usage ?? {}};
     } catch (err) {
       if (err?.usd !== undefined) throw err;
-      throw stop.signal.aborted ? fail(`the model took longer than ${Math.round(timeoutMs / 1000)} seconds`, MOST_OUT) : fail(`the model could not be reached (${String(err?.message ?? err).slice(0, 120)})`, 0);
+      throw stop.signal.aborted ? fail(`the model took longer than ${Math.round(timeoutMs / 1000)} seconds`, MOST_OUT) : fail(`the model could not be reached (${String(err?.message ?? err).slice(0, 120)})`, MOST_OUT);
     } finally { clearTimeout(timer); }
   };
 }

@@ -23,7 +23,7 @@ import {addCandles} from "./candleStore.js";
 import {readDiary, updateDiary} from "./diary.js";
 import {oldShape, scorecard} from "./grade.js";
 import {contractAt} from "../cards/priceFrame.js";
-import {notReadable, readOnce, readRecords, trialCards, wakeReasons} from "./readOnce.js";
+import {notReadable, readOnce, readRecords, saveRecord, trialCards, wakeReasons} from "./readOnce.js";
 import {readerV2Dir, readerV2On} from "./settings.js";
 import {spending} from "./spending.js";
 import {sendTexts} from "./texts.js";
@@ -40,7 +40,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
   const st = {enabled: on, looks: 0, reads: 0, skipped: {}, lastError: null, lastLookAt: null, lastWhy: null}, fired = new Map();
   let running = false, pending = null, charts = null, latest = null, timer = null, lastBar = null, asked10m = null, unsaved = {day: null, usd: 0}, myClaim = null;
   const addUnsaved = (nowMs, usd) => { unsaved = {day: azDate(nowMs), usd: (unsaved.day === azDate(nowMs) ? unsaved.usd : 0) + usd}; };
-  const running2 = c => now() - c.atMs < 2 * CANDLE_MS; // another server may still be waiting for this answer
+  const running2 = c => now() - c.atMs < CANDLE_MS - 2 * SETTLE_MS; // another server may still be waiting for this answer
   /** What this day cost, with what could not be written to disk: a full disk must not switch the limit off. */
   const spent = (nowMs, extraUsd = 0) => spending({dir, nowMs, env, extraUsd: extraUsd + (unsaved.day === azDate(nowMs) ? unsaved.usd : 0)});
   const skip = why => { st.skipped[why] = (st.skipped[why] ?? 0) + 1; st.lastWhy = why; return null; };
@@ -77,7 +77,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     // The 1-minute history is three days. A count can be older, so the longer 10-minute history is fetched once for each contract.
     if (getBars10m && asked10m !== contract) {
       const long = await inTime(getBars10m, null);
-      if (long?.length) { asked10m = contract; ({candles: bars10m, note} = addCandles({dir, contract, bars10m: [...long, ...bars10m], nowMs, fromMs: switchedMs})); }
+      if (long?.length) { ({candles: bars10m, note} = addCandles({dir, contract, bars10m: [...long, ...bars10m], nowMs, fromMs: switchedMs})); if (!note) asked10m = contract; } // not saved? then it is asked again every look
     }
     if (note) st.candleNote = note;
     const no = open ? notReadable({bars10m, nowMs, session}) : null;
@@ -86,11 +86,16 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     if (cards.error) return missing("TRIAL_FILES", cards.error);
     const {candles} = finishedCandles(bars10m, nowMs), records = readRecords(dir, nowMs), woke = wakeReasons({pack: cards.pack, records, tookOver: cards.tookOver, candles});
     const claim = readClaim();
-    if (claim?.open && !running2(claim)) { addUnsaved(nowMs, claim.usd); writeClaim({...claim, open: false}); }
+    // A read that was cut off is written down as one, so the limit counts it for good.
+    if (claim?.open && !running2(claim)) {
+      const usd = Number.isFinite(claim.usd) ? claim.usd : CUT_OFF_USD;
+      try { saveRecord(dir, {id: new Date(claim.atMs).toISOString(), asOf: new Date(claim.atMs).toISOString(), asOfMs: claim.atMs, status: "FAILED", error: "cut off before the answer came", triggers: claim.why ?? [], usd}); } catch { addUnsaved(nowMs, usd); }
+      writeClaim({...claim, open: false});
+    }
     const spend = spent(nowMs);
     await texts({pack: cards.pack, spend});
     if (!open) return skip("MARKET_CLOSED");
-    const why = [...new Set([...woke, ...triggers])].filter(k => fired.get(k) !== bar && !(claim?.bar === bar && claim.why.includes(k)));
+    const why = [...new Set([...woke, ...triggers])].filter(k => fired.get(k) !== bar && !(claim?.bar === bar && claim.why?.includes(k)));
     if (!why.length) return skip("SAME_CANDLE");
     const due = why.some(k => k !== "TEN_MIN_CLOSE") || regularSessionAzV1(nowMs) || offHoursReadDueV1(nowMs, S.offHoursEveryMin);
     if (!due) return skip("NOT_DUE");
@@ -99,7 +104,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     for (const [k, b] of fired) if (b < bar - 1) fired.delete(k);
     myClaim = {bar, why: [...new Set([...(claim?.bar === bar ? claim.why : []), ...why])], atMs: nowMs, usd: CUT_OFF_USD, open: true};
     writeClaim(myClaim);
-    const pics = pictures(m, nowMs, bars1m), diary = updateDiary({dir, records, candles}), since = candleStartMs(bars10m[0]);
+    const pics = pictures(m, nowMs, bars1m), diary = updateDiary({dir, records, candles, contract}), since = candleStartMs(bars10m[0]);
     const record = await readOnce({...base, ...pics, session, records, diary, triggers: why, tookOver: cards.tookOver, ask: call, story: m?.pics?.context?.story ?? [], tv: readTv(since) ?? [], levels18: inputs?.engine18Levels ?? null,
       mayAskAgain: r => !spent(nowMs, r.usd).stop});
     writeClaim({...myClaim, open: false});
@@ -107,7 +112,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     if (record.notSaved) addUnsaved(nowMs, record.usd);
     if (record.historyTooShort) await texts({missing: {kind: "HISTORY", text: "there are not enough saved candles to measure the count on your card", nowMs}}); else if (!record.error) await texts({pack: cards.pack, enough: true});
     if (record.notSaved) log(`[wave-reader-v2] his record was not saved: ${record.notSaved}`);
-    updateDiary({dir, records: [...records, record], candles});
+    updateDiary({dir, records: [...records, record], candles, contract});
     return record;
   }
   /** Never throws. While one look runs the next waits, and only one waits. */

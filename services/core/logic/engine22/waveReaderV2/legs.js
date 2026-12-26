@@ -43,6 +43,15 @@ export function pathsFrom(map, from, most) {
   return out;
 }
 
+/** Where a new count could start when the card gives no start: the turning points price has not gone back past, each with the biggest finished move into it.
+ *  Biggest first. [[from, start], ...] */
+export function newStarts(map, most) {
+  const into = map.swings.map(() => []);
+  map.swings.forEach((s, i) => map.next(i).forEach(j => { if (map.open(j)) into[j].push(i); }));
+  const far = (i, j) => size(map.swings[i], map.swings[j]);
+  return into.flatMap((l, j) => { const i = l.sort((a, b) => far(b, j) - far(a, j)).slice(0, 3).find(x => insideOf(map, x, j).length); return i === undefined ? [] : [[i, j]]; }).sort((a, b) => far(...b) - far(...a)).slice(0, most);
+}
+
 const guideOf = (wave, type) => (wave === "B" ? GUIDES[`${type}_B`] : wave === "C" ? GUIDES[`${type === "FLAT" ? "REGULAR_FLAT" : type}_C`] : {X2: GUIDES.X, Z: GUIDES.Y}[wave] ?? (/^[c-e]$/.test(wave) ? GUIDES.TRIANGLE_LEG : GUIDES[wave])) ?? null;
 const CLOSE = 0.02; // 0.49 counts as 0.5
 const off = (ratio, [low, high]) => (ratio < low - CLOSE ? Math.log(low / ratio) : ratio > high + CLOSE ? Math.log(ratio / high) : 0);

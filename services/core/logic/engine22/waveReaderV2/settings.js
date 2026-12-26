@@ -37,6 +37,7 @@ export const LIST_MOST = 10;        // counts on his list
 export const OTHERS_KEPT = 4;       // places kept on the list for counts he can only write down as other ideas
 export const SAME_SUBMICRO_MOST = 2; // readings of Micro around one and the same Submicro count
 export const FINE_MOST = 26;         // more small turns than this between two swings: not looked at
+export const NEW_STARTS = 5;         // places a new count may start when the card gives none
 export const NEW_MICRO_MOST = 16;    // new Micro counts with waves finished already, closest to the usual sizes
 export const NEAR_MISS_MOST = 8;    // refused counts shown with the reason
 export const SAME_MICRO_MOST = 2;    // counts on the list around one and the same new Micro

@@ -22,11 +22,12 @@ function settled({prove, kill}, sinceMs, candles) {
   return !p && !k ? null : k && (!p || k.t <= p.t) ? {right: false, t: k.t, close: k.close} : {right: true, t: p.t, close: p.close};
 }
 /** The new lines these records and candles give, without the ones that are there already. Only what is settled; nothing is written about an open one. */
-export function newEntries({records, candles, have = new Set()}) {
+export function newEntries({records, candles, contract = null, have = new Set()}) {
   const out = [], add = e => { if (!have.has(e.key)) { have.add(e.key); out.push(e); } };
   for (const r of records) {
     for (const c of r.tookOver ?? []) add({key: `brian:${c.degree}:${c.publishFromUtc}`, atMs: Date.parse(c.publishFromUtc), kind: "BRIAN", degree: c.degree, result: "CHANGED", text: `Brian changed the ${DEGREE_NAMES[c.degree]} count. His words: "${c.words}"`});
     if (r.whyWrong && ["ACCEPTED", "KEPT"].includes(r.status)) add({key: `why:${r.id}`, atMs: r.asOfMs, kind: "WHY_WRONG", degree: r.whyWrong.degree ?? null, result: r.whyWrong.reason, text: `The count broke. You said why: ${r.whyWrong.words}`});
+    if (contract && r.contract && r.contract !== contract) continue; // his lines are prices of another contract: these candles prove nothing
     const ideas = r.submitted?.ideas ?? [];
     ideas.forEach((x, i) => {
       const s = settled(x, r.asOfMs, candles);
@@ -41,8 +42,8 @@ export function newEntries({records, candles, have = new Set()}) {
   }
   return out.sort((a, b) => a.atMs - b.atMs);
 }
-export function updateDiary({dir, records, candles, io = fs}) {
-  const old = readDiary(dir, io), news = newEntries({records, candles, have: new Set(old.map(e => e.key))});
+export function updateDiary({dir, records, candles, contract = null, io = fs}) {
+  const old = readDiary(dir, io), news = newEntries({records, candles, contract, have: new Set(old.map(e => e.key))});
   if (news.length) { io.mkdirSync(dir, {recursive: true}); io.appendFileSync(diaryFile(dir), news.map(e => `${JSON.stringify(e)}\n`).join("")); }
   return [...old, ...news];
 }
