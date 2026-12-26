@@ -25,6 +25,8 @@ import {candleShape} from "../logic/engine22/waveReaderV2/lookBack.js";
 import {minutesToOpen, notReadable, prepareRead, readOnce, readRecords} from "../logic/engine22/waveReaderV2/readOnce.js";
 import {ordersText} from "../logic/engine22/waveReaderV2/rulebook.js";
 import {FACTS_LIMIT, ORDERS_LIMIT, START_OVER_TYPES, WHY_WRONG} from "../logic/engine22/waveReaderV2/settings.js";
+import {endMark} from "../logic/engine22/waveReaderV2/allowed.js";
+import {planAnswer} from "../logic/engine22/waveReaderV2/handOff.js";
 import {spending} from "../logic/engine22/waveReaderV2/spending.js";
 import {sendTexts, textsFile} from "../logic/engine22/waveReaderV2/texts.js";
 import {makeEngine22WaveReaderV2Router} from "../routes/engine22WaveReaderV2.js";
@@ -395,6 +397,18 @@ test("texts: too late is dropped, nothing is sent when the list cannot be saved,
   const dir = newDir(), no = phone(false), yes = phone(); await sendTexts({dir, nowMs: BROKE, env: ON, send: no, pack: pack()}); await sendTexts({dir, nowMs: BROKE + 40 * 60000, env: ON, send: yes, pack: pack()}); assert.equal(yes.got.length, 0);
   const p = phone(), blocked = {...fs, writeFileSync() { throw new Error("full"); }, openSync() { throw new Error("full"); }}; assert.match((await sendTexts({dir: newDir(), nowMs: BROKE, env: ON, send: p, pack: pack(), io: blocked})).note, /cannot be saved/); assert.equal(p.got.length, 0);
   const q = phone(); await sendTexts({dir: newDir(), nowMs: BROKE, env: ON, send: q, pack: pack({brokenCounts: []}), spend: {stop: true, day: "d", usd: 20, limitUsd: 20, reads: 9}}); assert.equal(q.got.length, 1);
+});
+
+test("the plan itself refuses: another end than his mark, no next step, a side idea on a made-up line, and a mark price went past", async () => {
+  const dir = newDir(), one = await readOnce({...look(GOOD, {dir}), ask: says(endOf({}))}), mark = {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")};
+  const s = await prepareRead(look(GOOD, {dir, records: [{...one, ends: {submicro: mark}}]})), next = s.list.counts.find(c => c.how === "GOES_ON"), done = {...KEEP, submicro: {answer: "WAVE_DONE", why: "x"}, take: "C1"}, why = (a, o = {}) => (planAnswer(a, {...s, ...o}).reasons ?? []).join(" | ");
+  const micro = next.change.micro, sub = structuredClone(next.change.submicro), list = c => ({list: {...s.list, counts: [{...next, id: "C1", change: c}]}});
+  const moved = structuredClone(sub), k = moved.points.findIndex(p => p.price === 7353.75); assert.ok(k >= 0); moved.points[k] = {...moved.points[k], price: 7355.75, at: "2026-12-22 19:20"};
+  assert.match(why(done, list({...(micro ? {micro} : {}), submicro: moved})), /ends the wave somewhere else/);
+  const strange = {...sub, points: [{price: 7386.75, contract: "ESH7", at: "2026-12-22 11:40"}]}; assert.match(why(done, list({submicro: strange})), /not the next step of the one on the card/);
+  const plain = s.candles.at(-9).high; assert.match(why({...KEEP, ideas: [{name: "side", take: "C1", prove: {price: plain, side: "ABOVE"}, kill: {price: 7344.25, side: "BELOW"}, why: "x"}]}, list(next.change)), /not the high of a finished swing|already closed/);
+  const c = s.candles.find(x => azOf(x.t) === "2026-12-22 19:20"), gone = endMark("submicro", {records: [{...one, ends: {submicro: {...mark, price: c.low, at: "2026-12-22 19:20"}}}], pack: s.pack, candles: s.candles});
+  assert.ok(gone.passed); assert.equal(gone.provenBy, null, "price went further, so that was not the end");
 });
 
 // ---- grading, old readers, pages ----
