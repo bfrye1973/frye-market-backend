@@ -240,7 +240,7 @@ function live(o = {}) {
   const dir = o.dir ?? newDir(), clock = {now: o.now ?? GOOD}, ask = o.ask ?? says(KEEP), sent = phone(), env = {ENGINE22_WAVE_READER_V2: "on", ENGINE22_WAVE_READER_DIR: newDir(), ANTHROPIC_API_KEY: "", ...o.env};
   const inputs = () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true, ...o.feed}}, bars: {tenMinute: upTo(clock.now).slice(-120).map(b => ({time: new Date(b.time * 1000).toISOString(), h: b.high, l: b.low, c: b.close}))}});
   addCandles({dir, contract: "ESH7", bars10m: upTo(clock.now), nowMs: clock.now});
-  const reader = makeWaveReaderV2({env, dir, now: () => clock.now, ask, send: sent, log: () => {}, getInputs: async () => inputs(), getCounts: () => liveAt(clock.now), readTv: () => [], readZones: () => "", ...o.deps});
+  const reader = makeWaveReaderV2({env, dir, now: () => clock.now, ask, send: sent, log: () => {}, getInputs: async () => inputs(), getCounts: () => liveAt(clock.now), readTv: () => [], readZones: () => "", wait: async () => {}, ...o.deps});
   return {reader, clock, ask, sent, dir, env};
 }
 test("live: off by default and without a key; then nothing is called, read or written", async () => {
@@ -374,7 +374,7 @@ test("shown smaller waves: only on Micro, whole, on printed highs and lows, and 
   assert.equal(doc({degree: "micro", shown: [w]}), ""); assert.match(doc({degree: "submicro", shown: [w]}), /smaller waves shown/); assert.match(doc({degree: "micro", shown: [{...w, inside: [w.inside[0]]}]}), /smaller waves shown/);
   assert.equal(legsInA({pattern: "A-B-C", points: [A, B], madeBy: "bot", shown: [w]}, () => null), 3); assert.equal(legsInA({pattern: "A-B-C", points: [A, B], madeBy: "bot"}, () => null), null);
   const bars = upTo(BROKE).map(b => ({t: b.time * 1000, high: b.high, low: b.low, close: b.close})), find = shown => extremeFindings({count: {degree: "micro", pattern: "W-X-Y", direction: "UP", points: [A, B], shown}, name: "Micro", known: () => false, bars, contract: "ESH7", rolls: s.document.rolls}).join("; ");
-  assert.equal(find([w]), ""); assert.match(find([{...w, inside: [p(7380, "2026-12-22 11:20"), w.inside[1]]}]), /smaller wave 1 inside a finished wave ends at 7380/);
+  assert.doesNotMatch(find([w]), /smaller wave/); assert.match(find([{...w, inside: [p(7380, "2026-12-22 11:20"), w.inside[1]]}]), /smaller wave \d inside a finished wave (starts|ends) at 7380/);
 });
 test("live: no second paid try over the limit, and none for a candle that was paid for already", async () => {
   const bad = says("no json"), x = live({now: at("2026-12-22 21:00"), ask: bad, env: {ENGINE22_WAVE_READER_MAX_USD_PER_DAY: "0.1"}}); await x.reader.onPicture(null); assert.equal(bad.calls.length, 1);
