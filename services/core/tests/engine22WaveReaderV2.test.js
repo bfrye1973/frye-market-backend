@@ -62,6 +62,12 @@ test("short candle history: no crash, no made-up list, and it is said out loud",
   const ask = says(KEEP), r = await readOnce({...look(GOOD, {bars10m: upTo(GOOD).slice(-60)}), ask});
   assert.equal(r.status, "NOT_READ"); assert.match(r.historyTooShort, /TOO SHORT/); assert.equal(ask.calls.length, 0, "nothing to pick, so nothing to pay for");
 });
+test("Submicro may have started before Micro: then the candles go back to Submicro's start, and it is not called too short", async () => {
+  const live = liveAt(GOOD), p = (price, when) => ({price, contract: "ESH7", at: when}), stamp = new Date(GOOD - 3600000).toISOString();
+  live.counts.push({id: "micro-late", degree: "micro", madeBy: "owner", words: "test", saidAz: "2026-12-22 19:40", source: "test", publishFromUtc: stamp, pattern: "1-5", direction: "UP", points: [p(7353.75, "2026-12-22 19:30")], parent: {degree: "minute", wave: "2"}},
+    {id: "submicro-early", degree: "submicro", madeBy: "owner", words: "test", saidAz: "2026-12-22 19:40", source: "test", publishFromUtc: stamp, pattern: "A-B-C", direction: "UP", points: [p(7344.25, "2026-12-22 10:30"), p(7398.75, "2026-12-22 16:10")], parent: {degree: "minute", wave: "2"}, lastMove: {from: p(7434.5, "2026-12-21 07:30"), to: p(7344.25, "2026-12-22 10:30"), label: "before"}});
+  const s = await prepareRead(look(GOOD, {live})); assert.equal(s.error, undefined); assert.ok(!s.list.historyTooShort, s.list.note); assert.ok(s.swings[0].t <= ms("2026-12-22 10:30"));
+});
 test("old candles or a closed market: no read and no cost", async () => {
   const ask = says(KEEP), now = GOOD + 3 * 3600000;
   const r = await readOnce({...look(now, {bars10m: upTo(GOOD)}), ask});

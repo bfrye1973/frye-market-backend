@@ -91,7 +91,7 @@ export async function prepareRead(input) {
   if (input.tookOver?.length) base.tookOver = input.tookOver; // the wake-up check just before this read took them over
   const {document, pack, memory} = base, contract = contractAt(document.rolls, nowMs);
   if (barContract !== contract) return {error: `the candles are ${barContract ?? "an unknown contract"} and the cards are ${contract}`};
-  const onCard = Object.fromEntries(INTRADAY.map(d => [d, countOnCard(document, pack.cards[d], nowMs)])), began = candleOf(onCard.micro?.points?.[0]?.at);
+  const onCard = Object.fromEntries(INTRADAY.map(d => [d, countOnCard(document, pack.cards[d], nowMs)])), starts = INTRADAY.map(d => candleOf(onCard[d]?.points?.[0]?.at)).filter(t => t !== null), began = starts.length ? Math.min(...starts) : null; // Submicro can have started before Micro
   const switched = Math.max(-Infinity, ...document.rolls.map(r => Date.parse(r.feedSwitchUtc)).filter(t => t <= nowMs)), fromMs = Math.max(began ?? nowMs - 2 * DAY, switched);
   const {swings, forming} = findSwings({bars10m, nowMs, fromMs}), opens = new Map(bars10m.map(b => [candleStartMs(b), b.open ?? b.o ?? null]));
   const candles = finishedCandles(bars10m, nowMs).candles.filter(c => c.t >= Math.min(fromMs, nowMs - DAY)).map(c => ({...c, open: opens.get(c.t)}));
