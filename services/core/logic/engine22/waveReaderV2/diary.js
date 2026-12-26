@@ -26,7 +26,7 @@ export function newEntries({records, candles, have = new Set()}) {
   const out = [], add = e => { if (!have.has(e.key)) { have.add(e.key); out.push(e); } };
   for (const r of records) {
     for (const c of r.tookOver ?? []) add({key: `brian:${c.degree}:${c.publishFromUtc}`, atMs: Date.parse(c.publishFromUtc), kind: "BRIAN", degree: c.degree, result: "CHANGED", text: `Brian changed the ${DEGREE_NAMES[c.degree]} count. His words: "${c.words}"`});
-    if (r.whyWrong && r.status === "ACCEPTED") add({key: `why:${r.id}`, atMs: r.asOfMs, kind: "WHY_WRONG", degree: r.whyWrong.degree ?? null, result: r.whyWrong.reason, text: `The count broke. You said why: ${r.whyWrong.words}`});
+    if (r.whyWrong && ["ACCEPTED", "KEPT"].includes(r.status)) add({key: `why:${r.id}`, atMs: r.asOfMs, kind: "WHY_WRONG", degree: r.whyWrong.degree ?? null, result: r.whyWrong.reason, text: `The count broke. You said why: ${r.whyWrong.words}`});
     const ideas = r.submitted?.ideas ?? [];
     ideas.forEach((x, i) => {
       const s = settled(x, r.asOfMs, candles);

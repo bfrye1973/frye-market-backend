@@ -3,6 +3,7 @@
 // OFF unless ENGINE22_WAVE_READER_V2_TEXTS is "on": the old texts still run, and he must not get everything twice.
 // - A broken count IS a line that broke on a 10-minute close, so 1 and 6 are one text here, never two.
 // - Written by code from the cards. The bot's own words never go to the phone.
+// - Counts that break on the same candle go together in one text.
 // - One text per thing (the key), remembered on disk before the next look, tried 3 times, never sent when it is more than 30 minutes late.
 // - The first look after the start, or after a gap of more than 30 minutes, only remembers what is there. It sends nothing.
 import fs from "node:fs";
@@ -23,11 +24,15 @@ const save = (dir, s, io) => { try { io.mkdirSync(dir, {recursive: true}); write
 /** The texts this look asks for: [{key, title, message, high}]. */
 export function textsWanted({pack = null, spend = null, missing = null, seen}) {
   const out = [];
-  for (const b of pack?.brokenCounts ?? []) {
-    const ideas = INTRADAY.includes(b.degree), card = pack.cards[b.degree];
-    if (["minute", ...INTRADAY].includes(b.degree)) out.push({key: b.key, title: `Engine 22: ${DEGREE_NAMES[b.degree]} count broke`, message: `${b.text} ${ideas ? "The bot is working out new ideas." : "Your Submicro and Micro cards keep going. Minute ideas follow before the open."}`, high: true});
-    if (ideas && card.ideas?.allDead) out.push({key: `emergency:${b.key}`, title: "Engine 22 AI bot: emergency", message: `${DEGREE_NAMES[b.degree]} has no good count: the count broke and every idea of the bot is dead.`, high: true});
+  // Counts that broke on one and the same candle are one text.
+  const together = new Map(), names = l => l.map(b => DEGREE_NAMES[b.degree]).join(" and ");
+  for (const b of pack?.brokenCounts ?? []) if (!seen.done?.[b.key]) together.set(b.closeAtUtc, [...(together.get(b.closeAtUtc) ?? []), b]);
+  for (const [at, l] of together) {
+    const small = l.some(b => INTRADAY.includes(b.degree)), minute = l.some(b => b.degree === "minute");
+    out.push({key: l[0].key, also: l.slice(1).map(b => b.key), atUtc: at, title: `Engine 22: ${names(l)} count broke`, message: [...l.map(b => b.text), ...(small ? ["The bot is working out new ideas."] : ["Your Submicro and Micro cards keep going."]), ...(minute ? ["Minute ideas follow before the open."] : [])].join(" "), high: true});
   }
+  const dead = INTRADAY.filter(d => pack?.cards?.[d]?.ideas?.allDead);
+  if (dead.length) out.push({key: `emergency:${dead.map(d => pack.cards[d].ideas.setId ?? d).join("+")}`, title: "Engine 22 AI bot: emergency", message: `${dead.map(d => DEGREE_NAMES[d]).join(" and ")}: no good count. The count broke and every idea of the bot is dead.`, high: true});
   for (const a of pack?.alertsNeeded ?? []) if (a.kind !== "ALL_IDEAS_DEAD") out.push({key: `problem:${a.key}`, title: "Engine 22: count data problem", message: a.text, high: true});
   if (missing) {
     seen.missing = seen.missing?.why === missing.kind ? {...seen.missing, looks: seen.missing.looks + 1} : {why: missing.kind, sinceMs: missing.nowMs, looks: 1};
@@ -46,14 +51,14 @@ export async function sendTexts({dir, nowMs, pack = null, spend = null, missing 
     s.seenMs = nowMs;
     for (const t of wanted) if (!s.done[t.key] && !s.waiting.some(w => w.key === t.key)) {
       // On a first look only what broke in the last half hour is news; the rest was there before.
-      const at = pack?.brokenCounts?.find(b => t.key.endsWith(b.key))?.closeAtUtc, news = !first || (at && nowMs - Date.parse(at) <= LATE_MS);
-      if (news) s.waiting.push({...t, sinceMs: nowMs, tries: 0}); else s.done[t.key] = {atMs: nowMs, how: "SEEN_AT_START"};
+      const at = t.atUtc, news = !first || (at && nowMs - Date.parse(at) <= LATE_MS);
+      if (news) s.waiting.push({...t, sinceMs: nowMs, tries: 0}); else for (const k of [t.key, ...(t.also ?? [])]) s.done[k] = {atMs: nowMs, how: "SEEN_AT_START"};
     }
     for (const [k, v] of Object.entries(s.done)) if (nowMs - v.atMs > KEEP_MS) delete s.done[k];
     if (!save(dir, s, io)) { log("[wave-reader-v2] the list of sent texts cannot be saved; nothing is sent"); return {sent: [], waiting: s.waiting.length, note: "the list of sent texts cannot be saved"}; }
     const sent = [];
     for (const t of [...s.waiting]) {
-      const drop = how => { s.waiting = s.waiting.filter(w => w !== t); s.done[t.key] = {atMs: nowMs, how}; };
+      const drop = how => { s.waiting = s.waiting.filter(w => w !== t); for (const k of [t.key, ...(t.also ?? [])]) s.done[k] = {atMs: nowMs, how}; };
       if (nowMs - t.sinceMs > LATE_MS) { drop("TOO_LATE"); log(`[wave-reader-v2] text too late, not sent: ${t.key}`); continue; }
       t.tries++;
       let r;

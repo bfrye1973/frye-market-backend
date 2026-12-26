@@ -17,9 +17,10 @@ The three rules (one broken = the count is wrong):
 - Wave 4 stays out of wave 1. Not a break in a wedge.
 The types:
 - Normal: 5-3-5-3-5, as wave 1, 3, 5, A or C.
-- Stretched: one push, and only one, is much longer, most often wave 3. Its five small waves look as big as the rest, so you see nine swings. Wave 3 stretched: swing 1 is wave 1, 2 is wave 2, 3 to 7 are wave 3, 8 is wave 4, 9 is wave 5. Wave 1 stretched: swings 1 to 5 are wave 1. Wave 5 stretched: swings 5 to 9 are wave 5. At swing 5 always ask: is the move done, or is this only the inside of a stretched wave 3? Nine is a clue, not a required number.
+- Stretched: one push, and only one, is much longer, most often wave 3. Its five small waves look as big as the rest, so you see nine swings. Wave 3 stretched: swing 1 is wave 1, 2 is wave 2, 3 to 7 are wave 3, 8 is wave 4, 9 is wave 5. Wave 1 stretched: swings 1 to 5 are wave 1. Wave 5 stretched: swings 5 to 9 are wave 5. At swing 5 always ask: is the move done, or is this only the inside of a stretched wave 3? Keep both ideas until price proves one. Nine is a clue, not a required number.
 - Start wedge: 5-3-5-3-5, only as wave 1 or as A of a zigzag. Wave 4 goes inside wave 1 and holds the end of wave 2.
 - End wedge: 3-3-3-3-3, only as wave 5 or C. Wave 4 normally goes inside wave 1 and holds the end of wave 2.
+- Five legs of three waves at the START of a move are not a start wedge. Look at part B first. After a start wedge expect a deep pullback. In an end wedge a break of the line under waves 2 and 4 (over them in a down move) warns that the move is over.
 - A wedge needs Brian's yes before it goes on a card. You may only write it as an idea in your words.
 Traps:
 - 5-3-5 so far can be 1-2-3 or A-B-C. Third leg about as big as the first leans to C, much bigger leans to wave 3. A wave 4 outside wave 1 and then a wave 5 prove the 1-5.
@@ -44,6 +45,7 @@ export const CORRECTION_TRAPS = `Traps:
 - B between 90% and 100% of A, and C stops short of the end of A: no type fits.
 - 83% is not 90%. Then it is no flat. If the third leg has three waves too, check W-X-Y.
 - Five legs whose highs AND lows all climb, or all fall, are not a triangle. Check W-X-Y first.
+Clues: B of a zigzag is usually a small zigzag or a triangle. A W-X-Y is common in wave 4 when wave 2 was simple.
 Seven-swing check: swings 1-2-3 make W, 4 is X, 5-6-7 make Y. Before swing 7 Y is not finished. After it Y MAY be finished, and the proof line decides.
 A finished correction gives way to a move with the bigger trend. Out of a triangle that move is often fast.`;
 
@@ -56,12 +58,13 @@ export const BRIANS_LESSONS = `C. BRIAN'S OWN LESSONS (they come before your own
 6. Give the other side first. Before you call an end, write the best count that says you are wrong and the close that would prove it.
 7. A retest of the old high that fails at the middle of a zone is probably a B.
 8. Before you call a new extreme a B, check whether it completes five waves one size up.
-9. A broken rule means the count is wrong. Never save it by calling it a wedge.
-10. Count it yourself from the real candles, every read. An empty or broken card is exactly when Brian needs your count.
-11. Never move a count to another wave size. The size is Brian's.
-12. Each size measures its own swings. Never copy the boxes of the bigger wave.
-13. After a contract change compare prices in one contract only. Your page is in one contract.
-14. Session matters: overnight, the open (7:30 in winter), midday, close. Big news often makes the spike that stretches a wave.
+9. C is normally at least 0.618 times A, best about the same size. Inside a wave 3, a dip and then a new high can already be its 4 and 5: test that.
+10. A broken rule means the count is wrong. Never save it by calling it a wedge.
+11. Count it yourself from the real candles, every read. An empty or broken card is exactly when Brian needs your count.
+12. Never move a count to another wave size. The size is Brian's.
+13. Each size measures its own swings. Never copy the boxes of the bigger wave.
+14. After a contract change compare prices in one contract only. Your page is in one contract.
+15. Session matters: overnight, the open (7:30 in winter), midday, close. Big news often makes the spike that stretches a wave.
 These lessons help you choose. They never beat the rules in A and B, and only a 10-minute close breaks a line.`;
 
 export const START_OVER = `D. WHEN THE COUNT IS OFF, START OVER (Brian: "every time we are off, the bot has to re-analyze the charts ... go back through chapter 3 and find out what matched")
@@ -79,6 +82,7 @@ export const EXAMPLES = `E. WORKED EXAMPLES (ESH7, Arizona time)
 
 /** For Brian, not for the bot: where his older lessons and the locked rules differ. The locked rule is what the bot is taught. */
 export const CLASHES = Object.freeze([
+  "Chapter 3 allows a triangle as Z, the last part of a triple three. The page locked on 12/23 names only wave 4, B, X and Y. The 12/23 page stands, so Z is refused.",
   "Lessons 17 and 18 used a 2.618 box on Submicro. The locked boxes for Submicro and Micro stop at 1.618.",
   "The handbook calls a regular flat 90% to 105% of A and an expanding flat 105% to 138%. The locked pages say up to 100% and up to 161.8%.",
   "The handbook allows a W-X-Y inside every leg and says each A, B and C has its own a-b-c. Chapter 3 gives A and C of a zigzag five waves.",

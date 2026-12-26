@@ -19,7 +19,7 @@ import {readDiary} from "./diary.js";
 import {checkMinuteIdeas, hisCards, planAnswer, sendPlan} from "./handOff.js";
 import {afterBreak, boxesDid, hourSwings, mayBeOver} from "./lookBack.js";
 import {ordersText} from "./rulebook.js";
-import {FACTS_LIMIT, READER_VERSION, STALE_MS, trialPaths} from "./settings.js";
+import {FACTS_LIMIT, NEW_EXTREME, READER_VERSION, STALE_MS, trialPaths} from "./settings.js";
 import {findSwings} from "./swings.js";
 import {makeTrialCheck} from "./trialCheck.js";
 import {openTrial} from "./trialStore.js";
@@ -57,6 +57,11 @@ export function wakeReasons({pack, records, tookOver, candles}) {
     const c = pack.cards[d], was = last?.cards?.[d];
     if (cardMode(c) === "IDEAS" && was && !["BROKEN", "NO_COUNT"].includes(was.status)) out.push(c.ideas?.allDead ? "ALL_IDEAS_DEAD" : "COUNT_BROKE");
     if (c.provenByPrice && was?.status === "NOT_PROVEN") out.push("IDEA_PROVEN");
+    // Broken and no idea open: he looks again when price went 10 points past everything since the break.
+    if (cardMode(c) === "IDEAS" && last && c.broken) {
+      const all = candles.filter(x => x.t + CANDLE_MS >= Date.parse(c.broken.closeAtUtc)), old = all.filter(x => x.t + CANDLE_MS <= last.asOfMs), high = l => Math.max(...l.map(x => x.high)), low = l => Math.min(...l.map(x => x.low));
+      if (old.length && (high(all) >= high(old) + NEW_EXTREME || low(all) <= low(old) - NEW_EXTREME)) out.push("NEW_EXTREME");
+    }
     const mark = endMark(d, {records, pack, candles});
     if (mark?.provenBy && last && mark.provenBy.t + 600000 > last.asOfMs) out.push("END_PROVEN");
   }
@@ -114,7 +119,7 @@ export async function readOnce({ask, images = [], pictures = [], mayAskAgain = (
   if (state.error) return finish({...record, status: "NOT_READ", error: state.error}, dir);
   Object.assign(record, {price: state.candles.at(-1).close, contract: state.contract, listed: state.list.counts.map(({id, words, how}) => ({id, words, how})), allowed: Object.fromEntries(INTRADAY.map(d => [d, state.allowed[d].answers])), pageLength: state.page.length, pageTooLong: state.page.length > FACTS_LIMIT, cards: cardNow(state.pack)});
   if (state.tookOver?.length) record.tookOver = state.tookOver.map(({degree, words, publishFromUtc}) => ({degree, words, publishFromUtc}));
-  record.boxes = state.boxes; if (state.list.historyTooShort) record.historyTooShort = state.list.note;
+  record.boxes = state.boxes; if (state.list.historyTooShort) { record.historyTooShort = state.list.note; return finish({...record, status: "NOT_READ", error: state.list.note}, dir); }
   const system = ordersText({examples: input.examples !== false});
   let text = state.page, best = null;
   while (record.attempts < 2 && (record.attempts === 0 || mayAskAgain(record))) {

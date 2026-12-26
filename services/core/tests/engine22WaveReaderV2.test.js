@@ -59,8 +59,8 @@ test("short candle history: no crash, no made-up list, and it is said out loud",
     assert.equal(s.list.counts.length, 0);
     assert.match(s.page, /CANDLE HISTORY TOO SHORT: the count on the card starts 2026-12-21 07:30/);
   }
-  const r = await readOnce({...look(GOOD, {bars10m: upTo(GOOD).slice(-60)}), ask: says(KEEP)});
-  assert.equal(r.status, "KEPT"); assert.match(r.historyTooShort, /TOO SHORT/);
+  const ask = says(KEEP), r = await readOnce({...look(GOOD, {bars10m: upTo(GOOD).slice(-60)}), ask});
+  assert.equal(r.status, "NOT_READ"); assert.match(r.historyTooShort, /TOO SHORT/); assert.equal(ask.calls.length, 0, "nothing to pick, so nothing to pay for");
 });
 test("old candles or a closed market: no read and no cost", async () => {
   const ask = says(KEEP), now = GOOD + 3 * 3600000;
@@ -213,8 +213,15 @@ test("missing data is told after two looks and five minutes; the limit once a da
   await t({pack: calm}, 0); await t(gone(1), 1); assert.equal(p.got.length, 0); await t(gone(11), 11); await t(gone(21), 21);
   assert.deepEqual(p.got.map(x => x.title), ["Engine 22: count data missing"]);
   const spend = {stop: true, day: "2026-12-23", usd: 20.1, limitUsd: 20, reads: 90}; await t({pack: calm, spend}, 22); await t({pack: calm, spend}, 32);
-  await t({pack: pack({cards: {micro: {ideas: {allDead: true}}, submicro: {}, minute: {}}, alertsNeeded: [{kind: "ALL_IDEAS_DEAD", key: "k", text: "x"}]})}, 33);
+  await t({pack: pack({cards: {micro: {ideas: {allDead: true, setId: "s1"}}, submicro: {}, minute: {}}, alertsNeeded: [{kind: "ALL_IDEAS_DEAD", key: "k", text: "x"}]})}, 33);
   assert.deepEqual(p.got.slice(1).map(x => x.title), ["Engine 22 AI bot: daily limit", "Engine 22: Micro count broke", "Engine 22 AI bot: emergency"]);
+  await t({pack: pack({cards: {micro: {ideas: {allDead: true, setId: "s2"}}, submicro: {}, minute: {}}})}, 43); assert.equal(p.got.length, 5, "new ideas that die too are a new emergency");
+});
+
+test("counts that break on the same candle are one text; every wave size is told", async () => {
+  const dir = newDir(), p = phone(), b = pack().brokenCounts[0], three = pack({brokenCounts: ["primary", "minute", "micro", "submicro"].map(degree => ({...b, degree, key: `broken:${degree}`, text: `${degree} broke.`}))});
+  for (const m of [0, 10, 20]) await sendTexts({dir, nowMs: BROKE + m * 60000, env: ON, send: p, pack: three});
+  assert.equal(p.got.length, 1); assert.equal(p.got[0].title, "Engine 22: Primary and Minute and Micro and Submicro count broke");
 });
 
 // ---- live ----
@@ -258,6 +265,28 @@ test("live: closed market, unconfirmed or wrong contract, old candles, the limit
   const x = live({deps: {getInputs: async () => null}}); await x.reader.wake(); assert.equal(x.reader.status().lastWhy, "NO_CONTRACT");
   const z = live(); z.clock.now += 3600000; z.reader; const w = makeWaveReaderV2({env: z.env, dir: z.dir, now: () => z.clock.now, ask: z.ask, send: z.sent, log: () => {}, getCounts: () => liveAt(z.clock.now), getInputs: async () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true}}, bars: {tenMinute: []}})});
   await w.wake(); assert.equal(w.status().lastWhy, "OLD_CANDLES"); assert.equal(z.ask.calls.length, 0);
+});
+test("live: he waits until the candle has settled, looks by himself when nobody calls, and does not miss the last candle of the day", async () => {
+  const waits = []; const x = live({now: ms("2026-12-23 06:30") + 45000, env: {...ON, ENGINE22_WAVE_READER_V2: "on"}, ask: says(AFTER), deps: {wait: async t => { waits.push(t); x.clock.now += t; }}});
+  const r = await x.reader.onPicture(null); assert.deepEqual(waits, [16000]); assert.equal(r.status, "ACCEPTED", "he saw the break of this candle"); assert.match(x.sent.got[0].title, /count broke/);
+  assert.equal(x.reader.tick(), null, "this candle was looked at"); x.clock.now = ms("2026-12-23 06:40") + 100000; assert.equal(x.reader.tick(), null, "too soon"); x.clock.now += 60000; assert.ok(await x.reader.tick());
+  // The break is on the candle that closes at 15:00, when the market closes for the day.
+  const y = live({now: ms("2026-12-23 14:50") + 61000, env: ON}), bars = candles([...PATH.slice(0, 10), [7395, "2026-12-23 14:50"]], {"2026-12-23 14:50": {high: 7405, low: 7390, close: 7402}});
+  const z = makeWaveReaderV2({env: y.env, dir: newDir(), now: () => y.clock.now, ask: y.ask, send: y.sent, log: () => {}, getCounts: () => liveAt(y.clock.now), readTv: () => [], readZones: () => "", getBars10m: async () => upTo(y.clock.now, bars), getInputs: async () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true}}, bars: {tenMinute: []}})});
+  await z.wake(); const before = y.sent.got.length, calls = y.ask.calls.length; y.clock.now = ms("2026-12-23 15:00") + 61000; await z.onPicture(null);
+  assert.equal(z.status().lastWhy, "MARKET_CLOSED"); assert.equal(y.ask.calls.length, calls, "no read"); assert.equal(y.sent.got.length, before + 1); assert.match(y.sent.got.at(-1).message, /7402\.00, above 7398\.75/);
+});
+test("live: the long 10-minute history is fetched once, and a record that cannot be saved still counts for the limit", async () => {
+  let asked = 0; const x = live({now: at("2026-12-22 21:00"), dir: newDir()}), fresh = newDir();
+  const r = makeWaveReaderV2({env: {...x.env, ENGINE22_WAVE_READER_MAX_USD_PER_DAY: "0.15"}, dir: fresh, now: () => x.clock.now, ask: x.ask, send: x.sent, log: () => {}, getCounts: () => liveAt(x.clock.now), readTv: () => [], readZones: () => "", getBars10m: async () => { asked++; return upTo(x.clock.now); }, getInputs: async () => ({contract: {barContract: {code: "ESH7", basis: "FEED_ENV_OVERRIDE", live: true}}, bars: {tenMinute: upTo(x.clock.now).slice(-120).map(b => ({time: b.time, h: b.high, l: b.low, c: b.close}))}})});
+  fs.mkdirSync(path.join(fresh, "2026-12-22.jsonl")); // a folder in the way: his record cannot be written
+  for (let i = 0; i < 4; i++) { await r.wake(); x.clock.now += M10; }
+  assert.equal(asked, 1); assert.equal(x.ask.calls.length, 2, "0.10 each, stopped at 0.15"); assert.equal(r.status().lastWhy, "DAILY_LIMIT");
+});
+test("I do not know after a break: allowed, but the first time he still says why he was wrong and goes through the types", async () => {
+  const dunno = {...base, micro: {answer: "DONT_KNOW", why: "nothing fits"}, submicro: {answer: "DONT_KNOW", why: "nothing fits"}}, dir = newDir();
+  const r = await readOnce({...look(BROKE, {dir}), ask: says(dunno, {...dunno, whyWrong, startOver})}); assert.match(r.refusals[0].join(), /say why it was wrong/); assert.equal(r.status, "KEPT"); assert.match(r.hisCards.micro.text, /No count/);
+  const next = BROKE + M10, two = await readOnce({...look(next, {dir}), records: [r], ask: says(dunno)}); assert.equal(two.refusals.length, 0, "not again for the same break");
 });
 test("live: Engine 3's four wave charts are used when they are there and fresh", async () => {
   const x = live({now: at("2026-12-22 21:00")}), png = {wave4h: Buffer.from("a"), wave1h: Buffer.from("b"), wave15m: Buffer.from("c"), wave10m: Buffer.from("d")};

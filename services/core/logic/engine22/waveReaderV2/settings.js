@@ -48,6 +48,7 @@ export const TV_SIGNALS_SHOWN = 10;
 export const FACTS_LIMIT = 60000;   // characters. Nothing is ever cut: a longer page is sent whole and marked (tests fail on it)
 export const ORDERS_LIMIT = 45000;
 export const STALE_MS = 20 * 60000;  // older than this while the market is open: no read, no cost
+export const NEW_EXTREME = 10;       // points past the high or low since a break: he looks again
 export const MINUTE_IDEAS_MOST = 3;
 export const LEVELS_SHOWN = 16;      // Engine 18 levels, nearest first
 

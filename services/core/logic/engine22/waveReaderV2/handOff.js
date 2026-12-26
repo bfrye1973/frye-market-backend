@@ -81,7 +81,8 @@ export function planAnswer(answer, state) {
   if (ideasFor.length && !ideas.length) reasons.push("the count broke, so you must give one to three ideas, or say DONT_KNOW");
   if (ideasFor.length && changing.length) reasons.push("ideas for a broken count and a change of the other card cannot go together; write the ideas first");
   // Brian, 12/25: every time we are off he starts over with the charts, goes through chapter 3 type by type, and says why he was wrong.
-  if (ideasFor.length) {
+  const broke = noCount.filter(d => pack.cards[d].broken && !state.records.some(r => r.whyWrong && r.asOfMs >= Date.parse(pack.cards[d].broken.closeAtUtc))); // "I don't know" is fine, but once per break he still does the work
+  if (ideasFor.length || broke.length) {
     if (!answer.whyWrong) reasons.push("the count broke: say why it was wrong (whyWrong)");
     const said = answer.startOver.map(x => x.type), missing = START_OVER_TYPES.filter(t => !said.includes(t));
     if (missing.length) reasons.push(`the count broke: startOver must go through every type. Missing: ${missing.join(", ")}`);

@@ -58,7 +58,7 @@ const TYPES_TEXT = `The types and their rules (one broken = not this type):
 - W-X-Y 3-3-3: X stays short of the start of W, Y passes the end of W. X often gives back ${usual("X")} of W, Y is often ${usual("Y")} times W. W is a zigzag or a flat. Never a W-X-Y inside a W-X-Y.
 - W-X-Y-X-Z: the same, the second X stays short of the start of Y, and Z passes the start of Y. Rare.
 - Triangle a-b-c-d-e, three small waves in each leg. Shrinking: each leg smaller. Barrier: the same, and b and d end at about the same price. Running: b passes the start of a, then the legs shrink. Widening: each leg bigger. Legs c, d and e are often ${usual("TRIANGLE_LEG")} of the leg two before.
-- A triangle comes only in ${TRIANGLE_PLACES.filter(w => w !== "X2").map(w => `wave ${w}`).join(", ").replace(/, ([^,]*)$/, " or $1")}, and as Z. Never in wave 2, never as W, never as Y of a triple three.
+- A triangle comes only in ${TRIANGLE_PLACES.filter(w => w !== "X2").map(w => `wave ${w}`).join(", ").replace(/, ([^,]*)$/, " or $1")}. Never in wave 2, never as W, never as Y of a triple three.
 - A close past ${FLAT_B_LIMIT} times A by B: no flat is left, the count is broken.`;
 
 const SIZES = `SIZES AND BOXES
