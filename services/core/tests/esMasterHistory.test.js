@@ -26,11 +26,12 @@ function synth(days = 30, drift = 0.05) {
   return { "10m": ten, "30m": agg(1800), "1h": agg(3600), "4h": agg(14400), "1d": agg(86400) };
 }
 
-test("bands: under 50 red, 50 to under 62 yellow, 62 and up green", () => {
+test("bands (owner Dec 26 2026): under 50 red, 50 to under 60 yellow, 60 and up green", () => {
   assert.equal(esMasterBand(49.99), "RED");
   assert.equal(esMasterBand(50), "YELLOW");
-  assert.equal(esMasterBand(61.99), "YELLOW");
-  assert.equal(esMasterBand(62), "GREEN");
+  assert.equal(esMasterBand(59.99), "YELLOW");
+  assert.equal(esMasterBand(60), "GREEN");
+  assert.equal(esMasterBand(61.99), "GREEN");
   assert.equal(esMasterBand(null), null);
 });
 
