@@ -36,6 +36,7 @@ function taken(take, {list, onCard, contract}) {
 function endProblem(degree, {end, prove}, {pack, candles, standing}) {
   const card = pack.cards[degree], up = card.direction === "UP", name = `${DEGREE_NAMES[degree]}, the possible end`, t = candleOf(end.at), c = candles.find(x => x.t === t), from = card.start?.ms ?? -Infinity;
   if (!c || (up ? c.high : c.low) !== end.price) return `${name}: the candle of ${end.at} did not print ${money(end.price)} as its ${up ? "high" : "low"}`;
+  if (t < from) return `${name}: ${end.at} is before this wave started`;
   if (candles.some(x => x.t > from && (up ? x.high > end.price : x.low < end.price))) return `${name}: price went further than ${money(end.price)} in this wave`;
   if (prove.side !== (up ? "BELOW" : "ABOVE")) return `${name}: the end of a wave ${card.direction.toLowerCase()} is proven by a close ${up ? "below" : "above"} a line`;
   return standing.some(s => s.side === prove.side && s.price === prove.price) ? null : `${name}: ${money(prove.price)} is not a real ${up ? "low" : "high"} that no close has passed yet`;
@@ -60,6 +61,7 @@ function ideaOf(x, i, state) {
   if (t.why) return {why: `${where}: ${t.why}`};
   const lines = {prove: x.prove ? lineOf(x.prove, contract) : t.lines?.prove, kill: x.kill ? lineOf(x.kill, contract) : t.lines?.kill}, missing = ["prove", "kill"].filter(k => !lines[k]);
   if (missing.length) return {why: `${where}: it needs a ${missing.join(" and a ")} line on a real high or low`};
+  if (lines.prove.side === lines.kill.side) return {why: `${where}: the two lines must be on two sides of price, one ABOVE and one BELOW`};
   const found = lineFindings(lines, look, document.rolls), wrong = [...found.bad, ...found.notSwing];
   return wrong.length ? {why: `${where}: ${wrong.join("; ")}`} : {idea: {name: short(x.name, 200), change: t.change, ...lines, ...(t.id ? {listId: t.id} : {})}};
 }

@@ -13,7 +13,7 @@ export const diaryFile = dir => path.join(dir, "diary.jsonl");
 export function readDiary(dir, io = fs) {
   let text = "";
   try { text = io.readFileSync(diaryFile(dir), "utf8"); } catch { return []; }
-  return text.split("\n").flatMap(l => { try { return l.trim() ? [JSON.parse(l)] : []; } catch { return []; } });
+  return text.split("\n").filter(l => l.trim()).flatMap(l => { try { const e = JSON.parse(l); return e && typeof e === "object" && e.key ? [e] : []; } catch { return []; } });
 }
 const day = ms => azText(ms);
 /** Price against one idea: which of its two lines closed first after it was written. null = still open. */

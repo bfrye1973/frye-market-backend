@@ -64,7 +64,7 @@ const TYPES_TEXT = `The types and their rules (one broken = not this type):
 const SIZES = `SIZES AND BOXES
 - Usual sizes, a guide and never a proof: wave 2 gives back ${usual("2")} of wave 1, at least ${GUIDES["2"].least}. Wave 3 is ${usual("3")} times wave 1. Wave 4 gives back ${usual("4")} of wave 3.
 - Micro and Submicro are for small moves: no wave bigger than ${SMALL_MOVE_LIMIT} points.
-- Pullback boxes (2, 4, A, B, W, X): ${boxes("B")} of the move before. Wave 3: ${boxes("3")} times wave 1. Wave 5: ${boxes("5")} times wave 1. C, Y and Z: ${boxes("C")} times A or W.
+- Pullback boxes (2, 4, A, B, W, X): ${boxes("B")} of the move before. Wave 3: ${boxes("3")} times wave 1. Wave 5: ${boxes("5")} times wave 1. No wave 4 box goes past the end of wave 1. C, Y and Z: ${boxes("C")} times A or W.
 - A box is a place to look. It never proves an end and never breaks a count.
 - Only a finished 10-minute close breaks a line. A wick past it is a warning. Wave points are measured at the wicks.
 - The swings on your page are highs above the ${SWING_RULE.left} candles before them (or lows below them) that moved at least ${SWING_RULE.minSwingPts} points from the swing before. Smaller turns are not in the list, so "nothing to count inside" means not seen, not that it is not there.

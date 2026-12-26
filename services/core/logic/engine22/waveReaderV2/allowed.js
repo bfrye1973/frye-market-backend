@@ -24,7 +24,7 @@ export const closeSince = (line, sinceMs, candles) => candles.find(c => c.t + CA
  *  read, with the moment he first wrote it: only a close after that moment proves it. */
 export function endMark(degree, {records, pack, candles}) {
   const card = pack.cards[degree], read = lastGoodRead(records);
-  if (!read?.ends?.[degree] || read.cards?.[degree]?.countId !== card.countId || card.status !== "RUNNING" || read.ends[degree].wave !== card.wave) return null;
+  if (!read?.ends?.[degree] || read.cards?.[degree]?.countId !== card.countId || card.status !== "RUNNING" || read.ends[degree].wave !== card.wave || read.contract !== pack.contract) return null; // prices of another contract prove nothing
   const mark = read.ends[degree], up = card.direction === "UP", end = candleOf(mark.at);
   const passed = candles.find(c => c.t > end && (up ? c.high > mark.price : c.low < mark.price)) ?? null, sinceMs = mark.writtenMs ?? read.asOfMs, proof = closeSince(mark.prove, sinceMs, candles);
   return {...mark, writtenMs: sinceMs, passed: passed && {price: up ? passed.high : passed.low, t: passed.t}, provenBy: !passed && proof ? {close: proof.close, t: proof.t} : null};
@@ -32,7 +32,7 @@ export function endMark(degree, {records, pack, candles}) {
 /** The other ideas he wrote down, carried the same way, while the same counts are on the cards: OPEN, PROVEN or DEAD by the closes since. */
 export function otherIdeas({records, pack, candles}) {
   const read = lastGoodRead(records);
-  if (!read?.others?.length) return [];
+  if (!read?.others?.length || read.contract !== pack.contract) return [];
   return read.others.filter(o => Object.keys(o.change).every(d => read.cards?.[d]?.countId === pack.cards[d].countId)).map(o => {
     const sinceMs = o.writtenMs ?? read.asOfMs, proof = closeSince(o.prove, sinceMs, candles), kill = closeSince(o.kill, sinceMs, candles);
     return {...o, writtenMs: sinceMs, state: kill && (!proof || kill.t <= proof.t) ? "DEAD" : proof ? "PROVEN" : "OPEN", by: kill && (!proof || kill.t <= proof.t) ? kill.close : proof?.close ?? null};

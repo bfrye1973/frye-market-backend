@@ -5,7 +5,7 @@
 // - Written by code from the cards. The bot's own words never go to the phone.
 // - Counts that break on the same candle go together in one text.
 // - One text per thing (the key), remembered on disk before the next look, tried 3 times, never sent when it is more than 30 minutes late.
-// - The first look after the start, or after a gap of more than 30 minutes, only remembers what is there. It sends nothing.
+// - The very first look only remembers what is there. After a gap (a restart, an outage) it tells what came since the last look, and nothing older.
 import fs from "node:fs";
 import path from "node:path";
 import {DEGREE_NAMES, INTRADAY} from "../cards/waveNames.js";
@@ -22,7 +22,7 @@ function read(dir, io) {
 const save = (dir, s, io) => { try { io.mkdirSync(dir, {recursive: true}); writeFile(textsFile(dir), JSON.stringify(s), io); return true; } catch { return false; } };
 
 /** The texts this look asks for: [{key, title, message, high}]. */
-export function textsWanted({pack = null, spend = null, missing = null, seen}) {
+export function textsWanted({pack = null, spend = null, missing = null, enough = false, seen}) {
   const out = [];
   // Counts that broke on one and the same candle are one text.
   const together = new Map(), names = l => l.map(b => DEGREE_NAMES[b.degree]).join(" and ");
@@ -37,23 +37,24 @@ export function textsWanted({pack = null, spend = null, missing = null, seen}) {
   if (missing) {
     seen.missing = seen.missing?.why === missing.kind ? {...seen.missing, looks: seen.missing.looks + 1} : {why: missing.kind, sinceMs: missing.nowMs, looks: 1};
     if (seen.missing.looks >= MISSING_LOOKS && missing.nowMs - seen.missing.sinceMs >= MISSING_MS) out.push({key: `missing:${missing.kind}:${seen.missing.sinceMs}`, title: "Engine 22: count data missing", message: `The count data is missing: ${missing.text}.`, high: true});
-  } else if (pack) seen.missing = null;
+  } else if (pack && !(seen.missing?.why === "HISTORY" && !enough)) seen.missing = null; // a look at the cards alone does not say that the history is long enough
   if (spend?.stop) out.push({key: `limit:${spend.day}`, title: "Engine 22 AI bot: daily limit", message: `The AI bot stopped for today: $${spend.usd.toFixed(2)} of $${spend.limitUsd} spent, ${spend.reads} reads. He starts again tomorrow. The cards keep running.`, high: false});
   return out;
 }
 /** One look. Never throws. {sent: [key], waiting, note}. */
-export async function sendTexts({dir, nowMs, pack = null, spend = null, missing = null, env = process.env, send, io = fs, log = () => {}}) {
+export async function sendTexts({dir, nowMs, pack = null, spend = null, missing = null, enough = false, env = process.env, send, io = fs, log = () => {}}) {
   try {
     if (!textsOn(env)) return {sent: [], waiting: 0, note: "off"};
     const s = read(dir, io);
     if (!s) { log("[wave-reader-v2] the list of sent texts cannot be read; nothing is sent"); return {sent: [], waiting: 0, note: "the list of sent texts cannot be read"}; }
-    const first = s.seenMs === null || nowMs - s.seenMs > LATE_MS, wanted = textsWanted({pack, spend, missing, seen: s});
+    const wanted = textsWanted({pack, spend, missing, enough, seen: s}), before = s.seenMs;
     s.seenMs = nowMs;
     for (const t of wanted) if (!s.done[t.key] && !s.waiting.some(w => w.key === t.key)) {
-      // On a first look only what broke in the last half hour is news; the rest was there before.
-      const at = t.atUtc, news = !first || (at && nowMs - Date.parse(at) <= LATE_MS);
+      // The very first look: only a count that broke in the last half hour, and the limit of today. Later: everything that was never told, also after a gap.
+      const news = before !== null || t.key.startsWith("limit:") || (t.atUtc && nowMs - Date.parse(t.atUtc) <= LATE_MS);
       if (news) s.waiting.push({...t, sinceMs: nowMs, tries: 0}); else for (const k of [t.key, ...(t.also ?? [])]) s.done[k] = {atMs: nowMs, how: "SEEN_AT_START"};
     }
+    for (const k of [...wanted.map(t => t.key), ...(pack?.brokenCounts ?? []).map(b => b.key)]) if (s.done[k]) s.done[k].atMs = nowMs; // still true: do not forget it was told
     for (const [k, v] of Object.entries(s.done)) if (nowMs - v.atMs > KEEP_MS) delete s.done[k];
     if (!save(dir, s, io)) { log("[wave-reader-v2] the list of sent texts cannot be saved; nothing is sent"); return {sent: [], waiting: s.waiting.length, note: "the list of sent texts cannot be saved"}; }
     const sent = [];

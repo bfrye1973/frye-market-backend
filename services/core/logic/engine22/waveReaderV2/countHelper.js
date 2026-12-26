@@ -9,6 +9,7 @@ import {analyse} from "../cards/analyseCount.js";
 import {goesOnFrom} from "../cards/botGate.js";
 import {countOnCard} from "../cards/checkSave.js";
 import {azText, candleOf} from "../cards/countFile.js";
+import {insideProblems} from "../cards/insideRules.js";
 import {convertPrice} from "../cards/priceFrame.js";
 import {standingSwings} from "../cards/proofLines.js";
 import {shapeLabel} from "../cards/shapeRules.js";
@@ -54,13 +55,15 @@ function microCounts({now, mode, map, contract, find}) {
   }).sort((a, b) => a.score - b.score).flatMap(x => { const shown = shownFor(map, x, contract); return shown ? [{...x, shown: shown.moves, small: shown.small}] : []; }).slice(0, NEW_MICRO_MOST).map(({path, pattern, type, inside, score, shown, small}) => ({fresh: true, score: score + small.length * 0.5, small, count: {pattern, direction: map.swings[path[0]].type === "LOW" ? "UP" : "DOWN", points: path.map(k => pointAt(map.swings[k], contract)), parent: base.parent, ...(type ? {correction: type} : {}), shown, lastMove: moveOf(map, inside, "the Micro move before it", contract)}})));
   return out;
 }
+/** Smaller waves that break a rule themselves are never offered as the inside of a wave (the Card Builder's own check, cards/insideRules.js). */
+const withSound = (map, candles) => Object.assign(map, {sound: (pattern, path) => !insideProblems({pattern, points: path.map(i => ({price: map.swings[i].price, t: map.swings[i].t})), candles}).length});
 /** The smaller turns between two swings, as a map of their own. Remembered; null when there are none, or too many to mean anything. */
 function fineMap(map, i, j) {
   map.fine ??= new Map();
   const key = `${i}-${j}`;
   if (!map.fine.has(key)) {
     const a = map.swings[i], b = map.swings[j], {swings, candles} = findSwings({bars10m: map.bars10m, nowMs: map.nowMs, fromMs: a.t, rule: FINE_RULE}), between = swings.filter(s => s.t > a.t && s.t < b.t);
-    map.fine.set(key, between.length < 2 || between.length > FINE_MOST ? null : {...legMap([a, ...between, b], candles.filter(c => c.t <= b.t)), a: 0, b: between.length + 1});
+    map.fine.set(key, between.length < 2 || between.length > FINE_MOST ? null : withSound({...legMap([a, ...between, b], candles.filter(c => c.t <= b.t)), a: 0, b: between.length + 1}, candles));
   }
   return map.fine.get(key);
 }
@@ -133,7 +136,7 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
   if (Number.isFinite(needMs) && !(candles[0]?.t <= needMs)) return {...none(`CANDLE HISTORY TOO SHORT: the count on the card starts ${azText(needMs)} and the candles here start ${candles[0] ? azText(candles[0].t) : "nowhere"}. No list can be made. Keep the count, or say you do not know.`), historyTooShort: true};
   const all = withPoints(swings, INTRADAY.flatMap(d => (onCard[d]?.points ? pointTypes(onCard[d], contract, rolls) : [])).filter(p => candleOf(p.at) >= (candles[0]?.t ?? Infinity)));
   if (!all.length) return none("There are no swings to count yet.");
-  const map = Object.assign(legMap(all, candles), {bars10m, nowMs}), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
+  const map = withSound(Object.assign(legMap(all, candles), {bars10m, nowMs}), candles), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
   const {tries, refused} = firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs}});
   const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], have = new Set(), perSubmicro = new Map(), perMicro = new Map();
   let checked = 0;

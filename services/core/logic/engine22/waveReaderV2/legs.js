@@ -52,7 +52,8 @@ const RARE = {RUNNING_FLAT: 2, "W-X-Y-X-Z": 2, "a-b-c-d-e": 1};
 export function insideOf(map, i, j) {
   map.inside ??= new Map();
   const key = `${i}-${j}`;
-  if (!map.inside.has(key)) map.inside.set(key, ["A-B-C", "W-X-Y", "1-5"].flatMap(pattern => pathsBetween(map, i, j, PATTERNS[pattern].length - 1).map(path => ({pattern, path, score: shapeScore(map, pattern, path)}))).sort((a, b) => a.score - b.score));
+  if (!map.inside.has(key)) map.inside.set(key, ["A-B-C", "W-X-Y", "1-5"].flatMap(pattern => pathsBetween(map, i, j, PATTERNS[pattern].length - 1)
+    .filter(path => !map.sound || map.sound(pattern, path)).map(path => ({pattern, path, score: shapeScore(map, pattern, path)}))).sort((a, b) => a.score - b.score));
   return map.inside.get(key);
 }
 /** A wave has a bigger move against it than the waves beside it: then a bigger turn was left out of the count. */

@@ -9,7 +9,8 @@
 // A look waits until the candle has settled (61 seconds after its close). His own clock looks by itself when Engine 3's pictures do not come, and once
 // after the market closed, so a break on the last candle is not missed (texts only, no read).
 // One read at a time; what comes in meanwhile is read right after. At most one read per reason per candle. Any failure = the old count stays.
-import {readFileSync} from "node:fs";
+import {mkdirSync, readFileSync} from "node:fs";
+import path from "node:path";
 import {CANDLE_MS, candleStartMs, finishedCandles, SETTLE_MS} from "../cards/candles.js";
 import {ZONE_FILE} from "../cards/zones.js";
 import {globexSessionV1} from "../gate/countGateV1.js";
@@ -26,17 +27,20 @@ import {notReadable, readOnce, readRecords, trialCards, wakeReasons} from "./rea
 import {readerV2Dir, readerV2On} from "./settings.js";
 import {spending} from "./spending.js";
 import {sendTexts} from "./texts.js";
-import {liveCounts} from "./trialStore.js";
+import {liveCounts, writeFile} from "./trialStore.js";
 
 const OLD_VIEWS = {closeup5m: "5-minute close-up, last 2 hours", dashboard10m: "10-minute, about 30 hours", macro1h: "1-hour, last 5 days"};
 const NEW_VIEWS = {wave4h: "4-hour, 30 trading days", wave1h: "1-hour, 15 trading days", wave15m: "15-minute, 5 trading days", wave10m: "10-minute, 30 trading hours"};
+const CUT_OFF_USD = 0.2; // what a read that was cut off may have cost
 const ALWAYS = ["ENGINE3_WAKE"], short = e => String(e?.message ?? e).slice(0, 200);
 
-export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log = console.log, session = globexSessionV1, getInputs = async () => null, getLatestPicture = () => null, getBars1m = async () => [], getBars10m = null, wait = t => new Promise(ok => setTimeout(ok, t)),
+export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log = console.log, session = globexSessionV1, getInputs = async () => null, getLatestPicture = () => null, getBars1m = async () => [], getBars10m = null, dataMs = 30000, wait = t => new Promise(ok => setTimeout(ok, t)),
   readTv = sinceMs => readSignals({since: new Date(sinceMs).toISOString()}), readZones = () => { try { return readFileSync(ZONE_FILE, "utf8"); } catch { return ""; } }, getCounts = () => liveCounts({env}), ask = null, send = sendPushover, dir = readerV2Dir(env)} = {}) {
   const S = waveReaderSettings(env), on = readerV2On(env) && (Boolean(ask) || S.keyPresent), call = ask ?? makeAsk({apiKey: env.ANTHROPIC_API_KEY, model: S.model, effort: S.effort, timeoutMs: S.timeoutMs});
   const st = {enabled: on, looks: 0, reads: 0, skipped: {}, lastError: null, lastLookAt: null, lastWhy: null}, fired = new Map();
-  let running = false, pending = null, charts = null, latest = null, timer = null, lastBar = null, asked10m = null, unsaved = {day: null, usd: 0};
+  let running = false, pending = null, charts = null, latest = null, timer = null, lastBar = null, asked10m = null, unsaved = {day: null, usd: 0}, myClaim = null;
+  const addUnsaved = (nowMs, usd) => { unsaved = {day: azDate(nowMs), usd: (unsaved.day === azDate(nowMs) ? unsaved.usd : 0) + usd}; };
+  const running2 = c => now() - c.atMs < 2 * CANDLE_MS; // another server may still be waiting for this answer
   /** What this day cost, with what could not be written to disk: a full disk must not switch the limit off. */
   const spent = (nowMs, extraUsd = 0) => spending({dir, nowMs, env, extraUsd: extraUsd + (unsaved.day === azDate(nowMs) ? unsaved.usd : 0)});
   const skip = why => { st.skipped[why] = (st.skipped[why] ?? 0) + 1; st.lastWhy = why; return null; };
@@ -49,6 +53,11 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     const names = Object.keys(OLD_VIEWS).filter(v => m.pics.views[v]);
     return {images: picturePngs(m, env).images, charts: names.map(v => `${OLD_VIEWS[v]}${old(m.pics.asOfMs)}`), pictures: pictureNumbers(m.pics, bars1m)};
   }
+  /** A data call that fails or does not answer gives nothing back: it may never stop him for good. */
+  const inTime = (fn, none) => { let t; return Promise.race([Promise.resolve().then(fn).then(v => v ?? none), new Promise(ok => { t = setTimeout(() => ok(none), dataMs); })]).catch(() => none).finally(() => clearTimeout(t)); };
+  /** Written before every paid call: a restart, or a second server, does not pay for the same candle again, and a read that was cut off still counts. */
+  const claimFile = path.join(dir, "paying.json"), readClaim = () => { try { return JSON.parse(readFileSync(claimFile, "utf8")); } catch { return null; } };
+  const writeClaim = c => { try { mkdirSync(dir, {recursive: true}); writeFile(claimFile, JSON.stringify(c)); } catch { /* the limit in memory still holds */ } };
   async function look(triggers, m) {
     const nowMs = now(), bar = Math.floor(nowMs / CANDLE_MS), texts = x => sendTexts({dir, nowMs, env, send, log, ...x});
     st.looks++; st.lastLookAt = new Date(nowMs).toISOString();
@@ -56,7 +65,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     if (!open && !justClosed) return skip("MARKET_CLOSED");
     lastBar = bar;
     const missing = async (kind, text) => { st.lastError = text; await texts({missing: {kind, text, nowMs}}); return skip(kind); };
-    const [inputs, bars1m] = await Promise.all([Promise.resolve().then(getInputs).catch(() => null), Promise.resolve().then(getBars1m).catch(() => [])]);
+    const [inputs, bars1m] = await Promise.all([inTime(getInputs, null), inTime(getBars1m, [])]);
     const feed = inputs?.contract?.barContract, contract = feed?.code ?? null, live = getCounts();
     if (!live) return missing("COUNTS_UNREADABLE", "the counts your cards use cannot be read");
     if (!contract) return missing("NO_CONTRACT", "the live candles do not say which contract they are");
@@ -67,7 +76,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     let {candles: bars10m, note} = addCandles({dir, contract, bars10m: inputs?.bars?.tenMinute ?? [], bars1m, nowMs, fromMs: switchedMs});
     // The 1-minute history is three days. A count can be older, so the longer 10-minute history is fetched once for each contract.
     if (getBars10m && asked10m !== contract) {
-      const long = await Promise.resolve().then(getBars10m).catch(() => null);
+      const long = await inTime(getBars10m, null);
       if (long?.length) { asked10m = contract; ({candles: bars10m, note} = addCandles({dir, contract, bars10m: [...long, ...bars10m], nowMs, fromMs: switchedMs})); }
     }
     if (note) st.candleNote = note;
@@ -76,22 +85,27 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     const zonesText = readZones() ?? "", base = {dir, live, bars10m, barContract: contract, nowMs, zonesText}, cards = trialCards(base);
     if (cards.error) return missing("TRIAL_FILES", cards.error);
     const {candles} = finishedCandles(bars10m, nowMs), records = readRecords(dir, nowMs), woke = wakeReasons({pack: cards.pack, records, tookOver: cards.tookOver, candles});
+    const claim = readClaim();
+    if (claim?.open && !running2(claim)) { addUnsaved(nowMs, claim.usd); writeClaim({...claim, open: false}); }
     const spend = spent(nowMs);
     await texts({pack: cards.pack, spend});
     if (!open) return skip("MARKET_CLOSED");
-    const why = [...new Set([...woke, ...triggers])].filter(k => fired.get(k) !== bar);
+    const why = [...new Set([...woke, ...triggers])].filter(k => fired.get(k) !== bar && !(claim?.bar === bar && claim.why.includes(k)));
     if (!why.length) return skip("SAME_CANDLE");
     const due = why.some(k => k !== "TEN_MIN_CLOSE") || regularSessionAzV1(nowMs) || offHoursReadDueV1(nowMs, S.offHoursEveryMin);
     if (!due) return skip("NOT_DUE");
     if (spend.stop) return skip("DAILY_LIMIT");
     why.forEach(k => fired.set(k, bar));
     for (const [k, b] of fired) if (b < bar - 1) fired.delete(k);
+    myClaim = {bar, why: [...new Set([...(claim?.bar === bar ? claim.why : []), ...why])], atMs: nowMs, usd: CUT_OFF_USD, open: true};
+    writeClaim(myClaim);
     const pics = pictures(m, nowMs, bars1m), diary = updateDiary({dir, records, candles}), since = candleStartMs(bars10m[0]);
     const record = await readOnce({...base, ...pics, session, records, diary, triggers: why, tookOver: cards.tookOver, ask: call, story: m?.pics?.context?.story ?? [], tv: readTv(since) ?? [], levels18: inputs?.engine18Levels ?? null,
       mayAskAgain: r => !spent(nowMs, r.usd).stop});
+    writeClaim({...myClaim, open: false});
     latest = record; st.reads++; st.lastError = record.error ?? null; st.lastWhy = record.status;
-    if (record.notSaved) unsaved = {day: azDate(nowMs), usd: (unsaved.day === azDate(nowMs) ? unsaved.usd : 0) + record.usd};
-    if (record.historyTooShort) await texts({missing: {kind: "HISTORY", text: "there are not enough saved candles to measure the count on your card", nowMs}});
+    if (record.notSaved) addUnsaved(nowMs, record.usd);
+    if (record.historyTooShort) await texts({missing: {kind: "HISTORY", text: "there are not enough saved candles to measure the count on your card", nowMs}}); else if (!record.error) await texts({pack: cards.pack, enough: true});
     if (record.notSaved) log(`[wave-reader-v2] his record was not saved: ${record.notSaved}`);
     updateDiary({dir, records: [...records, record], candles});
     return record;

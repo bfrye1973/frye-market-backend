@@ -32,7 +32,7 @@ export function readRecords(dir, nowMs, {days = 4, io = fs} = {}) {
   for (let i = days - 1; i >= 0; i--) {
     let text = "";
     try { text = io.readFileSync(recordFile(dir, nowMs - i * DAY), "utf8"); } catch { continue; }
-    for (const line of text.split("\n")) if (line.trim()) try { const r = JSON.parse(line); if (r.asOfMs <= nowMs) out.push(r); } catch { /* a half written line */ }
+    for (const line of text.split("\n")) if (line.trim()) try { const r = JSON.parse(line); if (r?.asOfMs <= nowMs) out.push(r); } catch { /* a half written line */ }
   }
   return out;
 }

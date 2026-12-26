@@ -2,6 +2,7 @@
 // Submicro and Micro counts live without his yes, so nobody looks at them first and this is the last check. It is aimed at counts that are
 // nearly right: a top one candle off, a skipped higher high, a smaller wave going the wrong way, boxes that do not match.
 // For Brian's own counts the wave-end findings are only told back to the caller, never a refusal: his word wins.
+import {insideProblems} from "./insideRules.js";
 import {globexOpenAtV1} from "../gate/countGateV1.js"; // market-hours helper only
 import {CANDLE_MS, candleStartMs, SETTLE_MS} from "./candles.js";
 import {ownLineOf, ownByWave} from "./ownLine.js";
@@ -135,6 +136,12 @@ export function botFindings({count, name, doc, old, pack, oldPack, known, bars, 
   if (typeMatters(count) && !count.correction && !(count.brianPart?.points > 1)) r.push(`${name}: it must say ZIGZAG or FLAT, because that decides how far wave B may go and how many smaller waves are inside`);
   if (count.lastMove && !samePoint({...count.lastMove.to, contract: 0}, {...count.points[0], contract: 0})) r.push(`${name}: the last move does not end where ${waveText(PATTERNS[count.pattern][0])} starts`);
   if (count.lastMove && !carried && !(count.lastMove.finished && count.lastMove.inside)) r.push(`${name}: the turns inside the last move are missing, so it cannot be checked that the move was finished`);
+  // The smaller waves it shows follow the same rules as a count of their own. A move that was on file already is not asked again.
+  for (const m of [...(carried ? [] : [count.lastMove]), ...(count.shown ?? [])].filter(x => x?.finished && x.inside?.length === PATTERNS[x.finished]?.length - 1)) {
+    const turns = [m.from, ...m.inside, m.to], there = m === count.lastMove && old && !old.blank && JSON.stringify(old.lastMove ?? null) === JSON.stringify(m);
+    if (there || turns.some(p => p.price === null || slot(p) === null)) continue;
+    r.push(...insideProblems({pattern: m.finished, points: turns.map(p => ({price: convertPrice(p.price, p.contract, contract, doc.rolls), t: slot(p)})), candles: bars}).map(x => `${name}: the smaller waves from ${money(m.from.price)} to ${money(m.to.price)} are not counted right: ${x}`));
+  }
   if (count.degree === "micro") r.push(...smallerWavesMissing({count, name, known, small, show: smallHistory({doc, evalMs: nowMs, rolls: doc.rolls}, "micro", small)}));
   if (count.pattern === "1-5" && count.points.length === 1 && count.abcLookedFor !== true) r.push(`${name}: a new wave 1, and the bot did not say it looked for A-B-C first`);
   r.push(...microFindings({count, name, micro: pack.cards.micro, carried}));
