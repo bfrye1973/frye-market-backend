@@ -38,6 +38,12 @@
 - **P1 (contract 1):** the next zone's near edge (80% of the way if the midline gap is > 80 pts). **Always taken.**
 - **P2 / P3 (contracts 2 and 3):** the next zone's midline, **unless price is running hard** (section 3).
 
+## 2b. ES Master trade exits (owner Dec 27 12:46–12:49, test version)
+- **P1 (contract 1):** near edge of the next zone ahead; if that is closer than 15 pts, that zone's midline.
+- **P2 (contract 2):** midline of that zone; if running hard there (section 3), P2 moves to the near edge of the zone after.
+- **P3 (contract 3):** runner, no fixed target; rides the trail + re-entry rules (section 3b).
+- **A free runner does not block new trades** (owner 12:49 "yes lets test this out"): once P1 and P2 are taken and the runner's stop is in profit, new trades are allowed. Same-direction new trade: 2 contracts (runner + 2 = 3). Opposite-direction new trade: close the runner first, then the full size. Contract caps still apply (Engine 8 Ironbeam: 2 LIVE, 3 DEMO). Needs Engines 8 and 9 to manage a runner next to a new trade.
+
 ## 3. Running hard → ride with a trailing stop (option C)
 **Running hard** (checked when P2 is reached), LONG; mirror for SHORT: the last 30m candle closed **above the 30m 20 EMA**, and ES Master is **green**.
 
