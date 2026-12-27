@@ -2,7 +2,7 @@
 
 **Owner:** Brian. "Lock this down and write me a game plan for this new strategy. We're pretty much just updating Strategy 1 on the zone to zone strategy."
 **Status:** rules locked; **not coded**. Nothing goes live until Engine 20 has backtested it and Brian says go.
-**Unchanged:** zones, Engines 3 / 4 / 6 at the zone, the 0.25% stop, P1 / P2 / P3 targets, the 40-pt size rule, one trade at a time.
+**Unchanged:** zones, Engines 3 / 4 / 6 at the zone, the stop (**11 pts past the zone's far edge**, owner Dec 21, `logic/strategy1/strategy1Stop.js`), P1 / P2 / P3 targets, the 40-pt size rule, one trade at a time.
 
 ## 1. Two ways into a trade
 **A. Zone trade (unchanged).** Price at a zone (Engine 26) → Engine 3 GO → Engine 4 volume on the same side → Engine 6 allows.
@@ -34,16 +34,27 @@
 - **If not running hard:** take P2 / P3 at the midline, as now.
 - Start values: Engine 20 tests 40 / 80 and 60% / 70% before any change.
 
+## 3b. Test version: tight trail + re-entry (owner Dec 26 17:39: "tight stop losses … the key is to get back in and ride the wave")
+- **Tight trail** on contracts 2–3 after P1: 70% of the best profit, or just under the last 10m higher low (mirror for shorts), whichever is tighter.
+- **The move is "on"** while the ES Master line is still green (red for shorts) and no 30m candle has closed across the 30m 20 EMA.
+- **Re-entry while it's on:** after a pullback, a 10m close back across the 10m EMA10, or a zone GO (Engines 3/4/6) in the same direction. Re-entry stop: just past the pullback low/high. 40-pt size rule.
+- **Stop re-entering** when the line turns yellow/opposite or a 30m close crosses the 30m 20 EMA. **Cap: 3 re-entries per swing.**
+- Measured by: % of each big swing captured, total points, shake-outs, losses in chop. Compared with the loose trail (50% → 60% at +100 → 70% at +200, no re-entry) and option A (30m 20 EMA − 2 pts).
+
 ## 4. Before P1 (both trade types, unchanged)
-Stop 0.25% beyond the far edge of the entry zone. Breakeven once price is halfway to P1.
+Stop 11 pts past the far edge of the entry zone (owner Dec 21). Breakeven once price is halfway to P1.
 
 ## 5. OPEN: Brian to decide (recommendations shown)
 1. **Both fire against each other** (e.g. the line turns green while Engine 3 says SHORT at a zone).
    **Recommendation:** stand aside (no trade) when they disagree. When a trade is open, nothing new: one trade at a time.
 2. **Stop for an ES Master trade that fires away from a zone.**
-   **Recommendation:** 0.25% beyond the far edge of the nearest zone **behind** price (below for a long, above for a short). If that's > 40 pts, the 40-pt rule makes it 1 contract.
+   **Recommendation:** 11 pts past the far edge of the nearest zone **behind** price (below for a long, above for a short). If that's > 40 pts, the 40-pt rule makes it 1 contract.
 3. **Chop guard:** the line can flip green ↔ yellow several times in a sideways market (Dec 17 02:00–07:30 went 53–67).
    **Recommendation:** test with and without "one ES Master trade per colour change; a new one needs the line to go back to yellow / red first".
+
+## 5b. Testing (owner Dec 26 17:41: backtesting has been terrible; test live day to day)
+1. **Quick replay by Atlas** on Nov 13 → Dec 26 (the four big swings), ES Master trades only (needs only the ES Master history, zones and candles), with chart pictures per swing. Open items use the recommendations above, labelled.
+2. **Live shadow from Monday:** the new rules logged as shadow trades every 10 min next to today's PAPER (no orders), compared daily.
 
 ## 6. Game plan
 | Step | Who | What | Done when |
