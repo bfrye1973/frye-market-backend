@@ -1752,3 +1752,10 @@ Newest at the bottom. One short entry per work session.
 - Replaces the Minute (ii) DOWN / Micro B UP / Submicro C UP cards; the 7510 upper line (#1076) ends with them. Warning kept, not weakened: Micro W1 216.00 > the owner's 200-point limit. Submicro marked bot count with existing fields (callBy ENGINE22_MANAGER, callLabel, headline).
 - effectiveFromUtc is a PROVISIONAL 2026-12-28T00:00:00Z: reset to merge + ~5 min at merge; not while price is in a zone. Test `engine22Minute3Micro3Submicro5_1227.test.js`.
 - Next: engine22-reviewer on the head SHA; owner "merge #N".
+
+## 2026-12-27 14:55 AZ — Engine 22 Recorder: PR #1089 updated — Submicro now W3 UP (owner 14:43, NOT MERGED)
+- Owner 14:43 (relayed by the Engine 22 Manager, same order doc, part "CHANGE 14:45 AZ"): "Can't you just update sub micro and micro?" — the Manager read it as go and chose count B. Brian did not say B himself.
+- SUBMICRO W3 UP (Manager's pick, bot count, not proven): 7344.25 (12/22 10:30) / 7398.75 (12/22 16:10) / 7353.75 (12/22 19:30), W3 running, high so far 7499.75. Boxes 7353.75 + 54.50 ×: 7374.50 / 7381.00 / 7387.50 / 7408.25 / 7423.00 / 7442.00 — all touched; the card says all boxes are used; no W4 numbers. Wrong if a 10m close below 7353.75. The two W5 points (submicro.r1227.w3.high / w4.low) are removed. Minute W3 UP and Micro W3 UP unchanged. Decision id kept (`minute3-micro3-submicro5-20261227`).
+- Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
+- effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
+- Next: owner "merge #1089".

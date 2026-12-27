@@ -50,7 +50,7 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.r1222.w5.high", "micro.r1222.a.end", "submicro.r1222.a.end", "submicro.r1222.b.end", "micro.r1222.b.end",
   "submicro.r1223.b.end",
   "minute.r1227.w1.start", "minute.r1227.w1.end", "minute.r1227.w2.low", "micro.r1227.w1.end", "micro.r1227.w2.low",
-  "submicro.r1227.w1.end", "submicro.r1227.w2.low", "submicro.r1227.w3.high", "submicro.r1227.w4.low"];
+  "submicro.r1227.w1.end", "submicro.r1227.w2.low"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -304,11 +304,12 @@ export function microBSubmicroC1223FromUtcV1(anchors) {
 }
 // Owner 2026-12-27 11:28 / 11:47 / 12:00 AZ (relayed by the Engine 22 Manager; "perfect now u can update submicro and micro" / "Yes go ahead"):
 // MINUTE W3 UP (Brian's blue count) 6922.25 / 7276.75 / 7218.50; MICRO W3 UP inside it (Brian's black count) 7218.50 / 7434.50 / 7344.25;
-// SUBMICRO W5 UP inside Micro W3 (the Manager's pick with the AI bot's points, not Brian's labels) 7344.25 / 7398.75 / 7353.75 / 7464.50 /
-// 7440.00. Points minute.r1227.* / micro.r1227.* / submicro.r1227.* (ESH7 - 63.75 stored).
+// SUBMICRO W3 UP inside Micro W3 (changed 14:45 AZ after the owner's 14:43 "Can't you just update sub micro and micro?": the Manager's pick B,
+// not Brian's labels, not proven) 7344.25 / 7398.75 / 7353.75. Points minute.r1227.* / micro.r1227.* / submicro.r1227.* (ESH7 - 63.75 stored).
+// The decision id keeps its first name (submicro5) so nothing that already names it breaks.
 export const MINUTE3_MICRO3_SUBMICRO5_1227_DECISION_ID = "minute3-micro3-submicro5-20261227";
 export const MINUTE3_MICRO3_SUBMICRO5_1227_ROLES = ["minute.r1227.w1.start", "minute.r1227.w1.end", "minute.r1227.w2.low", "micro.r1227.w1.end",
-  "micro.r1227.w2.low", "submicro.r1227.w1.end", "submicro.r1227.w2.low", "submicro.r1227.w3.high", "submicro.r1227.w4.low"];
+  "micro.r1227.w2.low", "submicro.r1227.w1.end", "submicro.r1227.w2.low"];
 export function minute3Micro3Submicro5_1227FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE3_MICRO3_SUBMICRO5_1227_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
