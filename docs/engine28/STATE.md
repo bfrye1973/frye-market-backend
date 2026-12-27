@@ -119,3 +119,6 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 - 2026-12-03: Owner decisions Dec 1 recorded in OWNER_DECISIONS.md (#496, owner OK to merge).
 - 2026-12-07: Owner decision: wide-gap P1 threshold 90 -> 80 pts (PR #658).
 - 2026-12-09: Gear Coach recorder built (flag OFF), PR open. See the Gear Coach section.
+
+## Dec 27 2026 — Strategy 1 ES Master update (Atlas)
+- Owner locked: ES Master trade anywhere (inside or outside a zone), overrides Engines 3/4, tighter stop; colour buffer (green back to yellow <58, red back to yellow >=52); 4-part chop guard. Rule sheet: docs/strategy1/STRATEGY1_UPDATE_ES_MASTER_AND_TRAIL.md (PR #1088). Open: tight stop option, override vs Engine 3 locks, flip rule.
