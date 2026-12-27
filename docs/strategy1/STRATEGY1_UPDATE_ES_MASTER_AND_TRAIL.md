@@ -21,9 +21,9 @@
 |---|---|---|
 | yellow | green | 60 or more (same as today) |
 | green | yellow | under 58 |
-| yellow | red | under 50 (same as today) |
+| yellow | red | under 48 |
 | red | yellow | 52 or more |
-- Entries are not delayed (green still at 60, red still under 50); only going **back** needs the extra 2 pts.
+- Green still turns on at 60; red needs under 48; going **back** to yellow needs 58 / 52. Chart: Frye-Dashboard PR #382.
 - Evidence (Atlas, Dec 27): Oct 1 → Dec 24, 8,321 readings: 598 colour changes today, **316 with the buffer**. Nov 26 01:20–01:30 AZ (48.4, 49.8) stays yellow with the buffer.
 - Applies to the chart line and the ES Master trade signal.
 
