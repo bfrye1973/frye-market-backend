@@ -23,6 +23,9 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 ## ES Master line colour (owner Dec 26)
 - Green at 60 (was 62): backend #1087 (history band label) + Frye-Dashboard #380 (chart line). Display only; gear shifter, dashboard gauge and Engine 3 AI inputs unchanged. Waiting on owner merge.
 
+## Strategy 1 update (owner-locked Dec 26, not coded)
+- ES Master line entries + profit-lock trail (C). Rule sheet `docs/strategy1/STRATEGY1_UPDATE_ES_MASTER_AND_TRAIL.md`. Waiting on 3 owner answers, then Engine 20 backtest.
+
 ## Assignment queue
 | # | Developer | Assignment | Status | Issue / PR |
 |---|---|---|---|---|

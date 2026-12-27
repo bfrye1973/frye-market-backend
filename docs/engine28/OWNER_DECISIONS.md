@@ -39,3 +39,9 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 
 ## 2026-12-09 16:42 — Dec 9 stop changes reverted (owner)
 - Owner: changing the stop rules mid-stream would break the learning system. #716 (halfway -> entry zone midline) and #717 (after P1: BE until halfway P1->P2, then 30%) are reverted. Original rules are live again: halfway to P1 -> breakeven; after P1 -> stop locks 50% of the best profit right away, only tightening, never worse than breakeven.
+
+## 2026-12-26 17:37 AZ — Strategy 1 update: ES Master entries + trailing stop (OWNER-LOCKED, not coded)
+Rule sheet: `docs/strategy1/STRATEGY1_UPDATE_ES_MASTER_AND_TRAIL.md`.
+- Second entry: the ES Master line turns green (60+) → LONG, red (< 50) → SHORT; zone trades unchanged.
+- P1 always at the next zone. If running hard (30m close beyond the 30m 20 EMA + ES Master green/red) at P2, contracts 2–3 ride with a profit-lock trail: 50% → 60% at +40 → 70% at +80 (option C).
+- Open: which wins when the two disagree, the stop for an ES Master trade away from a zone, the chop guard. Backtest by Engine 20 first.
