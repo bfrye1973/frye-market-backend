@@ -1745,3 +1745,10 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-26 13:20 AZ — Atlas (Engine 28)
 - Owner: ES Master chart line turns green at 60 (was 62). Frye-Dashboard #380 (line colours) + this backend PR (history band labels). Display only; Engine 3 AI's own 50–62 share and the gear shifter (50/62/69…) unchanged.
 - Waits on owner: merge both (market closed Saturday).
+
+## 2026-12-27 12:30 AZ — Engine 22 Recorder: Minute W3 UP + Micro W3 UP + Submicro W5 UP (owner 11:28 / 11:47 / 12:00, NOT MERGED)
+- Owner (relayed by the Engine 22 Manager, order `claude/ENGINE22_TO_RECORDER_MINUTE_3_UP_ORDER_2026-12-27.md`): 11:28 "could this be the count i changed it blue is micro and and black submicro"; 11:47 "perfect now u can update submicro and micro"; 12:00 "Yes go ahead" (build only). Names: blue = MINUTE, black = MICRO (one size up, 200-point limit); Submicro = the Manager's pick with the AI bot's points, not Brian's labels.
+- Decision `minute3-micro3-submicro5-20261227` + 9 anchors `minute.r1227.*` / `micro.r1227.*` / `submicro.r1227.*` (ESH7 − 63.75 stored). MINUTE W3 UP 6922.25 / 7276.75 / 7218.50, boxes 7437.50 (touched) / 7573.00 / 7669.50 / 7792.00 / 7927.50 / 8146.50, wrong < 7218.50. MICRO W3 UP 7218.50 / 7434.50 / 7344.25, boxes 7426.75 / 7452.25 / 7477.75 (touched) / 7560.25 / 7619.00 / 7693.75, wrong < 7344.25. SUBMICRO W5 UP 7344.25 / 7398.75 / 7353.75 / 7464.50 / 7440.00, boxes 7460.75 / 7473.75 / 7494.50 (touched) / 7509.25 / 7515.25 / 7528.25, wrong < 7440.00. High so far 7499.75 (12/24 10:20). All points checked on the 10m bars.
+- Replaces the Minute (ii) DOWN / Micro B UP / Submicro C UP cards; the 7510 upper line (#1076) ends with them. Warning kept, not weakened: Micro W1 216.00 > the owner's 200-point limit. Submicro marked bot count with existing fields (callBy ENGINE22_MANAGER, callLabel, headline).
+- effectiveFromUtc is a PROVISIONAL 2026-12-28T00:00:00Z: reset to merge + ~5 min at merge; not while price is in a zone. Test `engine22Minute3Micro3Submicro5_1227.test.js`.
+- Next: engine22-reviewer on the head SHA; owner "merge #N".

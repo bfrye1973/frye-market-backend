@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1, submicroADown1222FromUtcV1, minuteIEndSubmicroSix1222FromUtcV1, microIntradayRuler1222FromUtcV1, microBSubmicroAbc1222FromUtcV1, microCSubmicroA1222FromUtcV1, microBSubmicroC1223FromUtcV1, countLine7510_1224FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, minuteITied1219FromUtcV1, submicroADown1222FromUtcV1, minuteIEndSubmicroSix1222FromUtcV1, microIntradayRuler1222FromUtcV1, microBSubmicroAbc1222FromUtcV1, microCSubmicroA1222FromUtcV1, microBSubmicroC1223FromUtcV1, countLine7510_1224FromUtcV1, minute3Micro3Submicro5_1227FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -3108,6 +3108,160 @@ export function applyCountLine7510_1224V1(cards, dec, t) {
   }
   return out;
 }
+// Owner 12/27 11:28 / 11:47 / 12:00 AZ (decision minute3-micro3-submicro5-20261227; "could this be the count i changed it blue is micro
+// and and black submicro" / "perfect now u can update submicro and micro" / "Yes go ahead", relayed by the Engine 22 Manager, who named
+// blue = MINUTE and black = MICRO, one size up for the owner's 200-point limit). Three cards, one ruler each, every point an anchor:
+// 1. MINUTE W3 UP (blue): W1 minute.r1227.w1.start -> w1.end, W2 -> w2.low, W3 running. Boxes = W1 x ratio from the W2 end
+//    (0.618 / 1 / 1.272 / 1.618 / 2 / 2.618; Minute is not capped at 1.618). Wrong if a 10m close below the W2 end.
+// 2. MICRO W3 UP inside Minute W3 (black): W1 minute.r1227.w2.low -> micro.r1227.w1.end, W2 -> micro.r1227.w2.low, W3 running. Boxes =
+//    W1 x ratio from the W2 end (0.382 / 0.5 / 0.618 / 1 / 1.272 / 1.618; cap 1.618). Wrong if a 10m close below the W2 end.
+// 3. SUBMICRO W5 UP inside Micro W3 (the Manager's pick with the AI bot's points, NOT the owner's labels: callBy ENGINE22_MANAGER +
+//    callLabel BOT COUNT): W1 micro.r1227.w2.low -> submicro.r1227.w1.end, W2, W3, W4 -> submicro.r1227.w4.low, W5 running. Boxes = W1 x
+//    ratio from the W4 end (0.382 / 0.618 / 1 / 1.272 / 1.382 / 1.618). Wrong if a 10m close below the W4 end.
+// Only while the live 12/22-12/24 cards are in force (Minute (ii) DOWN, Micro B UP, Submicro C UP); they end here, with the 7510 line.
+// minute3Micro3Submicro5_1227: true -> the touch block in applyOwnerPriceTouchesV1 (highs touch boxes / raise the high so far; a 10m close
+// below the wrong-if = count void). Fail closed (all three unchanged) on a missing / out-of-order point, a broken P1 rule (W2 below the W1
+// start, W3 not past the W1 end, Submicro W4 into W1, W3 the shortest), rulers not matching the anchors, more than six boxes, a Micro /
+// Submicro ratio above 1.618, a box equal to another card's box, or a child ruler not smaller than its parent.
+export const MINUTE_W3_UP_1227_STAGE = "MINUTE_W3_UP_RUNNING_1227";
+export const MICRO_W3_UP_1227_STAGE = "MICRO_W3_UP_IN_MINUTE_W3_1227";
+export const SUBMICRO_W5_UP_1227_STAGE = "SUBMICRO_W5_UP_IN_MICRO_W3_1227";
+export const MINUTE3_MICRO3_SUBMICRO5_1227_ID = "minute3-micro3-submicro5-20261227";
+export function applyMinute3Micro3Submicro5_1227V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const nc = cards.minute, mc = cards.micro, sc = cards.submicro;
+  if (!(nc?.stage === MINUTE_II_1219_STAGE && mc?.stage === MICRO_B_UP_1223_STAGE && sc?.stage === SUBMICRO_C_UP_IN_MICRO_B_1223_STAGE)) return cards;
+  const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const barMs = az => Date.parse(`${String(az ?? "").replace(" ", "T")}:00-07:00`);
+  const ptMs = a => barMs(`${a?.dateAz ?? ""} ${String(a?.timeAz ?? "").padStart(5, "0")}`);
+  const n0 = g("minute.r1227.w1.start"), n1 = g("minute.r1227.w1.end"), n2 = g("minute.r1227.w2.low");
+  const m1 = g("micro.r1227.w1.end"), m2 = g("micro.r1227.w2.low");
+  const s1 = g("submicro.r1227.w1.end"), s2 = g("submicro.r1227.w2.low"), s3 = g("submicro.r1227.w3.high"), s4 = g("submicro.r1227.w4.low");
+  const seq = [n0, n1, n2, m1, m2, s1, s2, s3, s4];
+  if (!seq.every(ok)) return cards;
+  const ts = seq.map(ptMs);
+  if (!ts.every(Number.isFinite) || ts.some((x, i) => i > 0 && !(ts[i - 1] < x))) return cards;
+  // P1: W2 never past the W1 start; W3 past the W1 end; Submicro W4 never into W1; W3 not the shortest of W1 / W3 (Submicro, both known).
+  if (!(n0.price < n2.price && n2.price < n1.price)) return cards;
+  if (!(n2.price < m2.price && m2.price < m1.price)) return cards;
+  if (!(m2.price < s2.price && s2.price < s1.price && s1.price < s3.price && s1.price < s4.price && s4.price < s3.price)) return cards;
+  const L = (a, b) => tick(b.price - a.price);
+  const Ln = L(n0, n1), Lm = L(n2, m1), Ls = L(m2, s1), Ls3 = L(s2, s3);
+  if (!(Ls3 > Ls)) return cards;
+  const k = dec.rollCoefficient, R = dec.rulers ?? {};
+  if (!Number.isFinite(k)) return cards;
+  const rulerOk = (r, deg, from, to, proj, len) => r && r.degree === deg && tick(r.fromEsh7 - k) === from.price && tick(r.toEsh7 - k) === to.price
+    && tick(r.projectFromEsh7 - k) === proj.price && tick(r.lengthPts) === len;
+  if (!rulerOk(R.minute, "minute", n0, n1, n2, Ln) || !rulerOk(R.micro, "micro", n2, m1, m2, Lm) || !rulerOk(R.submicro, "submicro", m2, s1, s4, Ls)) return cards;
+  if (!(Lm < Ln && Ls < Lm)) return cards; // P3 (4): each child ruler smaller than its parent's
+  const ratiosOf = (r, cap) => {
+    const x = Array.isArray(r.ratios) ? r.ratios.map(Number) : [];
+    return x.length && x.length <= 6 && x.every(v => Number.isFinite(v) && v > 0 && (cap === null || v <= cap)) ? x : null;
+  };
+  const rn = ratiosOf(R.minute, null), rm = ratiosOf(R.micro, 1.618), rs = ratiosOf(R.submicro, 1.618);
+  if (!rn || !rm || !rs) return cards;
+  const box = (deg, pre, W, from, len, r, what) => {
+    const price = tick(from.price + len * r);
+    return { key: `${pre}.${r}`, ratio: r, label: r.toFixed(3), price, status: "WATCH", provisional: true, touchEvidenceAvailable: false,
+      touchEvidenceType: null, levelType: `${deg.toUpperCase()}_${W}_PROJECTION_OF_W1_FROM_${what}`, cConfirms: null,
+      displayLabel: `${W} = W1 × ${r.toFixed(3)} from the ${what} end ${f2(from.price)}${r === 1 ? ` (${W} = W1)` : ""}` };
+  };
+  const nL = rn.map(r => box("minute", "minute3", "W3", n2, Ln, r, "W2"));
+  const mL = rm.map(r => box("micro", "micro3", "W3", m2, Lm, r, "W2"));
+  const sL = rs.map(r => box("submicro", "submicro5", "W5", s4, Ls, r, "W4"));
+  const nP = new Set(nL.map(l => l.price)), mP = new Set(mL.map(l => l.price));
+  if (mL.some(l => nP.has(l.price)) || sL.some(l => nP.has(l.price) || mP.has(l.price))) return cards;
+  const recorded = (deg, levels, floorMs) => {
+    const out = levels.map(l => ({ ...l }));
+    for (const rt of Array.isArray(dec.recordedTouches) ? dec.recordedTouches : []) {
+      if (rt?.degree !== deg) continue;
+      const startMs = barMs(rt.barStartAz), hi = Number(rt.high), i = out.findIndex(l => l.key === rt.key);
+      if (i < 0 || !Number.isFinite(startMs) || !Number.isFinite(hi) || hi < out[i].price || startMs + 600000 > dec.fromMs || !(startMs > floorMs)) continue;
+      const iso = new Date(startMs + 600000).toISOString();
+      out[i] = { ...out[i], status: "TOUCHED", touchedAt: iso, touchedAtUtc: iso, touchBarStartUtc: new Date(startMs).toISOString(), touchEvidenceAvailable: true,
+        touchEvidenceType: "RECORDED_10M_BAR", touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: hi, recorded: true } };
+    }
+    return out;
+  };
+  const recordedHigh = (deg, W, floorMs) => {
+    const rh = (Array.isArray(dec.recordedHighSoFar) ? dec.recordedHighSoFar : []).find(x => x?.degree === deg), ms = barMs(rh?.barStartAz);
+    if (!rh || !Number.isFinite(ms) || !Number.isFinite(Number(rh.high)) || ms + 600000 > dec.fromMs || !(ms > floorMs)) return null;
+    const az = String(rh.barStartAz).split(" ");
+    return { price: Number(rh.high), dateAz: az[0], timeAz: az[1], source: "RECORDED_10M_BAR", label: `${W} high so far ${f2(Number(rh.high))}` };
+  };
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const calls = dec.cardCalls ?? {};
+  const pub = deg => ({ ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] },
+    publishFromUtc: dec.publishUtc ?? dec.fromUtc, publishedAtUtc: dec.publishUtc ?? dec.fromUtc,
+    callBy: calls[deg]?.callBy ?? dec.callBy ?? "ENGINE22_RECORDER", callStatus: dec.callStatus ?? "CANDIDATE", ...(calls[deg]?.label ? { callLabel: calls[deg].label } : {}), ownerDirected: true });
+  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false, minute3Micro3Submicro5_1227: true };
+  const warn = deg => (dec.warnings ?? []).filter(w => w?.degree === deg);
+  const wrong = (price, ruleId, what) => ({ price, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(price)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId,
+    label: `WRONG IF a 10m close below ${f2(price)} (${what}): count wrong, owner recounts (alert; not a stop)` });
+  const leg = (n, dir, a, b, st = "COMPLETE") => ({ wave: n, mark: `W${n}`, direction: dir, from: at(a), to: b ? at(b) : null, ...(b ? { length: L(dir === "UP" ? a : b, dir === "UP" ? b : a) } : {}), status: st });
+  const view = c => ({ stage: c.stage, activeWave: c.activeWave ?? null, direction: c.direction ?? null, levels: (c.levels ?? []).map(l => l.price), untilUtc: dec.fromUtc });
+  const lbl = (r, txt) => `measured from ${f2(r[0].price)} → ${f2(r[1].price)}, ${f2(tick(r[1].price - r[0].price))} pts, ${txt}; projected from ${f2(r[2].price)}`;
+  // 1. MINUTE
+  const nRuler = lbl([n0, n1, n2], "Minute W1"), nWrong = wrong(n2.price, "MINUTE_W3_BELOW_W2_END", "the W2 end = the W3 start"), nHigh = recordedHigh("minute", "W3", ts[2]);
+  const minute = { degree: "minute", activeWave: "W3", direction: "UP", stage: MINUTE_W3_UP_1227_STAGE, status: "MINUTE_W3_UP_DEVELOPING",
+    headline: `MINUTE W3 UP — running from the W2 end ${f2(n2.price)}; W1 ${f2(n0.price)} -> ${f2(n1.price)} (${f2(Ln)}), W2 -> ${f2(n2.price)} (owner's blue count)`,
+    parentDegree: "minor", parentWave: "W1", parentLabel: "Minor 1 UP", parentConfirmed: false,
+    w1: { low: at(n0), high: at(n1), length: Ln }, w2Low: { ...at(n2), publishFromUtc: dec.publishUtc ?? dec.fromUtc },
+    waves: [leg(1, "UP", n0, n1), leg(2, "DOWN", n1, n2), leg(3, "UP", n2, null, "DEVELOPING"),
+      { wave: 4, mark: "W4", direction: "DOWN", from: null, to: null, status: "NEXT" }],
+    ruler: { degree: "minute", from: at(n0), to: at(n1), length: Ln, projectedFrom: at(n2), contract: R.minute.contract ?? null, label: nRuler, ruleId: "WAVE_RULES_P3_INTRADAY_RULER" },
+    rulerLabel: nRuler, fibMethod: "MINUTE_W3_EQUALS_W1_FROM_W2", fibSource: "engine22.minute3Micro3Submicro5_1227",
+    levelsLabel: `MINUTE W3 UP — W1 × ratio FROM the W2 end ${f2(n2.price)} — ${nRuler}`,
+    levels: recorded("minute", nL, ts[2]), ...(nHigh ? { highSoFar: nHigh } : {}),
+    invalidation: nWrong, mustHold: nWrong, w3WrongIf: nWrong, readerInvalidation: nWrong, killRule: nc.killRule,
+    structuralReference: n2.price, structuralReferenceLabel: nWrong.label,
+    expectedNext: { active: true, after: "W3 ENDS", wave: "W4", direction: "DOWN", label: "W4 DOWN after W3 (display only; no numbers until W3 ends)" },
+    next: { status: "AFTER_W3", label: "NEXT: W4 DOWN after W3 — not started; no numbers until W3 ends",
+      rows: [{ wave: "W4", mark: "W4", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "W4 DOWN after W3 (display only)", levels: [] }], levels: [] },
+    endedLines: [{ price: nc.w1NotDone?.price ?? null, type: nc.w1NotDone?.type ?? null, ruleId: nc.w1NotDone?.ruleId ?? null, status: "ENDED_WITH_OLD_COUNT", endedAtUtc: dec.fromUtc,
+      endedBy: dec.id, counted: false, label: "the old Minute (ii) / Micro B upper line (count-line-7510-20261224) ended with the old count" }],
+    previousView: view(nc), supersedes: { stage: nc.stage }, ...pub("minute"), ...common };
+  // 2. MICRO
+  const mRuler = lbl([n2, m1, m2], "Micro W1 (inside Minute W3)"), mWrong = wrong(m2.price, "MICRO_W3_BELOW_W2_END", "the W2 end = the W3 start"), mHigh = recordedHigh("micro", "W3", ts[4]);
+  const micro = { degree: "micro", activeWave: "W3", direction: "UP", stage: MICRO_W3_UP_1227_STAGE, status: "MICRO_W3_UP_DEVELOPING",
+    headline: `MICRO W3 UP — inside Minute W3; running from the W2 end ${f2(m2.price)}; W1 ${f2(n2.price)} -> ${f2(m1.price)} (${f2(Lm)}), W2 -> ${f2(m2.price)} (owner's black count)`,
+    parentDegree: "minute", parentWave: "W3", parentLabel: `MINUTE W3 UP — from ${f2(n2.price)}`, parentConfirmed: false,
+    w1: { low: at(n2), high: at(m1), length: Lm }, w2Low: { ...at(m2), publishFromUtc: dec.publishUtc ?? dec.fromUtc },
+    waves: [leg(1, "UP", n2, m1), leg(2, "DOWN", m1, m2), leg(3, "UP", m2, null, "DEVELOPING"),
+      { wave: 4, mark: "W4", direction: "DOWN", from: null, to: null, status: "NEXT" }],
+    ruler: { degree: "micro", from: at(n2), to: at(m1), length: Lm, projectedFrom: at(m2), contract: R.micro.contract ?? null, label: mRuler, ruleId: "WAVE_RULES_P3_INTRADAY_RULER" },
+    rulerLabel: mRuler, fibMethod: "MICRO_W3_EQUALS_W1_FROM_W2", fibSource: "engine22.minute3Micro3Submicro5_1227",
+    levelsLabel: `MICRO W3 UP — W1 × ratio FROM the W2 end ${f2(m2.price)} — ${mRuler}`,
+    levels: recorded("micro", mL, ts[4]), ...(mHigh ? { highSoFar: mHigh } : {}),
+    invalidation: mWrong, mustHold: mWrong, w3WrongIf: mWrong, readerInvalidation: mWrong, killRule: mc.killRule,
+    structuralReference: m2.price, structuralReferenceLabel: mWrong.label,
+    w4Limit: { price: m1.price, type: "CLOSE_BELOW", timeframe: "10m", status: "NOT_ACTIVE_UNTIL_W4", label: `later: Micro W4 may not close below the W1 end ${f2(m1.price)} (P1; display only until W4 starts)` },
+    expectedNext: { active: true, after: "W3 ENDS", wave: "W4", direction: "DOWN", label: `W4 DOWN after W3 (display only; no numbers until W3 ends; W4 may not close below ${f2(m1.price)})` },
+    next: { status: "AFTER_W3", label: "NEXT: W4 DOWN after W3 — not started; no numbers until W3 ends",
+      rows: [{ wave: "W4", mark: "W4", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "W4 DOWN after W3 (display only)", levels: [] }], levels: [] },
+    ...(warn("micro").length ? { warnings: warn("micro") } : {}),
+    previousView: view(mc), supersedes: { stage: mc.stage }, ...pub("micro"), ...common };
+  // 3. SUBMICRO
+  const sRuler = lbl([m2, s1, s4], "Submicro W1 (inside Micro W3)"), sWrong = wrong(s4.price, "SUBMICRO_W5_BELOW_W4_END", "the W4 end = the W5 start"), sHigh = recordedHigh("submicro", "W5", ts[8]);
+  const submicro = { degree: "submicro", activeWave: "W5", direction: "UP", stage: SUBMICRO_W5_UP_1227_STAGE, status: "SUBMICRO_W5_UP_DEVELOPING",
+    headline: `SUBMICRO W5 UP — inside Micro W3; from the W4 end ${f2(s4.price)} (BOT COUNT — Manager's pick, not proven)`,
+    parentDegree: "micro", parentWave: "W3", parentLabel: `MICRO W3 UP — from ${f2(m2.price)}`, parentConfirmed: false,
+    w1: { low: at(m2), high: at(s1), length: Ls }, w2Low: at(s2), w3High: at(s3), w4Low: { ...at(s4), publishFromUtc: dec.publishUtc ?? dec.fromUtc },
+    waves: [leg(1, "UP", m2, s1), leg(2, "DOWN", s1, s2), leg(3, "UP", s2, s3), leg(4, "DOWN", s3, s4), leg(5, "UP", s4, null, "DEVELOPING"),
+      { wave: "A", mark: "A", direction: "DOWN", from: null, to: null, status: "NEXT", label: "A DOWN after W5 ends (no numbers)" }],
+    ruler: { degree: "submicro", from: at(m2), to: at(s1), length: Ls, projectedFrom: at(s4), contract: R.submicro.contract ?? null, label: sRuler, ruleId: "WAVE_RULES_P3_INTRADAY_RULER" },
+    rulerLabel: sRuler, fibMethod: "SUBMICRO_W5_EQUALS_W1_FROM_W4", fibSource: "engine22.minute3Micro3Submicro5_1227",
+    levelsLabel: `SUBMICRO W5 UP — W1 × ratio FROM the W4 end ${f2(s4.price)} — ${sRuler}`,
+    levels: recorded("submicro", sL, ts[8]), ...(sHigh ? { highSoFar: sHigh } : {}),
+    invalidation: sWrong, mustHold: sWrong, w5WrongIf: sWrong, readerInvalidation: sWrong, killRule: sc.killRule,
+    structuralReference: s4.price, structuralReferenceLabel: sWrong.label,
+    expectedNext: { active: true, after: "W5 ENDS", wave: "A", direction: "DOWN", label: "A DOWN after W5 ends; Micro W3 may end with it (display only; no numbers until W5 ends)" },
+    next: { status: "AFTER_W5", label: "NEXT: A DOWN after W5 — not started; no numbers until W5 ends",
+      rows: [{ wave: "A", mark: "A", direction: "DOWN", status: "NOT_STARTED", displayOnly: true, label: "A DOWN after W5 (display only)", levels: [] }], levels: [] },
+    ...(warn("submicro").length ? { warnings: warn("submicro") } : {}),
+    previousView: view(sc), supersedes: { stage: sc.stage }, ...pub("submicro"), ...common };
+  return { ...cards, minute, micro, submicro };
+}
 // Owner 12/23 07:59 AZ (decision micro-b-submicro-c-20261223; "Yes, you are correct. Price ran to 7413. It tried to to talk more
 // liquidity", relayed by the Engine 22 Manager, to "drop #1067 and build Micro B still going up instead"): the 12/22 Micro C DOWN /
 // Submicro A DOWN cards from 7398.75 went void (12/23 06:20 AZ 10m close 7400.25 ESH7). Micro B is still running UP from the A end.
@@ -3381,7 +3535,10 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/23 07:59 AZ ("Yes, you are correct. Price ran to 7413..."): Micro B UP still running from 7344.25; Submicro C UP from 7353.75.
   const recount17 = recount16 ? applyMicroBSubmicroC1223V1(recount16, card, microBSubmicroC1223FromUtcV1(anchors), t) : null;
   // Owner 12/24 09:43 AZ ("Make that line 7510 ..."): Minute (ii) / Micro B count wrong only on a 10m close above 7510.00 ESH7.
-  const recount = recount17 ? applyCountLine7510_1224V1(recount17, countLine7510_1224FromUtcV1(anchors), t) : null;
+  const recount18 = recount17 ? applyCountLine7510_1224V1(recount17, countLine7510_1224FromUtcV1(anchors), t) : null;
+  // Owner 12/27 11:28-12:00 AZ ("perfect now u can update submicro and micro" / "Yes go ahead"): Minute W3 UP (blue), Micro W3 UP (black),
+  // Submicro W5 UP (Manager's pick); replaces the Minute (ii) / Micro B / Submicro C cards and ends the 7510 line.
+  const recount = recount18 ? applyMinute3Micro3Submicro5_1227V1(recount18, card, minute3Micro3Submicro5_1227FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
