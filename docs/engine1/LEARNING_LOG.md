@@ -2,6 +2,18 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-28 (Mon) — Learner run 13
+- Flat/down day: session 7441–7498 (open 7488.5, 20:50Z close 7481.25; −9 on Dec 24's ~7490). Zones visited: 7470–7510 only (overnight, RTH). 7390–7428 not reached (low 7441). Measures: whole-zone fight (rule 2, `midlineError.js`), closed 10m closes + 5m turns, graded after the close; no 10m/5m band defense on any visit.
+- 7470–7510 (mid 7490), from above 23:00–01:20Z: open bar wick 7498 (only midline touch of the day), closes slid 7480 → 7468–7475 on the bottom edge — fight 7473.6, err −16.4. 01:20–07:10Z parked on the edge/buffer (closes 7463.75–7476) — fight 7470.9, err −19.1. Left down 07:10Z.
+- From below, RTH: open bar spiked 7467.5 (2.5 under 7470), fell to 7441; 15:10–18:20Z highs stopped 7470–7470.75 four times (15:10, 16:50, 17:20Z), closes 7454–7470 — fight 7470.6, err −19.4 (7470 = ceiling). 18:20Z broke in; 18:20–21:00Z closes 7473–7483.5, high 7485.5 — fight 7479.6, err −10.4. Close bar dipped to 7471 (1 inside the edge), closed 7481.25.
+- Midline error today: avg 16.3 over 4 scored visits (worst day since Dec 8; target ≤ 3). Running average: 11.0 over 58 visits (Dec 24: 3.8, Dec 23: 11.4, Dec 22: 9.5, Dec 21: 6.7, Dec 18: 8.6, Dec 17: 12.4, Dec 16: 12.0, Dec 15: 11.3, Dec 14: 13.0, Dec 11: 13.2, Dec 10: 7.6, Dec 9: 10.1, Dec 8: 16.7, Dec 7: 5.3).
+- Trades at zones: no Strategy 1 PAPER trade today (journal; last trade Dec 22, +$385).
+- Zone file / Analyst calls: no Analyst KEEP/ADJUST runs logged since Dec 15; file unchanged. Lesson 7 vs file mismatch (7188.75–7230 vs 7186–7226) still open.
+- A3 check: close bar 20:50Z (~95k, ~5× the afternoon bars) low 7471, no poke past the 7470 bottom edge — 7th session in a row with none. A4 check: counter-case — 7500 (10 over the midline) not fought; all fights in the lower half. A5 check: +1 (RTH-open drop stopped 7441, 13 above 7428, outside its 5.7 buffer).
+- Watch from Dec 24 (7500 ceiling inside 7470–7510): not tested (open-bar wick 7498 only). Still 1 visit.
+- New auto lesson A7: 7470–7510 — the 7470 bottom edge, not the midline, was the fight line from both sides (floor overnight, ceiling RTH); 4 visits same side ≥ 5 (rule 3's count met). Counter-case Dec 24 +3.8. Nudge suggestion is the owner's call.
+- Not a lesson (rule 7, owner to decide): parked in the 7428–7470 gap again (07:10–15:10Z and 15:40–18:20Z, closes 7444–7466; 4th session in a row in a gap).
+
 ## 2026-12-25 (Fri, Christmas) — Learner run 12
 - CME holiday, market closed (last ES bar Dec 24 18:10Z). No zone visits, no trades, nothing graded. Running average unchanged: 10.6 over 54 visits. No new auto lesson.
 

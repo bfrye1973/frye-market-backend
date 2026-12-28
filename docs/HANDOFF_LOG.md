@@ -1759,3 +1759,9 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
 - effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
 - Next: owner "merge #1089".
+
+## 2026-12-28 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 28 (flat/down, −9; 7441–7498). Only 7470–7510 visited: overnight held on the 7470 bottom edge from above (−16.4, −19.1), RTH capped at 7470 from below (−19.4), then broke in 18:20Z (−10.4). Midline 7490 touched only by the open-bar wick. Day avg 16.3; running 11.0 over 58 visits.
+- New auto lesson A7 (7470–7510: bottom edge = fight line from both sides; rule-3 count met; one day, counter-case Dec 24) — pending owner review. No trades; no Analyst runs; zones file unchanged.
+- Merge held: Engine 26 showed price in 7470–7510 (GO) at run time (no merges while price is at a zone). Merge when it shows WAIT.
+- Still for the owner: review A1–A7; gap parking (rule 7, 4th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
