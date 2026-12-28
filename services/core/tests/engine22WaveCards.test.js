@@ -415,6 +415,16 @@ test("the live count file passes every check, every count in it, and agrees with
   const same = doc.rolls.find(r => r.from === roll.fromContract && r.to === roll.toContract);
   assert.deepEqual([same.points, same.feedSwitchUtc], [roll.coefficient, roll.barFeedSwitchUtc]);
 });
+test("the Minute, Micro and Submicro counts to start from are the ones on the live cards, and Brian's words are not on the bot's pick", () => {
+  const read = f => JSON.parse(fs.readFileSync(new URL(`../data/engine22/${f}`, import.meta.url), "utf8")), doc = read("wave-counts.json");
+  const live = read("owner-anchors.json").policyDecisions.find(d => d.id === "minute3-micro3-submicro5-20261227");
+  for (const d of ["minute", "micro", "submicro"]) {
+    const {count, problem, refused} = countInForce(doc, d, Date.parse("2026-12-28T00:00:00Z")), r = live.rulers[d];
+    assert.deepEqual([problem, refused, count.publishFromUtc], [null, [], live.effectiveFromUtc], d);
+    assert.deepEqual(count.points.map(p => [p.price, p.contract, p.at]), [[r.fromEsh7, "ESH7", r.fromAz], [r.toEsh7, "ESH7", r.toAz], [r.projectFromEsh7, "ESH7", r.projectFromAz]], d);
+    assert.equal(count.madeBy, d === "submicro" ? "bot" : "owner", d);
+  }
+});
 test("no typed prices, contracts or dates in the card code: a recount is data", () => {
   const dir = new URL("../logic/engine22/cards/", import.meta.url);
   for (const name of fs.readdirSync(dir)) {

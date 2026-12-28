@@ -611,6 +611,66 @@
     "degree": "micro",
     "wave": "C"
    }
+  },
+  {
+   "id": "minute-20261227",
+   "degree": "minute",
+   "madeBy": "owner",
+   "words": "perfect now u can update submicro and micro",
+   "saidAz": "2026-12-27 11:47",
+   "source": "minute3-micro3-submicro5-20261227 (PR #1089; blue on Brian's 3-hour chart)",
+   "publishFromUtc": "2026-12-27T22:55:00Z",
+   "pattern": "1-5",
+   "direction": "UP",
+   "points": [
+    {"price": 6922.25, "contract": "ESH7", "at": "2026-12-15 18:40"},
+    {"price": 7276.75, "contract": "ESH7", "at": "2026-12-17 14:00"},
+    {"price": 7218.5, "contract": "ESH7", "at": "2026-12-17 19:40"}
+   ],
+   "parent": {
+    "degree": "minor",
+    "wave": "1"
+   }
+  },
+  {
+   "id": "micro-20261227",
+   "degree": "micro",
+   "madeBy": "owner",
+   "words": "perfect now u can update submicro and micro",
+   "saidAz": "2026-12-27 11:47",
+   "source": "minute3-micro3-submicro5-20261227 (PR #1089; black on Brian's 3-hour chart)",
+   "publishFromUtc": "2026-12-27T22:55:00Z",
+   "pattern": "1-5",
+   "direction": "UP",
+   "points": [
+    {"price": 7218.5, "contract": "ESH7", "at": "2026-12-17 19:40"},
+    {"price": 7434.5, "contract": "ESH7", "at": "2026-12-21 07:30"},
+    {"price": 7344.25, "contract": "ESH7", "at": "2026-12-22 10:30"}
+   ],
+   "parent": {
+    "degree": "minute",
+    "wave": "3"
+   }
+  },
+  {
+   "id": "submicro-20261227",
+   "degree": "submicro",
+   "madeBy": "bot",
+   "replaces": "submicro-20261222c",
+   "reason": "Engine 22 Manager's pick of 12/27 (count B), not Brian's labels and not proven. Same count as the live card (PR #1089).",
+   "source": "minute3-micro3-submicro5-20261227 (PR #1089)",
+   "publishFromUtc": "2026-12-27T22:55:00Z",
+   "pattern": "1-5",
+   "direction": "UP",
+   "points": [
+    {"price": 7344.25, "contract": "ESH7", "at": "2026-12-22 10:30"},
+    {"price": 7398.75, "contract": "ESH7", "at": "2026-12-22 16:10"},
+    {"price": 7353.75, "contract": "ESH7", "at": "2026-12-22 19:30"}
+   ],
+   "parent": {
+    "degree": "micro",
+    "wave": "3"
+   }
   }
  ],
  "ideas": []

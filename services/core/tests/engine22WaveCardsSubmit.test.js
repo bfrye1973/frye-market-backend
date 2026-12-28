@@ -57,12 +57,15 @@ const STILL = {name: "Micro B is still going up", prove: line(7406.5, "ABOVE"), 
 const FORCE = {micro: "micro-20261222c", submicro: "submicro-20261222c"};
 const ideas = (list, o = {}) => ({author: "bot", who: "wave reader", reason: "10m close 7400.25 above 7398.75", status: "NOT_PROVEN", replaces: FORCE, ideas: list, ...o});
 const owner = o => ({author: "owner", who: "test", words: "iam liking idea 2", saidAz: "2026-12-23 06:53", status: "CURRENT", replaces: FORCE, counts: {micro: ABC, submicro: SUB_C}, ...o});
+// These tests play the morning of 12/23, so they begin from the counts that were on file that night. Counts entered later would lie in the future.
+const SEED_1223 = () => { const d = JSON.parse(fs.readFileSync(COUNT_FILE, "utf8")); return {...d, counts: d.counts.filter(c => c.publishFromUtc < "2026-12-23T12:00:00Z")}; };
 function setup(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22submit-")), storePath = path.join(dir, "counts.json"), memoryPath = path.join(dir, "memory.json");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22submit-")), storePath = path.join(dir, "counts.json"), memoryPath = path.join(dir, "memory.json"), seedPath = path.join(dir, "seed-1223.json");
+  fs.writeFileSync(seedPath, JSON.stringify(SEED_1223()));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true})); forgetProcessMemory();
   const all = candles();
   // The counts are started once, just after last night's count went in. Every test begins on a server that is already running.
-  const START = ms("2026-12-23 05:00"), begun = startCounts({storePath, memoryPath, words: "start", bars10m: upTo(all, START), barContract: "ESH7", nowMs: START});
+  const START = ms("2026-12-23 05:00"), begun = startCounts({storePath, memoryPath, seedPath, words: "start", bars10m: upTo(all, START), barContract: "ESH7", nowMs: START});
   assert.equal(begun.reasons, undefined);
   const send = (submission, now = NOW, bars = all, o = {}) => submitCount({submission, bars10m: upTo(bars, now), barContract: "ESH7", nowMs: now, storePath, memoryPath, ...o});
   const show = (now = NOW, bars = all, o = {}) => runWaveCardsShadow({env: {ENGINE22_CARD_BUILDER_SHADOW: "on"}, bars10m: upTo(bars, now), barContract: "ESH7", evaluationTimeMs: now, nowMs: now, storePath, memoryPath, ...o});
