@@ -107,6 +107,21 @@ function ownerAnchorsSection(ownerAnchors) {
   }
 }
 
+// The response carries the anchors still in use, not the whole history: every card update adds anchors and retires others, so the full
+// list grew to two thirds of the size cap and on 12/28 the whole read was refused (RESPONSE_TOO_LARGE, about 14:20 AZ). Sent: every
+// Primary / Intermediate / Minor anchor and the newest MAX_ANCHORS_SENT of the rest, file order kept, retired (SUPERSEDED) ones left out.
+// Only the response is shorter: the events, the cursor and the digest still use the full list, so a retired anchor is still
+// reported as OWNER_ANCHOR_CHANGED.
+export const MAX_ANCHORS_SENT = 40;
+const BIG_DEGREES = new Set(["primary", "intermediate", "minor"]);
+export function anchorsInUse(section) {
+  if (!Array.isArray(section?.anchors)) return section;
+  const live = section.anchors.filter(a => a?.status !== "SUPERSEDED"), small = live.filter(a => !BIG_DEGREES.has(a?.degree));
+  const kept = new Set(small.slice(-MAX_ANCHORS_SENT)), anchors = live.filter(a => BIG_DEGREES.has(a?.degree) || kept.has(a));
+  if (anchors.length === section.anchors.length) return section;
+  return { ...section, anchors, anchorsLeftOut: { retired: section.anchors.length - live.length, older: live.length - anchors.length } };
+}
+
 const slimAnchor = a => ({ label: a?.label ?? null, price: num(a?.price), type: a?.type ?? null, timeAz: a?.timeAz ?? null });
 const slimInv = i => (i ? { price: num(i.price), side: i.side ?? null, rule: i.rule ?? null, kind: i.kind ?? null } : null);
 function scannerSection(shadow, targetsCap = 8) {
@@ -1019,7 +1034,7 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         asOf: state.asOf, asOfAz: state.asOfAz, snapshotAgeSec: ageSec, strategyId: state.strategyId,
         ...(stale ? { stale: true, staleReason: stale } : {}),
         contract: state.contract, currentPrice: state.currentPrice,
-        ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
+        ownerAnchors: anchorsInUse(state.ownerAnchors), scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
         engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
         amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         priceAction: state.priceAction ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },

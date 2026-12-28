@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { buildEngine22ScannerShadowV1 } from "../logic/engine22/scanner/buildEngine22ScannerShadowV1.js";
 import { loadOwnerAnchors } from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {
-  extractWaveReadState, buildWaveReadInputsResponse, decodeCursor, parseStrictIso, EVENT_TYPES, MAX_RESPONSE_BYTES, MAX_CURSOR_CHARS, WAVE_READ_INPUTS_SCHEMA,
+  extractWaveReadState, buildWaveReadInputsResponse, decodeCursor, parseStrictIso, EVENT_TYPES, MAX_RESPONSE_BYTES, MAX_CURSOR_CHARS, WAVE_READ_INPUTS_SCHEMA, anchorsInUse, MAX_ANCHORS_SENT,
 } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import { createWaveReadInputsHandler } from "../logic/engine22/readInputs/waveReadInputsHandlerV1.js";
 
@@ -449,4 +449,38 @@ test("M9: impossible dates and times in since are rejected (round trip)", () => 
   }
   assert.equal(parseStrictIso("2028-02-29T10:00:00Z"), Date.parse("2028-02-29T10:00:00Z"));
   assert.equal(parseStrictIso("2026-11-30T10:00:00.5-07:00"), Date.parse("2026-11-30T17:00:00.5Z"));
+});
+
+// ---------- 12/28: the anchor history grew until the whole read was refused (RESPONSE_TOO_LARGE) ----------
+const history = n => ({ ...ANCHORS, anchors: Array.from({ length: n }, (_, i) => ({ id: `old-card-anchor-with-a-long-id-${i}`, degree: i % 50 === 0 ? "minor" : i % 2 ? "submicro" : "micro",
+  wave: `Submicro W${i % 5 + 1} end = the start of the next wave (owner chart, 10m bar low) number ${i}`, cardRole: `submicro.r${i}.w2.low`, price: 7000 + i / 4, dateAz: "2026-12-01", timeAz: "07:30",
+  basis: "OWNER_CHART_10M_WICK", status: i % 2 === 0 ? "SUPERSEDED" : "OWNER_APPROVED", decisionDate: "2026-12-01", sourceId: `OWNER_20261201_SOME_LONG_SOURCE_NAME_${i}` })) });
+test("a long anchor history never gets the read refused, and nothing else is cut for it", () => {
+  for (const n of [138, 300, 1500]) {
+    const r = build({ anchors: history(n) });
+    assert.equal(r.status, "OK", `${n}: ${r.reason}`);
+    assert.equal(r.trimmed, undefined, `${n}: ${r.trimmed}`);
+    assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
+    assert.equal(r.ownerAnchors.anchors.length, Math.min(MAX_ANCHORS_SENT, n / 2));
+    assert.equal(r.ownerAnchors.anchorsLeftOut.retired, n / 2);
+  }
+});
+test("anchors in use: retired ones out, every bigger-degree one and the newest small ones in, file order kept; the AI reader's list is the same as before", () => {
+  const all = Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, degree: i < 3 ? ["primary", "intermediate", "minor"][i] : "micro", status: i % 3 === 2 && i > 3 ? "SUPERSEDED" : i % 7 ? "OWNER_APPROVED" : "CANDIDATE", flags: { superseded: i % 3 === 2 && i > 3 } }));
+  const out = anchorsInUse({ status: "OK", digest: "d", anchors: all }), forAi = list => list.filter(a => !a.flags.superseded).slice(-25).map(a => a.id);
+  assert.deepEqual(out.anchors.slice(0, 3).map(a => a.id), ["x0", "x1", "x2"]);
+  assert.equal(out.anchors.length, 3 + MAX_ANCHORS_SENT);
+  assert.ok(out.anchors.every(a => a.status !== "SUPERSEDED"));
+  assert.deepEqual(forAi(out.anchors), forAi(all));
+  assert.equal(all.length, 200, "the cached state is not changed");
+  const short = { status: "OK", anchors: all.slice(0, 5) };
+  assert.equal(anchorsInUse(short), short, "nothing to leave out: the same section");
+  assert.equal(anchorsInUse(undefined), undefined);
+});
+test("a retired anchor is still reported once as changed, and the digest still covers the full list", () => {
+  const before = build(), after = { ...ANCHORS, anchors: [ANCHORS.anchors[0], { ...ANCHORS.anchors[1], status: "SUPERSEDED" }] };
+  const r = build({ anchors: after }, { cursor: before.cursor.nextCursor });
+  assert.deepEqual(r.events.filter(e => e.type === "OWNER_ANCHOR_CHANGED").map(e => [e.anchorId, e.status]), [["a2", "SUPERSEDED"]]);
+  assert.deepEqual(r.ownerAnchors.anchors.map(a => a.id), ["a1"]);
+  assert.notEqual(r.ownerAnchors.digest, before.ownerAnchors.digest);
 });
