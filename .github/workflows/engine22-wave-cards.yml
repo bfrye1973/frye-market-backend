@@ -11,6 +11,7 @@ on:
       - "services/core/data/es-smz-manual-zones.txt"
       - "services/core/tests/engine22WaveCards*.test.js"
       - "services/core/tests/engine22WaveReaderV2*.test.js"
+      - "services/core/tests/engine22BotCardsLive.test.js"
       - "services/core/routes/engine22WaveReaderV2.js"
       - ".github/workflows/engine22-wave-cards.yml"
   workflow_dispatch:
@@ -26,4 +27,4 @@ jobs:
           node-version: "22"
       - run: npm install --no-save --no-package-lock
       # By pattern, so a new card or Wave Reader V2 test file can never be left out.
-      - run: node --test services/core/tests/engine22WaveCards*.test.js services/core/tests/engine22WaveReaderV2*.test.js services/core/tests/engine22CardReadersGuard.test.js
+      - run: node --test services/core/tests/engine22WaveCards*.test.js services/core/tests/engine22WaveReaderV2*.test.js services/core/tests/engine22BotCardsLive.test.js services/core/tests/engine22CardReadersGuard.test.js
