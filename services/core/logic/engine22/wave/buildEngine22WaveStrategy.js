@@ -48,6 +48,8 @@ import { applyOwnerPriceTouchesV1 } from "./applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition/evaluateOwnerTransitionsV1.js";
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {cardShadowOn, runWaveCardsShadow} from "../cards/runWaveCardsShadow.js";
+import {applyBotCards, botCardsLiveOn, onlyBotCardsDown} from "../cards/liveCards.js";
+import {readerV2Dir, trialPaths} from "../waveReaderV2/settings.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
@@ -1995,6 +1997,7 @@ export function buildEngine22WaveStrategy(input = {}) {
   let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
   let standDown = null; // P16: set only for ES futures (owner layer evaluated)
   let countHealth = null; // E1 (owner 12/15): card health, separate from the gate
+  let botCards = null; // the bot's Submicro and Micro on the live cards: stays null unless ENGINE22_BOT_CARDS_LIVE is "on"
   let waveCardsShadow = null; // new card builder, side by side only: stays null unless ENGINE22_CARD_BUILDER_SHADOW is "on"
   let twoLaneCards = null; // owner 12/22: OWNER lane + BOT lane on the Micro / Submicro cards (evidence only; never the gate)
 
@@ -2039,6 +2042,13 @@ export function buildEngine22WaveStrategy(input = {}) {
     });
     // Roll: guard flags (only on a mismatch) and the Micro/Submicro display translation (only from the
     // display switch on; OFF until the owner approves). Before the switch both return the input unchanged.
+    // Brian 12/28: the bot's Submicro and Micro counts on the live cards (ENGINE22_BOT_CARDS_LIVE, off = the same object). Before the chart prices, the gate
+    // and the readers, so all of them see one card.
+    if (botCardsLiveOn(input?.env ?? process.env)) {
+      const botDir = readerV2Dir(input?.env ?? process.env);
+      ({currentWavelength, botCards} = applyBotCards({currentWavelength, env:input?.env ?? process.env, dir:botDir, paths:trialPaths(botDir), chartCandles10m:context.barsByTf?.["10m"] ?? [],
+        guard:contractGuard, currentPrice:context.currentPrice, evaluationTimeMs:rollEvaluationMs, nowMs:input?.nowMs ?? Date.now()}));
+    }
     currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
     if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
@@ -2052,6 +2062,7 @@ export function buildEngine22WaveStrategy(input = {}) {
       storePath:defaultCountGateStorePath(transitionStorePath),
       nowMs:input?.nowMs ?? Date.now(),
       contractGuard,
+      ...(botCards?.notUsable?.length ? {extraUnknown:botCards.notUsable.map(d => `BOT_COUNT_NOT_USABLE:${d}`)} : {}),
     });
     // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only, one alert per transition id. Runs on
     // every snapshot (the Render cron POSTs run-all-engines every 3 min, so alerts fire with nobody watching): status changes of the
@@ -2086,7 +2097,7 @@ export function buildEngine22WaveStrategy(input = {}) {
       twoLaneCards = {schema:"engine22.twoLaneCards.v1", available:false, reason:`TWO_LANE_ERROR: ${error?.message || error}`};
     }
     {
-      const cwForAlerts = currentWavelength, sdForAlerts = standDown;
+      const cwForAlerts = currentWavelength, sdForAlerts = onlyBotCardsDown({botCards, countGate, countHealth}) ? null : standDown;
       dispatchTransitionAlertsV1({
         laneEvents:botLaneAlertEventsV1(twoLaneCards),
         ownerTransitions:cwForAlerts?.ownerTransitions ?? null,
@@ -2484,6 +2495,7 @@ export function buildEngine22WaveStrategy(input = {}) {
     // E1 count health (owner 12/15): ALIVE / AT_RISK / DEAD per card; drives owner contact, never trade permission.
     ...(countHealth ? {countHealth} : {}),
     ...(waveCardsShadow ? {waveCardsShadow} : {}),
+    ...(botCards ? {botCards} : {}),
     // Read-only source-authoritative anchor packet for Engine2. No trading authority.
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,

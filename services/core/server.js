@@ -300,7 +300,7 @@ const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLat
 setWaveReaderForInputs(engine22WaveReader);
 setAiReadSourceV1(() => (waveReaderEnabled() ? engine22WaveReader.latestSummary?.() ?? null : null)); // owner 12/22: beside the bot lane, never instead
 app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowledge[/images] (open); POST images needs ENGINE22_KNOWLEDGE_OWNER_KEY
-// Wave Reader V2: the new AI bot on his own trial files, beside the old one. Off unless ENGINE22_WAVE_READER_V2=on. Never trades, never changes a live card.
+// Wave Reader V2: the new AI bot on his own trial files, beside the old one. Off unless ENGINE22_WAVE_READER_V2=on. Never trades. He reaches the live Submicro and Micro cards only with ENGINE22_BOT_CARDS_LIVE=on (cards/liveCards.js).
 const engine22WaveReaderV2 = makeWaveReaderV2({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
   getBars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [], getBars10m: () => engine3PictureJob?.deps?.fetchBars?.("10m", 2000) ?? [] });
 app.use("/api/v1", makeEngine22WaveReaderV2Router({ reader: engine22WaveReaderV2 })); // GET /api/v1/engine22/wave-reader-v2/* — read only

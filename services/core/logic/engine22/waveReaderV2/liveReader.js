@@ -1,5 +1,6 @@
-// Engine 22 Wave Reader V2, live. OFF unless ENGINE22_WAVE_READER_V2 is "on" and there is an API key. Trial only: his counts go into his own trial
-// files. The live cards, the count gate, orders and permissions are never touched, and nobody waits for him.
+// Engine 22 Wave Reader V2, live. OFF unless ENGINE22_WAVE_READER_V2 is "on" and there is an API key. His counts go into his own
+// files. He never writes a live card, the count gate, an order or a permission, and nobody waits for him. With ENGINE22_BOT_CARDS_LIVE "on" the live
+// Submicro and Micro cards are built from those files (cards/liveCards.js).
 //
 // One look after every 10-minute close (Engine 3's picture job calls onPicture), and one when Engine 3 wakes him:
 //   market closed -> nothing. Candles missing, old, or of another contract -> no read, no cost, and a note of it (a text when it lasts).

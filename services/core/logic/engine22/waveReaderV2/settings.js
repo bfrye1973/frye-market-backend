@@ -1,6 +1,6 @@
 // Engine 22 Wave Reader V2 (group 2, the AI bot): every setting and every guide number, in one place.
-// OFF unless ENGINE22_WAVE_READER_V2 is "on". It counts Submicro and Micro on its own trial files. It never touches the live cards, the live
-// counts, a trade or a permission. Model, effort, daily limits and off-hours pace are the old reader's own settings (waveReader/switches.js).
+// OFF unless ENGINE22_WAVE_READER_V2 is "on". It counts Submicro and Micro on its own trial files. It never touches a trade or a
+// permission. His counts reach the live cards only with ENGINE22_BOT_CARDS_LIVE "on" (cards/liveCards.js), which reads them there. Model, effort, daily limits and off-hours pace are the old reader's own settings (waveReader/switches.js).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
