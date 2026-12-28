@@ -1,6 +1,6 @@
 # Strategy 1 — Combined: ES Master line + Engines 3 & 4 at the zone
 
-**RULE SHEET v2 — Dec 27 2026, 18:00 AZ. Written by Atlas (Engine 28) for Brian, to be read by the Engine 3 Lead and checked by Sentinel (independent reviewer).**
+**RULE SHEET v3 — Dec 27 2026, 18:05 AZ. Written by Atlas (Engine 28) for Brian; read by the Engine 3 Lead (5 fixes taken in v3); checked by Sentinel (independent reviewer).**
 **Status:** not approved yet. **No code until Brian approves.** Items marked **OPEN** are Brian's decisions; the default shown is only what a replay uses until he decides.
 
 All times are **Arizona time**. Shorts are written out; **longs are the exact mirror** (green instead of red, above instead of below, high instead of low).
@@ -51,12 +51,13 @@ A short starts at a 30m close when **all five** are true at that close:
 
 **Rule 5. Below the 10 EMA** at that 30m close (rule 2).
 
-**Rule 6. Engine 3 shows GO SHORT** at that 30m close. "Shows GO" means Engine 3's GO is still valid at that moment under Engine 3's own rules (its locks included).
+**Rule 6. Engine 3 allows a short entry now:** at that 30m close, Engine 3's `call` = SHORT **and** `entryOk` = true. (A GO can still be active while a lock blocks a new entry right now, e.g. price too close to the far edge — then `entryOk` = false and there is no trade.) Engine 3's own locks apply here, including at least 10 pts to the far edge and Brian's Dec 23 rule "shorts only after the top has ended".
 
 **Rule 7. Engine 4 confirms sellers** at that 30m close, under Engine 4's own rules.
 
 **Rule 8. Then: short 3 contracts** at that 30m close price.
 - If rules 3, 4 and 5 are true but Engine 3 or 4 is not → **no trade**. Check again at the next 30m close.
+- **Zone trades will be rare, on purpose.** Rule 3 (a 30m close across the midline) and Engine 3 (its own midline read on 10m take + hold, plus its locks) must **both** agree. That is the extra confirmation Brian asked for in sideways markets. Nobody may "fix" this later by dropping one of them without Brian's OK.
 
 ---
 
@@ -93,7 +94,7 @@ A short starts at a 30m close when **all five** are true at that close:
 - **OPEN Q1:** a flip stop can be far (Dec 16: 69.75 pts).
 
 **Rule 16. How the stop is hit:**
-- Checked on every 10m candle. For a short: the candle's high reaches the stop → all open contracts are out **at the stop price**.
+- Checked on **every 10m candle**, not only at 30m closes. For a short: the candle's high reaches the stop → all open contracts are out **at the stop price**.
 - If a 10m candle **opens beyond the stop** (a gap), they are out **at that open price**.
 - If the stop and a profit target are both reached in the same 10m candle, **the stop counts** (the cautious choice).
 
@@ -136,15 +137,18 @@ A short starts at a 30m close when **all five** are true at that close:
 
 **Rule 23. One trade at a time.** When the trade has ended, look for the next one at the next 30m close with Parts 3 and 4.
 
-**Rule 24. The order things are checked at each 30m close:**
-1. the stop and the targets on the last 10m candle (rules 16, 19, 20);
+**Rule 24. The order at each 30m close.** Stops, sell-2 and runner targets (rules 16, 19, 20) are checked on **every 10m candle** all the time. This rule only sets the order when a 30m close happens:
+1. the stop and the targets on the 10m candle that just closed (rules 16, 19, 20);
 2. a flip (rules 9–11);
 3. "running" (rule 18);
 4. if no trade is open: a zone entry (Part 3).
 
 **Rule 25. After a halt or the weekend**, the first candles count like any others. A gap past the stop → out at the open (rule 16); a gap past the 10 EMA → sell 2 at the open (rule 19).
 
-**Rule 26. Missing data:** if the ES Master reading, the 10 EMA, or Engine 3 / Engine 4 is missing or stale at a 30m close → **no new trade** at that close. An open trade keeps its stop and exits.
+**Rule 26. Missing data:**
+- ES Master reading or the 10 EMA missing or stale at a 30m close → **no new trade of either kind** at that close.
+- Engine 3 or Engine 4 missing or stale → **no zone entry** (Part 3) at that close. Flips (Part 4) do not use Engines 3/4, so they are not blocked by this — unless Brian answers Q2 = (a).
+- An open trade always keeps its stop and exits.
 
 **Rule 27. Line turns yellow while in a trade:** nothing happens (**OPEN Q9**: Brian's Dec 25 idea "yellow exit = yellow plus a close through the 20 EMA").
 
@@ -164,8 +168,8 @@ A short starts at a 30m close when **all five** are true at that close:
 
 | # | Question | Default until he decides |
 |---|---|---|
-| Q1 | Size: always 3, or the 40-point rule (stop > 40 → 1 contract)? Flip stops can be ~70 pts | 3, marked |
-| Q2 | Engine 6 only allows trades with an Engine 3 GO + Engine 4 volume, and nothing may override it. Flips have neither. (a) flips also need Engines 3 and 4, or (b) the Engine 6 team builds a separate permission path for flips | replay: no Engine 6 check, marked |
+| Q1 | Size: always 3, or the 40-point rule (stop > 40 → 1 contract)? Flip stops can be ~70 pts (≈ $1,050 with 3 MES, over the $600 max loss). Engine 3 Lead: keep the 40-point rule | 3, marked |
+| Q2 | (Engine 3 Lead: Q2/Q3 are the big ones — flips without Engines 3/4 and their locks can make the same kind of unconfirmed entry outside a zone that hurt on Dec 16.) Engine 6 only allows trades with an Engine 3 GO + Engine 4 volume, and nothing may override it. Flips have neither. (a) flips also need Engines 3 and 4, or (b) the Engine 6 team builds a separate permission path for flips | replay: no Engine 6 check, marked |
 | Q3 | Do Engine 3's locks also stop flips: Engine 22 kill (owner-locked), end of wave 5, 1h 10 EMA run? | no, marked |
 | Q4 | Do these exits replace today's Strategy 1 exits for these trades? | yes |
 | Q5 | At the 10 EMA touch: sell 2 and keep a runner, or close all 3? | sell 2 |
@@ -193,12 +197,14 @@ A short starts at a 30m close when **all five** are true at that close:
 | Fri 7:30 / 8:00 AM | Closes above 7,206 → armed again | 3 |
 | Fri 8:30 AM | Close 7,201.75 below 7,206 → **short 3 at 7,201.75**, stop 7,237 | 3–8, 14 |
 | Sun 4:00 PM | Market opens 7,086.75, above the 10 EMA (~7,062) → **2 out at the open, +115 each** | 19, 25 |
-| (runner) | Target midline 7,011 not reached; stopped at 7,237 Mon 7:00 AM → **−35.25** (depends on Q8) | 20 |
+| (runner) | Target midline 7,011 not reached; stopped at 7,237 Mon 7:00 AM → **−35.25** after the 2 sold made +115 each. Q8 decides this. | 20 |
 
 ## Part 12 — How it is built and checked
 1. Brian answers Part 10 and approves this sheet (the Engine 3 Lead reads it too).
 2. Atlas codes only these rules; every line of code carries its rule number.
 3. Atlas checks Nov 19–22, Dec 9–10 and Dec 16–18 trade by trade against this sheet, with chart pictures.
 4. Sentinel (independent, did not write it) checks the script and every trade against this sheet. Nothing goes to the chart until it passes.
-5. Replay limit: Engines 3 v8 and 4 v8 have records only from Dec 21. Before that, Engine 3 is approximated and Engine 4 is missing; every trade says which.
+5. Replay limits, written on every replayed trade:
+   - Engines 3 v8 and 4 v8 have records only from Dec 21. Before that, Engine 3 is approximated and Engine 4 is missing.
+   - The ES Master history is a **rebuild**, not the readings the live dashboard showed at the time. They can differ (Engine 3 Lead's check: Dec 16, 6:00 AM — live 28.05, rebuilt 42.94). The live shadow uses the real live readings.
 6. Brian checks the chart; then live shadow next to PAPER with the real Engines 3 and 4.
