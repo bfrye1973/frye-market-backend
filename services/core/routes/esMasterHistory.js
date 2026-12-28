@@ -176,7 +176,7 @@ router.get("/", async (req, res) => {
       ok: rows.length > 0,
       version: ES_MASTER_HISTORY_VERSION,
       authority: "DISPLAY_ONLY",
-      bands: { RED: "under 50", YELLOW: "50 to under 62", GREEN: "62 and up" },
+      bands: { RED: "under 50", YELLOW: "50 to under 60", GREEN: "60 and up" },
       stepSec: TF_SEC["10m"],
       from: new Date(fromSec * 1000).toISOString(),
       lastTime: rows.length ? new Date(rows[rows.length - 1].time * 1000).toISOString() : null,
