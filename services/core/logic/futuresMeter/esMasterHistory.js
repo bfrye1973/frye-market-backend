@@ -74,8 +74,12 @@ function countAtOrBefore(bars, t) {
   return lo;
 }
 
-/** ES Master as the live route would have shown it at time t (seconds). */
-export function esMasterAt(barsByTf, t) {
+/**
+ * ES Master as the live route would have shown it at time t (seconds).
+ * closedOnly (ES Master Signal, owner Dec 27 2026): the 30m / 1h / 4h / daily parts use only candles
+ * that have closed by t; the candle still forming is left out instead of being built from 10m bars.
+ */
+export function esMasterAt(barsByTf, t, { closedOnly = false } = {}) {
   const ten = barsByTf["10m"] || [];
   const n10 = countAtOrBefore(ten, t - TF_SEC["10m"]); // 10m bars completed by t
   const windows = {};
@@ -89,7 +93,10 @@ export function esMasterAt(barsByTf, t) {
       const bars = barsByTf[tf] || [];
       const i = countAtOrBefore(bars, t);
       const last = bars[i - 1];
-      if (last && last.time + TF_SEC[tf] > t) {
+      const closed = closedOnly === true || (Array.isArray(closedOnly) && closedOnly.includes(tf));
+      if (last && last.time + TF_SEC[tf] > t && closed) {
+        win = bars.slice(Math.max(0, i - 1 - limit), i - 1);
+      } else if (last && last.time + TF_SEC[tf] > t) {
         win = bars.slice(Math.max(0, i - 1 - limit), i - 1);
         const parts = [];
         for (let k = n10 - 1; k >= 0 && ten[k].time >= last.time; k -= 1) parts.unshift(ten[k]);

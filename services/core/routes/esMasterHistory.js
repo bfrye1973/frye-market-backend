@@ -2,6 +2,8 @@
 //
 // GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Jun 23 2026
 // GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
+// GET /api/v1/futures/es-master-history/signal     ES Master Signal (shadow, owner Dec 27 2026): closed candles
+//                                                   only + 3-reading average (logic/futuresMeter/esMasterSignal.js)
 //
 // For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it. The Engine 3 AI bot (shadow,
 // changes no trade) reads it as a fact (owner Dec 21 19:39).
@@ -19,6 +21,7 @@ import {
   normalizeBars,
   TF_SEC,
 } from "../logic/futuresMeter/esMasterHistory.js";
+import { buildEsMasterSignalRawAsync, ES_MASTER_SIGNAL_VERSION, smoothSignal } from "../logic/futuresMeter/esMasterSignal.js";
 import { contractChain, fetchPlan, fullOfTicker, stitchContinuous, WARMUP_DAYS } from "../logic/futuresMeter/esContinuousBars.js";
 
 const router = express.Router();
@@ -33,20 +36,25 @@ function cacheFile(env = process.env) {
   return base ? path.join(base, "es-master", "history-10m.json") : null;
 }
 
-function readCache(file) {
+function signalCacheFile(env = process.env) {
+  const base = String(env.REPLAY_DATA_DIR || "").trim();
+  return base ? path.join(base, "es-master", "signal-10m.json") : null;
+}
+
+function readCache(file, version = ES_MASTER_HISTORY_VERSION) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    return j?.version === ES_MASTER_HISTORY_VERSION && Array.isArray(j.rows) ? j.rows : null;
+    return j?.version === version && Array.isArray(j.rows) ? j.rows : null;
   } catch {
     return null;
   }
 }
 
-function writeCache(file, rows) {
+function writeCache(file, rows, version = ES_MASTER_HISTORY_VERSION) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ version: ES_MASTER_HISTORY_VERSION, savedAt: new Date().toISOString(), rows }));
+    fs.writeFileSync(tmp, JSON.stringify({ version, savedAt: new Date().toISOString(), rows }));
     fs.renameSync(tmp, file);
   } catch {}
 }
@@ -130,7 +138,7 @@ async function loadBars(env = process.env) {
   return { bars, coveredFromSec, contracts: { chain: chain.map((c) => c.ticker), rolls, shifts, failures } };
 }
 
-const state = { rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null };
+const state = { rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null, signalRaw: null, signalError: null };
 
 async function refresh(env = process.env) {
   if (state.building) return state.building;
@@ -151,6 +159,19 @@ async function refresh(env = process.env) {
       state.builtAt = Date.now();
       state.error = null;
       if (fresh.length && file && !partial) writeCache(file, state.rows);
+      // ES Master Signal (shadow): built after the master rows, from the same bars; its own cache.
+      try {
+        const sfile = signalCacheFile(env);
+        if (!state.signalRaw && sfile) state.signalRaw = readCache(sfile, ES_MASTER_SIGNAL_VERSION);
+        const shave = partial ? [] : state.signalRaw || [];
+        const safter = shave.length ? shave[shave.length - 1].time : -Infinity;
+        const sfresh = await buildEsMasterSignalRawAsync(bars, { fromSec: coveredFromSec, after: safter });
+        state.signalRaw = [...shave, ...sfresh];
+        state.signalError = null;
+        if (sfresh.length && sfile && !partial) writeCache(sfile, state.signalRaw, ES_MASTER_SIGNAL_VERSION);
+      } catch (err) {
+        state.signalError = err?.message || String(err);
+      }
     } catch (err) {
       state.error = err?.message || String(err);
     } finally {
@@ -187,6 +208,33 @@ router.get("/", async (req, res) => {
       coveredFrom: state.coveredFrom,
       partial: state.partial,
       error: rows.length ? state.error : state.error || (state.building ? "BUILDING" : "NO_ROWS"),
+      rows,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+router.get("/signal", async (req, res) => {
+  try {
+    if (!state.rows || Date.now() - state.builtAt > REFRESH_MS) {
+      const p = refresh();
+      if (!state.signalRaw) await Promise.race([p, new Promise((r) => setTimeout(r, 20000))]);
+    }
+    const fromReq = Date.parse(String(req.query.from || ""));
+    const fromSec = Number.isFinite(fromReq) ? Math.max(FROM_SEC, Math.floor(fromReq / 1000)) : FROM_SEC;
+    const rows = smoothSignal(state.signalRaw || []).filter((r) => r.time >= fromSec);
+    res.set("Cache-Control", "no-store");
+    res.json({
+      ok: rows.length > 0,
+      version: ES_MASTER_SIGNAL_VERSION,
+      authority: "DISPLAY_ONLY_SHADOW",
+      how: "ES Master formula with closed 30m/1h/4h/daily candles only; signal = average of the last 3 readings (30 min).",
+      stepSec: TF_SEC["10m"],
+      from: new Date(fromSec * 1000).toISOString(),
+      lastTime: rows.length ? new Date(rows[rows.length - 1].time * 1000).toISOString() : null,
+      count: rows.length,
+      error: rows.length ? state.signalError : state.signalError || (state.building ? "BUILDING" : "NO_ROWS"),
       rows,
     });
   } catch (err) {
