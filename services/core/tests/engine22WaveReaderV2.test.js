@@ -26,6 +26,7 @@ import {minutesToOpen, notReadable, prepareRead, readOnce, readRecords} from "..
 import {ordersText} from "../logic/engine22/waveReaderV2/rulebook.js";
 import {FACTS_LIMIT, ORDERS_LIMIT, START_OVER_TYPES, WHY_WRONG} from "../logic/engine22/waveReaderV2/settings.js";
 import {endMark} from "../logic/engine22/waveReaderV2/allowed.js";
+import {boxesOfCount} from "../logic/engine22/waveReaderV2/countHelper.js";
 import {planAnswer} from "../logic/engine22/waveReaderV2/handOff.js";
 import {spending} from "../logic/engine22/waveReaderV2/spending.js";
 import {sendTexts, textsFile} from "../logic/engine22/waveReaderV2/texts.js";
@@ -479,4 +480,13 @@ test("he touches only his own files, and nothing about orders or permissions", a
   assert.doesNotMatch(code, /from "[^"]*(engine6|engine8|algos|orders|execution)/); assert.doesNotMatch(code, /KILL_SWITCH/);
   const before = fs.readFileSync(COUNT_FILE, "utf8"), dir = newDir(); await readOnce({...look(BROKE, {dir}), ask: says(AFTER)});
   assert.equal(fs.readFileSync(COUNT_FILE, "utf8"), before); assert.ok(fs.readdirSync(dir).every(f => /^(trial-|diary|candles|texts|\d{4}-)/.test(f)), fs.readdirSync(dir).join());
+});
+test("the end of a wave in Brian's big count can be worked out: his own part over 200 points is a warning, the bot's own part is refused", () => {
+  const P = (price, when) => ({price, contract: "ESH7", at: when}), nowMs = at("2026-12-28 09:00"), document = liveAt(nowMs), his = document.counts.find(c => c.id === "micro-20261227");
+  const next = {pattern: "1-5", direction: "UP", points: [...his.points, P(7499.75, "2026-12-24 10:20")], parent: his.parent}, about = {document, contract: "ESH7", nowMs};
+  assert.equal(his.points[1].price - his.points[0].price, 216, "his wave 1 is over the limit");
+  const kept = boxesOfCount("micro", next, {...about, onCard: {micro: his}}); assert.equal(kept.problem, undefined); assert.equal(kept.boxes.length, 6);
+  assert.match(boxesOfCount("micro", next, about).problem, /216\.00 points, and Micro is only for moves of up to 200/);
+  const other = {...next, points: [next.points[0], P(7434.5, "2026-12-21 07:30"), P(7366.25, "2026-12-22 06:10"), next.points[3]]};
+  assert.match(boxesOfCount("micro", other, {...about, onCard: {micro: his}}).problem, /up to 200/, "not his points, so not his count");
 });

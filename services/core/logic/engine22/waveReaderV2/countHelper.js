@@ -9,6 +9,7 @@ import {analyse} from "../cards/analyseCount.js";
 import {goesOnFrom} from "../cards/botGate.js";
 import {countOnCard} from "../cards/checkSave.js";
 import {azText, candleOf} from "../cards/countFile.js";
+import {carriedMarks} from "../cards/countStore.js";
 import {insideProblems} from "../cards/insideRules.js";
 import {convertPrice} from "../cards/priceFrame.js";
 import {standingSwings} from "../cards/proofLines.js";
@@ -125,9 +126,10 @@ export function readyLines({count, wrongIf, limit, standing, contract}) {
   const mine = standing.filter(s => s.side === wrongIf.side && (s.price - wrongIf.price) * dir >= 0), other = standing.filter(s => s.side !== wrongIf.side && !(limit && limit.side !== wrongIf.side && (s.price - limit.price) * dir >= 0));
   return {prove: line(by(other.filter(s => (s.price - far) * dir >= 0), far) ?? by(other, far)), kill: line(by(mine, wrongIf.price))};
 }
-/** The six boxes of a count, by the Card Builder's own fib code. */
-export function boxesOfCount(degree, count, {document, contract, nowMs, small = null}) {
-  const c = {...count, degree, madeBy: "bot", reason: "count helper", publishFromUtc: new Date(nowMs).toISOString()};
+/** The six boxes of a count, by the Card Builder's own fib code. Brian's part of the count on the card stays his, the way it will be saved: on his own
+ *  part a move over 200 points is a warning, on the bot's part it is refused. */
+export function boxesOfCount(degree, count, {document, contract, nowMs, onCard = {}, small = null}) {
+  const mine = {...count, degree}, c = {...mine, madeBy: "bot", reason: "count helper", publishFromUtc: new Date(nowMs).toISOString(), ...(onCard[degree] ? carriedMarks(mine, onCard[degree], document.rolls) : {})};
   const a = analyse(c, document, contract, legsInA(c, smallHistory({doc: document, evalMs: nowMs, rolls: document.rolls}, degree, small)));
   return a.problem ? {problem: [a.problem.text.replace(/^Problem: /, ""), a.problem.detail].filter(Boolean).join(": ")} : {boxes: a.boxes.map(b => b.price), wrongIf: a.lines.wrongIf, limit: a.lines.limit};
 }
@@ -146,7 +148,7 @@ export async function listCounts({document, pack, swings, candles, bars10m, nowM
   const all = withPoints(swings, INTRADAY.flatMap(d => (onCard[d]?.points ? pointTypes(onCard[d], contract, rolls) : [])).filter(p => candleOf(p.at) >= (candles[0]?.t ?? Infinity)));
   if (!all.length) return none("There are no swings to count yet.");
   const map = withSound(Object.assign(legMap(all, candles), {bars10m, nowMs}), candles), find = p => map.swings.findIndex(s => s.t === candleOf(p.at) && s.price === convertPrice(p.price, p.contract, contract, rolls));
-  const {tries, refused} = await firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs}});
+  const {tries, refused} = await firstCheck({onCard, modes, map, contract, find, pack, about: {document, contract, nowMs, onCard}});
   const standing = standingSwings({finished: bars10m, contract, nowMs}, rolls), counts = [], began = Date.now(), have = new Set(), perSubmicro = new Map(), perMicro = new Map();
   let checked = 0;
   for (const [group, most] of [[t => t.how !== "OTHER", LIST_MOST - (tries.some(t => t.how === "OTHER") ? OTHERS_KEPT : 0)], [t => t.how === "OTHER", LIST_MOST]]) for (const t of tries.filter(group)) {

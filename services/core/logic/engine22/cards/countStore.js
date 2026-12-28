@@ -105,6 +105,8 @@ function marksFor(c, {by, was, restored, rolls}) {
   const ownLines = by === "owner" || his ? ownLinesFor(c, restored ? {...c, ownLines: restored.ownLines} : was, rolls) : [];
   return {...(his ? {brianPart: part, ...(saidUtc ? {brianSaidUtc: saidUtc} : {})} : {}), ...(broughtBackUtc && (restored || sameSoFar(c, was)) ? {broughtBackUtc} : {}), ...(ownLines.length ? {ownLines} : {})};
 }
+/** What of Brian's a bot count would carry when it is saved over the count on the card. For whoever works a count out before sending it. */
+export const carriedMarks = (c, was, rolls) => marksFor(c, {by: "bot", was, restored: undefined, rolls});
 /** The next file: everything before, plus the new entries and one history line. */
 function nextDocument({change, before, old, rolls, revision, nowMs, undoOf, restored}) {
   const publishFromUtc = new Date(nowMs).toISOString(), {by, who = null, words = null, saidAz = null, reason = null, counts = [], ideas: given = [], roll} = change, inForce = d => countInForce(before, d, nowMs).count;
