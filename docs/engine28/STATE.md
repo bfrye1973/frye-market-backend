@@ -119,3 +119,4 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 
 ## Dec 27 2026 — Strategy 1 combined rule sheet (Atlas)
 - Owner locked the combined strategy: ES Master line + 30m 10 EMA for direction; zone midline entries need Engine 3 GO + Engine 4 volume; flip on colour change + 30m close past the 10 EMA; stop 11 past the zone; 3 contracts; sell 2 on a 10 EMA touch, runner to the next midline. Rule sheet: docs/strategy1/STRATEGY1_COMBINED_RULE_SHEET.md. Owner calls open: runner stop, weekend, flip stop, reload, sideways guard, Engine 6 on flips. Independent reviewer assigned. No code until owner approves.
+- Owner-locked (Dec 27 18:42): Atlas check of both Engine 3 reviews -> docs/strategy1/ATLAS_CHECK_OF_ENGINE3_REVIEWS.md; its "To do in v4" list must be done before code.
