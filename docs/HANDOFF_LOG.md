@@ -1759,3 +1759,9 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
 - effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
 - Next: owner "merge #1089".
+
+## 2026-12-27 — Atlas (Engine 28): Strategy 1 combined rule sheet
+- Done: ES Master line colour buffer (#382), trades overlay iterations (#383-#389), walk-through replay scripts; combined rule sheet written (this PR).
+- Next: owner approves the sheet; Atlas codes it; independent reviewer checks script and trades; live shadow next to PAPER.
+- Waits on owner: approve sheet; section 9 calls.
+- Later Dec 27 (Atlas): rule sheet v3 (Engine 3 Lead fixes); Atlas checked both Engine 3 reviews point by point (project doc ATLAS_CHECK_OF_ENGINE3_REVIEWS_2026-12-27). Owner locked ES Master colours: yellow 45-63, green above 63 (back below 61), red below 45 (back at 47+) -> Frye-Dashboard #390 merged. Fair value gaps indicator -> Frye-Dashboard #391 merged. Owner idea under discussion: line decides who trades (green/red = ES Master ride; yellow = Engines 3/4, or no trades). Next: owner reads sheet + check in the morning; answers Q1-Q6; v4; FVG + Engine 18 liquidity for yellow.
