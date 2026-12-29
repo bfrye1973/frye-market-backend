@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {CANDLE_MS, candleStartMs, finishedCandles} from "../cards/candles.js";
 import {azText} from "../cards/countFile.js";
-import {convertPrice} from "../cards/priceFrame.js";
+import {convertPrice, knownContract} from "../cards/priceFrame.js";
 import {DEGREE_NAMES, money, waveText} from "../cards/waveNames.js";
 import {ZONE_MATCH_POINTS} from "../cards/zones.js";
 import {globexOpenAtV1} from "../gate/countGateV1.js";
@@ -21,7 +21,7 @@ import {writeFile} from "./trialStore.js";
 
 export const H4 = 24 * CANDLE_MS, M30 = 3 * CANDLE_MS;
 const ATR_CANDLES = 14, KEPT_MOST = 60;
-export const gapFile = dir => path.join(dir, "gaps-4h.json");
+export const gapFile = dir => path.join(dir, "gaps-4h.json"), badGapFile = dir => path.join(dir, "gaps-4h.unreadable.json");
 
 /** Finished 10-minute candles with their opens: {t, open, high, low, close}. */
 export function withOpens(bars10m, nowMs) {
@@ -97,20 +97,25 @@ export function findGaps(candles, size, nowMs, openAt = globexOpenAtV1) {
   return {gaps, refused, list};
 }
 
-const usable = g => ["UP", "DOWN"].includes(g?.side) && [g.bottom, g.top, g.t1, g.t2, g.t3, g.seenMs].every(Number.isFinite) && g.top > g.bottom && (g.reached === null || Number.isFinite(g.reached));
-/** The 4-hour gaps with the older ones out of his file: his candles go back 45 days and start again at a contract change, a gap can stay open longer. */
+const TIMES = ["enteredMs", "filledMs", "flippedMs", "endedMs"];
+const usable = g => ["UP", "DOWN"].includes(g?.side) && [g.bottom, g.top, g.t1, g.t2, g.t3, g.seenMs].every(Number.isFinite) && g.top > g.bottom && (g.reached === null || Number.isFinite(g.reached)) && TIMES.every(k => g[k] === null || Number.isFinite(g[k]));
+/** The 4-hour gaps with the older ones out of his file: his candles go back 45 days and start again at a contract change, a gap can stay open longer.
+ *  A file that is there but holds nothing usable is put aside once and a new one is started, so he is not without his older gaps' file for good. */
 export function rememberGaps({dir, contract, rolls, found, candles, nowMs, io = fs}) {
   const file = gapFile(dir), first = candles[0]?.t ?? Infinity;
-  let saved = [], note = null;
-  try {
-    const d = JSON.parse(io.readFileSync(file, "utf8"));
-    if (!Array.isArray(d.gaps) || typeof d.contract !== "string") throw new Error("not his gap file");
+  let saved = [], note = null, text = null, mayWrite = true;
+  try { text = io.readFileSync(file, "utf8"); } catch (err) { if (err?.code !== "ENOENT") { note = "the saved older gaps cannot be read"; mayWrite = false; } }
+  if (text !== null) try {
+    const d = JSON.parse(text);
+    if (!Array.isArray(d?.gaps) || !knownContract(d.contract, rolls) || !knownContract(contract, rolls)) throw new Error("not his gap file");
     const move = p => (p === null ? null : convertPrice(p, d.contract, contract, rolls));
-    saved = d.gaps.filter(g => usable(g) && g.seenMs <= nowMs && g.t1 < first).map(g => ({...g, bottom: move(g.bottom), top: move(g.top), reached: move(g.reached)}));
-  } catch (err) { if (err?.code !== "ENOENT") note = "the saved older gaps cannot be read"; }
-  const known = new Set(found.gaps.map(g => g.t2)), older = saved.filter(g => !known.has(g.t2)).map(g => follow(g, candles, found.list, H4)), price = candles.at(-1)?.close ?? 0;
-  const gaps = [...older, ...found.gaps].filter(g => g.state !== "ENDED").sort((a, b) => away(a, price) - away(b, price)).slice(0, KEPT_MOST).sort((a, b) => a.t2 - b.t2);
-  if (!note) try { io.mkdirSync(dir, {recursive: true}); writeFile(file, JSON.stringify({contract, gaps}), io); } catch (err) { note = `the gaps are not being saved (${err?.code ?? err?.message})`; }
+    // One bad gap is left out, not the whole file.
+    saved = d.gaps.flatMap(g => { try { return usable(g) && g.t3 <= nowMs ? [{...g, bottom: move(g.bottom), top: move(g.top), reached: move(g.reached)}] : []; } catch { return []; } });
+  } catch { note = "the saved older gaps could not be used and were put aside"; try { io.writeFileSync(badGapFile(dir), text); } catch { mayWrite = false; } }
+  const fast = new Map(saved.map(g => [g.t2, g.fast])), fresh = found.gaps.map(g => ({...g, fast: g.fast ?? fast.get(g.t2) ?? null})); // his window moves on: "weak" was known, so it stays known
+  const known = new Set(fresh.map(g => g.t2)), older = saved.filter(g => g.t1 < first && !known.has(g.t2)).map(g => follow(g, candles, found.list, H4)), price = candles.at(-1)?.close ?? 0;
+  const gaps = [...older, ...fresh].filter(g => g.state !== "ENDED").sort((a, b) => away(a, price) - away(b, price)).slice(0, KEPT_MOST).sort((a, b) => a.t2 - b.t2);
+  if (mayWrite) try { io.mkdirSync(dir, {recursive: true}); writeFile(file, JSON.stringify({contract, gaps}), io); } catch (err) { note = `the gaps are not being saved (${err?.code ?? err?.message})`; }
   return {gaps, note};
 }
 
@@ -119,16 +124,15 @@ const overlap = (a, b) => a.bottom < b.top && b.bottom < a.top;
 /** The nearest ones first inside each group, shown high to low. FILLED gaps are used up and stay off the page, as on Brian's chart. */
 function nearest(gaps, price, most) {
   const live = gaps.filter(g => ["OPEN", "TOUCHED", "FLIPPED"].includes(g.state)), take = l => l.sort((a, b) => away(a, price) - away(b, price)).slice(0, most);
-  return [...take(live.filter(g => g.bottom > price)), ...live.filter(g => away(g, price) === 0), ...take(live.filter(g => g.top < price))].sort((a, b) => b.top - a.top);
+  return [...take(live.filter(g => g.bottom > price)), ...live.filter(g => away(g, price) === 0).slice(-most), ...take(live.filter(g => g.top < price))].sort((a, b) => b.top - a.top);
 }
-/** Boxes, wrong-if lines and zone middles inside a gap or within 5 points of it. */
+/** Boxes and zone middles inside a gap or within 5 points of it. */
 export function meets(gap, {pack, zones = []}) {
   const spots = [];
   for (const d of ["minute", "micro", "submicro"]) {
     const c = pack?.cards?.[d];
     if (c?.status !== "RUNNING" && c?.status !== "NOT_PROVEN") continue;
-    for (const l of c.levels ?? []) spots.push({price: l.price, name: `${DEGREE_NAMES[d]} ${waveText(c.wave)} box ${l.ratio}`});
-    if (Number.isFinite(c.wrongIf?.price)) spots.push({price: c.wrongIf.price, name: `${DEGREE_NAMES[d]} wrong-if line`});
+    for (const l of c.levels ?? []) if (!l.notAllowed) spots.push({price: l.price, name: `${DEGREE_NAMES[d]} ${waveText(c.wave)} box ${l.ratio}`});
   }
   for (const z of zones) spots.push({price: z.middle, name: "the middle of Brian's zone"});
   return spots.filter(s => away(gap, s.price) <= ZONE_MATCH_POINTS).map(s => ({...s, where: s.price > gap.top ? `${money(s.price - gap.top)} above it` : s.price < gap.bottom ? `${money(gap.bottom - s.price)} below it` : "in it"}));
@@ -136,9 +140,10 @@ export function meets(gap, {pack, zones = []}) {
 /** All of it for one read. Never throws: a fault here may not cost him the read. */
 export function gapsNow({dir, bars10m, contract, rolls, nowMs, pack, zones, io = fs, openAt = globexOpenAtV1}) {
   try {
+    const seen = new Map(), open = t => { if (!seen.has(t)) seen.set(t, openAt(t)); return seen.get(t); }; // both chart sizes ask the same times
     const candles = withOpens(bars10m, nowMs), price = candles.at(-1)?.close ?? null;
     if (price === null) return {status: "UNAVAILABLE", note: "there are no finished candles", h4: [], m30: []};
-    const found = findGaps(candles, H4, nowMs, openAt), {gaps, note} = rememberGaps({dir, contract, rolls, found, candles, nowMs, io}), small = findGaps(candles, M30, nowMs, openAt).gaps.filter(g => ["OPEN", "TOUCHED"].includes(g.state));
+    const found = findGaps(candles, H4, nowMs, open), {gaps, note} = rememberGaps({dir, contract, rolls, found, candles, nowMs, io}), small = findGaps(candles, M30, nowMs, open).gaps.filter(g => ["OPEN", "TOUCHED"].includes(g.state));
     const h4 = nearest(gaps, price, GAPS_SHOWN_4H).map(g => ({...g, away: away(g, price), meets: meets(g, {pack, zones}), alsoOn30: small.some(s => s.side === g.side && overlap(s, g))}));
     return {status: "OK", note, price, contract, h4, m30: nearest(small, price, GAPS_SHOWN_30M).map(g => ({...g, away: away(g, price)})), refused: found.refused.filter(r => r.why !== "TOO_SMALL").slice(-6), fromMs: candles[0].t};
   } catch (err) { return {status: "UNAVAILABLE", note: `the gaps could not be worked out (${String(err?.message ?? err).slice(0, 120)})`, h4: [], m30: []}; }
@@ -146,16 +151,21 @@ export function gapsNow({dir, bars10m, contract, rolls, nowMs, pack, zones, io =
 
 const az = ms => azText(ms).slice(5);
 /** What it may be now. A flip turns the side round; with price inside there is no side to give. */
-const role = (g, price) => { const support = (g.side === "UP") !== (g.state === "FLIPPED"); return away(g, price) === 0 ? "price is in it now" : support ? (g.top < price ? "possible support" : "above price, so it is not support now") : g.bottom > price ? "possible resistance" : "below price, so it is not resistance now"; };
-const happened = g => (g.state === "OPEN" ? "OPEN, price has not been back in it" : g.state === "TOUCHED" ? `TOUCHED, price first went in ${az(g.enteredMs)} and got to ${money(g.reached)}` : `FLIPPED, a 4-hour candle closed past it, finished ${az(g.flippedMs)}`);
-export function gapLines(now) {
+const role = (g, price) => { const support = (g.side === "UP") !== (g.state === "FLIPPED"); return price > g.bottom && price < g.top ? "price is in it now" : away(g, price) === 0 ? "price is right on its edge" : support ? (g.top < price ? "possible support" : "above price, so it is not support now") : g.bottom > price ? "possible resistance" : "below price, so it is not resistance now"; };
+const happened = g => (g.state === "OPEN" ? "OPEN, price has not been back in it" : g.state === "TOUCHED" ? `TOUCHED, price first went in ${az(g.enteredMs)} and got to ${money(g.reached)}; ${g.side === "UP" ? `${money(g.bottom)} to ${money(g.reached)}` : `${money(g.reached)} to ${money(g.top)}`} is still open` : `FLIPPED, a 4-hour candle closed past it, finished ${az(g.flippedMs)}`);
+export function gapLines(now) { try { return lines(now); } catch { return ["- not available now (the gaps could not be written down)"]; } }
+function lines(now) {
   if (now?.status !== "OK") return [`- not available now${now?.note ? ` (${now.note})` : ""}`];
   const {h4, m30, price} = now, range = g => `${g.side} gap ${money(g.bottom)} to ${money(g.top)}`, far = g => (g.away ? `${money(g.away)} points ${g.top < price ? "under" : "over"} price` : "at price");
-  const lines = h4.map(g => `- 4-hour ${range(g)}, middle ${money((g.bottom + g.top) / 2)}, made ${az(g.t2)}. ${happened(g)}. ${far(g)}: ${role(g, price)}.${g.fast === false ? " Weak: its middle candle was an ordinary one." : ""}${g.alsoOn30 ? " Also on the 30-minute chart." : ""}${g.meets.length ? ` Lines up with: ${g.meets.map(m => `${m.name} ${money(m.price)} (${m.where})`).join("; ")}.` : ""}`);
-  if (!lines.length) lines.push("- no open or flipped 4-hour gap");
-  if (m30.length) lines.push(`- Extra, 30-minute: ${m30.map(g => `${range(g)} (${g.state === "OPEN" ? "open" : `touched to ${money(g.reached)}`})`).join("; ")}`);
-  if (now.note) lines.push(`- Note: ${now.note}`);
-  return lines;
+  const out = h4.map(g => `- 4-hour ${range(g)}, middle ${money((g.bottom + g.top) / 2)}, made ${az(g.t2)}. ${happened(g)}. ${far(g)}: ${role(g, price)}.${g.fast === false ? " Weak (ordinary middle candle)." : ""}${g.alsoOn30 ? " Also on the 30-minute chart." : ""}${g.meets.length ? ` Lines up with: ${g.meets.map(m => `${m.name} ${money(m.price)} (${m.where})`).join("; ")}.` : ""}`);
+  if (!out.length) out.push("- no open or flipped 4-hour gap");
+  if (m30.length) out.push(`- Extra, 30-minute: ${m30.map(g => `${range(g)} (${g.state === "OPEN" ? "open" : `touched to ${money(g.reached)}`})`).join("; ")}`);
+  if (now.note) out.push(`- Note: ${now.note}`);
+  return out;
 }
 /** Small copy for his record, so it can be graded later whether gaps help. */
-export const gapRecord = now => ({status: now.status, ...(now.note ? {note: now.note} : {}), h4: now.h4.map(({side, bottom, top, t2, state, reached, away: d, meets: m}) => ({side, bottom, top, madeAt: new Date(t2).toISOString(), state, reached, away: d, meets: m.map(x => `${x.name} ${x.price}`)})), m30: now.m30.map(({side, bottom, top, t2, state}) => ({side, bottom, top, madeAt: new Date(t2).toISOString(), state}))});
+export function gapRecord(now) {
+  try {
+    return {status: now.status, ...(now.note ? {note: now.note} : {}), h4: now.h4.map(({side, bottom, top, t2, state, reached, away: d, meets: m}) => ({side, bottom, top, madeAt: new Date(t2).toISOString(), state, reached, away: d, meets: m.map(x => `${x.name} ${x.price}`)})), m30: now.m30.map(({side, bottom, top, t2, state}) => ({side, bottom, top, madeAt: new Date(t2).toISOString(), state}))};
+  } catch { return {status: "UNAVAILABLE", note: "the gaps could not be written down", h4: [], m30: []}; }
+}

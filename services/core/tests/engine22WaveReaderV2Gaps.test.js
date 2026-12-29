@@ -7,7 +7,7 @@ import path from "node:path";
 import {globexOpenAtV1} from "../logic/engine22/gate/countGateV1.js";
 import {COUNT_FILE} from "../logic/engine22/cards/runWaveCardsShadow.js";
 import {forgetProcessMemory} from "../logic/engine22/cards/cardMemory.js";
-import {blocks, findGaps, gapFile, gapLines, gapsNow, H4, M30, meets, rememberGaps, withOpens} from "../logic/engine22/waveReaderV2/gaps.js";
+import {badGapFile, blocks, findGaps, gapFile, gapLines, gapRecord, gapsNow, H4, M30, meets, rememberGaps, withOpens} from "../logic/engine22/waveReaderV2/gaps.js";
 import {prepareRead, readOnce} from "../logic/engine22/waveReaderV2/readOnce.js";
 import {ordersText} from "../logic/engine22/waveReaderV2/rulebook.js";
 import {ORDERS_LIMIT} from "../logic/engine22/waveReaderV2/settings.js";
@@ -63,27 +63,38 @@ test("older gaps come out of his file, go on from where they were, and move with
   const later = all(make([["2027-03-16 01:00", 240, 200, 210]]), H4), kept = save(later, "ESM7").gaps;
   assert.deepEqual(kept.map(g => [g.bottom, g.top, g.reached, g.state]), [[170, 180, 175, "TOUCHED"]], "60 points up with the contract change");
   const hit = all(make([["2027-03-16 01:00", 240, 200, 210], ["2027-03-16 05:00", 240, 160, 210, 165]]), H4); assert.equal(save(hit, "ESM7").gaps[0].state, "FLIPPED");
-  assert.equal(save(hit, "ESU9").note, "the saved older gaps cannot be read", "a contract that is not on file"); assert.equal(save(hit, "ESM7").gaps.length, 1, "and that did not throw his gaps away");
-  const early = all(make([["2026-12-22 01:00", 240, 100, 110]]), H4); assert.equal(save(early, "ESH7").gaps.length, 0, "a gap from later is never shown on an earlier day");
+    const early = all(make([["2026-12-22 01:00", 240, 100, 110]]), H4); assert.equal(save(early, "ESH7").gaps.length, 0, "a gap from later is never shown on an earlier day");
 });
-test("a broken or full gap file costs nothing: it is left alone, today's gaps still show, and it says so", () => {
-  const d = dir(), o = all(make(UP), H4), args = {dir: d, contract: "ESH7", rolls: ROLLS, found: o, candles: o.candles, nowMs: o.now};
-  fs.writeFileSync(gapFile(d), "{half"); const r = rememberGaps(args); assert.equal(r.gaps.length, 1); assert.match(r.note, /cannot be read/); assert.equal(fs.readFileSync(gapFile(d), "utf8"), "{half");
+test("a broken or full gap file costs nothing: put aside once, a new one started, today's gaps still show, and it says so", () => {
+  const o = all(make(UP), H4), args = d => ({dir: d, contract: "ESH7", rolls: ROLLS, found: o, candles: o.candles, nowMs: o.now});
+  for (const text of ["{half", "", "null", "[]", '{"contract":"ESU9","gaps":[]}']) {
+    const d = dir(); fs.writeFileSync(gapFile(d), text); const r = rememberGaps(args(d)); assert.equal(r.gaps.length, 1); assert.match(r.note, /put aside/);
+    assert.equal(fs.readFileSync(badGapFile(d), "utf8"), text); assert.equal(rememberGaps(args(d)).note, null, "the next look is fine again");
+  }
+  const locked = dir(); fs.mkdirSync(gapFile(locked)); assert.match(rememberGaps(args(locked)).note, /cannot be read/);
   const full = {...fs, writeFileSync() { throw Object.assign(new Error("x"), {code: "ENOSPC"}); }, openSync() { throw Object.assign(new Error("x"), {code: "ENOSPC"}); }};
-  assert.match(rememberGaps({...args, dir: dir(), io: full}).note, /not being saved \(ENOSPC\)/);
-  assert.equal(gapsNow({dir: d, bars10m: make(UP), contract: "ESH7", rolls: ROLLS, nowMs: o.now, openAt() { throw new Error("no clock"); }}).status, "UNAVAILABLE");
+  assert.match(rememberGaps({...args(dir()), io: full}).note, /not being saved \(ENOSPC\)/);
+  assert.equal(gapsNow({...args(dir()), bars10m: make(UP), openAt() { throw new Error("no clock"); }}).status, "UNAVAILABLE");
   assert.match(gapLines({status: "UNAVAILABLE", note: "no clock"})[0], /not available now \(no clock\)/); assert.match(gapLines(null)[0], /not available now/);
+  assert.match(gapLines({status: "OK", price: 1, m30: [], h4: [{}]})[0], /not available now/); assert.equal(gapRecord({status: "OK", h4: [{t2: "x"}], m30: []}).status, "UNAVAILABLE");
 });
-test("lines up with: boxes, wrong-if lines and zone middles, at most 5 points away; a broken card gives none", () => {
-  const card = {status: "RUNNING", wave: "C", levels: [{ratio: 1, price: 115}, {ratio: 1.272, price: 105}, {ratio: 1.618, price: 104.75}], wrongIf: {price: 124}}, g = {bottom: 110, top: 120};
-  assert.deepEqual(meets(g, {pack: {cards: {submicro: card}}, zones: [{middle: 121}, {middle: 140}]}).map(m => [m.price, m.where]), [[115, "in it"], [105, "5.00 below it"], [124, "4.00 above it"], [121, "1.00 above it"]]);
+test("an old saved gap: a bad one is left out, a clock that steps back does not lose it, and weak stays weak", () => {
+  const o = all(make(UP), H4), d = dir(), old = {side: "UP", bottom: 90, top: 95, t1: ms("2026-10-20 01:00"), t2: ms("2026-10-20 05:00"), t3: ms("2026-10-20 09:00"), fast: false, enteredMs: null, reached: null, filledMs: null, flippedMs: null, endedMs: null, seenMs: o.now + 1000, state: "OPEN"};
+  const go = gaps => { fs.writeFileSync(gapFile(d), JSON.stringify({contract: "ESH7", gaps})); return rememberGaps({dir: d, contract: "ESH7", rolls: ROLLS, found: o, candles: o.candles, nowMs: o.now}).gaps; };
+  assert.deepEqual(go([old, {...old, t2: 1, flippedMs: "x"}, {...old, t2: 2, bottom: 90.1}, null]).map(g => g.bottom), [90, 110]);
+  assert.equal(o.gaps[0].fast, null); assert.equal(go([{...o.gaps[0], fast: false}]).at(-1).fast, false);
+});
+test("lines up with: boxes and zone middles, at most 5 points away; a broken card gives none", () => {
+  const card = {status: "RUNNING", wave: "C", levels: [{ratio: 1, price: 115}, {ratio: 1.272, price: 105}, {ratio: 1.618, price: 104.75}, {ratio: 1.382, price: 118, notAllowed: true}], wrongIf: {price: 124}}, g = {bottom: 110, top: 120};
+  assert.deepEqual(meets(g, {pack: {cards: {submicro: card}}, zones: [{middle: 121}, {middle: 140}]}).map(m => [m.price, m.where]), [[115, "in it"], [105, "5.00 below it"], [121, "1.00 above it"]]);
   assert.equal(meets(g, {pack: {cards: {submicro: {...card, status: "BROKEN"}}}}).length, 0);
 });
 test("the words on his page: the side turns round after a flip, and it never says buy or sell", () => {
   const say = (...rows) => { const b = make([...UP, ...rows]); return gapLines(gapsNow({dir: dir(), bars10m: b, contract: "ESH7", rolls: ROLLS, nowMs: b.at(-1).time + M10 + 61000, pack: null, zones: []})).join("\n"); };
   assert.match(say(), /4-hour UP gap 110\.00 to 120\.00, middle 115\.00, made 12-22 05:00\. OPEN.* 5\.00 points under price: possible support/);
   assert.match(say(["2026-12-22 13:00", 240, 100, 130, 105]), /FLIPPED, a 4-hour candle closed past it.* 5\.00 points over price: possible resistance/);
-  assert.match(say(["2026-12-22 13:00", 60, 115, 130, 116]), /TOUCHED, price first went in 12-22 13:00 and got to 115\.00\. at price: price is in it now/);
+  assert.match(say(["2026-12-22 13:00", 60, 115, 130, 116]), /TOUCHED, price first went in 12-22 13:00 and got to 115\.00; 110\.00 to 115\.00 is still open\. at price: price is in it now/);
+  assert.match(say(["2026-12-22 13:00", 60, 120, 130, 120]), /OPEN, price has not been back in it\. at price: price is right on its edge/);
   assert.match(say(["2026-12-22 13:00", 60, 110, 130]), /no open or flipped 4-hour gap/, "a filled gap is off the page");
   assert.doesNotMatch(say() + ordersText().split("F. FAIR VALUE GAPS")[1].split("SIZES AND BOXES")[0], /\b(buy|sell|long|short)\b/i);
 });
