@@ -1765,3 +1765,9 @@ Newest at the bottom. One short entry per work session.
 - New auto lesson A7 (7470–7510: bottom edge = fight line from both sides; rule-3 count met; one day, counter-case Dec 24) — pending owner review. No trades; no Analyst runs; zones file unchanged.
 - Merge held: Engine 26 showed price in 7470–7510 (GO) at run time (no merges while price is at a zone). Merge when it shows WAIT.
 - Still for the owner: review A1–A7; gap parking (rule 7, 4th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
+
+## 2026-12-29 12:10 AZ — Engine 1: Analyst put on a schedule (trial, suggest only)
+- Owner: "The analysis is supposed to look at it every 30- hour when price is near a zone"; "lets start every 30 min for a couple days". Found: no Analyst scheduled task ever existed; zones file unchanged since the owner's Dec 15 edit.
+- Two scheduled tasks (:09 and :39 AZ, ES futures hours) run the Analyst in SUGGEST-ONLY mode until Dec 31 15:00 AZ, then turn themselves off. Quick exit when price is not within 20 pts of a zone. They text the owner when price reaches a zone or a new suggestion appears; nothing is written to the repo.
+- The version that edits the zones file itself (rule 13) was blocked by auto mode; it waits on the owner's approval.
+- Waits on owner: review auto lessons A1–A7; merge #1096 when Engine 26 shows WAIT; after the trial, choose keep / edit mode / stop.
