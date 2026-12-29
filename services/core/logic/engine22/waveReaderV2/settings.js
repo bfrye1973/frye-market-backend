@@ -53,6 +53,10 @@ export const STALE_MS = 20 * 60000;  // older than this while the market is open
 export const NEW_EXTREME = 10;       // points past the high or low since a break: he looks again
 export const MINUTE_IDEAS_MOST = 3;
 export const LEVELS_SHOWN = 16;      // Engine 18 levels, nearest first
+export const GAP_LEAST = 1;          // points: a smaller fair value gap is not shown (the same as on Brian's chart)
+export const GAP_STRONG_ATR = 1;     // the middle candle's body against the usual candle size (14 candles); less = his page calls the gap weak
+export const GAPS_SHOWN_4H = 8;      // above price, and below price, nearest first
+export const GAPS_SHOWN_30M = 2;
 
 /** Why a count was wrong. He picks one when a count broke; the diary adds them up. */
 export const WHY_WRONG = Object.freeze({

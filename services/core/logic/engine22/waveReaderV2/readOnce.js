@@ -10,11 +10,13 @@ import {countOnCard} from "../cards/checkSave.js";
 import {azText, candleOf} from "../cards/countFile.js";
 import {contractAt} from "../cards/priceFrame.js";
 import {standingSwings} from "../cards/proofLines.js";
+import {parseZones} from "../cards/zones.js";
 import {DEGREES, INTRADAY} from "../cards/waveNames.js";
 import {allowedNow, endMark} from "./allowed.js";
 import {readAnswer} from "./answer.js";
 import {cardMode, listCounts} from "./countHelper.js";
 import {factsPage} from "./factsPage.js";
+import {gapRecord, gapsNow} from "./gaps.js";
 import {readDiary} from "./diary.js";
 import {checkMinuteIdeas, hisCards, planAnswer, sendPlan} from "./handOff.js";
 import {afterBreak, boxesDid, hourSwings, mayBeOver} from "./lookBack.js";
@@ -106,7 +108,8 @@ export async function prepareRead(input) {
   const minuteAsk = broken && (!haveIdeas || (left !== null && left <= 30 && !records.some(r => r.minuteIdeas?.length && r.asOfMs > nowMs - 90 * 60000)))
     ? `The Minute count is ${minute.broken ? "broken" : "missing"}${left !== null ? `, and the market opens in ${left} minutes` : ""}. Give up to 3 Minute ideas in "minuteIdeas", each with a line that proves it and one that kills it. They are suggestions; Brian picks.` : null;
   const more = {diary: input.diary ?? readDiary(input.dir), boxes: boxesDid({pack, candles}), broke: afterBreak({pack, candles, standing}), hours: hourSwings({candles: finishedCandles(bars10m, nowMs).candles.filter(c => c.t >= switched), nowMs}), over: mayBeOver({pack, swings, candles: pageCandles}), levels18: input.levels18 ?? null, minuteAsk, charts: input.charts ?? []};
-  const state = {...base, ...more, bars10m, barContract, nowMs, triggers, story, tv: tv.filter(s => Date.parse(s.receivedAtUtc) >= fromMs && Date.parse(s.receivedAtUtc) <= nowMs), zonesText, records, contract, onCard, swings, forming, candles, look, standing, trial, list, allowed, modes, candleNote: pack.candles?.note ?? null};
+  const gaps = gapsNow({dir: input.dir, bars10m: bars10m.filter(b => candleStartMs(b) >= switched), contract, rolls: document.rolls, nowMs, pack, zones: parseZones(zonesText) ?? []});
+  const state = {...base, ...more, gaps, bars10m, barContract, nowMs, triggers, story, tv: tv.filter(s => Date.parse(s.receivedAtUtc) >= fromMs && Date.parse(s.receivedAtUtc) <= nowMs), zonesText, records, contract, onCard, swings, forming, candles, look, standing, trial, list, allowed, modes, candleNote: pack.candles?.note ?? null};
   return {...state, page: factsPage(state)};
 }
 
@@ -119,6 +122,7 @@ export async function readOnce({ask, images = [], pictures = [], mayAskAgain = (
   if (state.error) return finish({...record, status: "NOT_READ", error: state.error}, dir);
   Object.assign(record, {price: state.candles.at(-1).close, contract: state.contract, listed: state.list.counts.map(({id, words, how}) => ({id, words, how})), allowed: Object.fromEntries(INTRADAY.map(d => [d, state.allowed[d].answers])), pageLength: state.page.length, pageTooLong: state.page.length > FACTS_LIMIT, cards: cardNow(state.pack)});
   if (state.tookOver?.length) record.tookOver = state.tookOver.map(({degree, words, publishFromUtc}) => ({degree, words, publishFromUtc}));
+  record.gaps = gapRecord(state.gaps);
   record.boxes = state.boxes; if (state.list.historyTooShort) { record.historyTooShort = state.list.note; return finish({...record, status: "NOT_READ", error: state.list.note}, dir); }
   const system = ordersText({examples: input.examples !== false});
   let text = state.page, best = null;

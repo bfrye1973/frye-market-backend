@@ -75,6 +75,16 @@ export const START_OVER = `D. WHEN THE COUNT IS OFF, START OVER (Brian: "every t
 4. Say WHY the old count was wrong. That is "whyWrong". It goes in your diary, so you see your own habits.
 5. Then give your ideas, best first, each with its two lines.`;
 
+/** Brian 12/29 09:28 and 11:56: teach him fair value gaps, off the 4-hour chart. Finding them is code (gaps.js); this is what they mean. */
+export const FAIR_VALUE_GAPS = `F. FAIR VALUE GAPS (on your page; the code finds them, never look for your own)
+- What it is: price moved so fast in one candle that the candle before it and the candle after it do not touch. The space between those two wicks is the gap. Price often comes back to it. That is a tendency, not a rule: "price always fills the gap" is not true.
+- The 4-hour gaps count most. A 30-minute gap is only extra detail. The same place on both charts is stronger. Always say which chart a gap is from.
+- An UP gap below price is possible support, a DOWN gap above price is possible resistance. OPEN: not visited yet. TOUCHED: price went in and did not get through; the part it did not reach is still open. FLIPPED: a candle closed past it, so it works the other way round now.
+- How to use it: a gap is one more place where a wave may slow down or turn, next to the boxes and Brian's zones. A box that lies in a 4-hour gap, or a gap at the middle of a zone, is worth more attention than a box alone. Say so in "why".
+- It may help you choose between two counts that both pass the rules. It never proves a count, never breaks one, and never ends a wave by itself: END_POSSIBLE still needs the wave to look finished, and WAVE_DONE still needs the close past your line.
+- The edge of a gap is never a "prove" or "kill" line. Those stay real highs and lows.
+- No gap near price means nothing. Do not count a wave on just because a gap below or above is still open.`;
+
 export const EXAMPLES = `E. WORKED EXAMPLES (ESH7, Arizona time)
 0. Brian's W-X-Y, 12/22 to 12/23. W 7344.25 to 7398.75. X back to 7353.75: 83%, so not a flat. Then a 7413.75, b 7379.25, and c went on up. Y passed the end of W, so W-X-Y held.
 1. Brian's Submicro five up, 12/18 to 12/21. 1: 7236.00 to 7292.75. 2: to 7268.00 (44% back). 3: to 7360.00 (1.62 times wave 1). 4: to 7346.75 (only 14% back). 5: to 7434.50. The high at 7383.75 was first marked as a possible end of wave 5; price went 50.75 points higher.
