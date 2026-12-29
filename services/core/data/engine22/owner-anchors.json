@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-27",
+  "updatedAz": "2026-12-29",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -1557,6 +1557,160 @@
       ],
       "recordedTouchesNote": "Touches and the high so far reached before the decision time (closed 10m bars only, stored ESZ6 highs) are recorded so the cards keep them when the 10m window no longer holds those bars. Window-based touching only adds touches / raises the high.",
       "source": "Owner 12/27 11:28 / 11:47 / 12:00 AZ (relayed by the Engine 22 Manager; order claude/ENGINE22_TO_RECORDER_MINUTE_3_UP_ORDER_2026-12-27.md); built by the Engine 22 Recorder. Every point checked against the ES 10m feed (wick extremes, ESH7, 12/27 12:05 AZ): each point is the extreme of its leg; no 10m close below 7218.50 after 12/17 19:40, below 7344.25 after 12/22 10:30, below 7440.00 after 12/23 18:00; high so far 7499.75 (12/24 10:20), no higher high since (feed last bar 12/24 11:10, market closed 12/25-12/27 16:00 AZ). Changed 12/27 14:45 AZ (owner 14:43 \"Can't you just update sub micro and micro?\"; Manager's change order, same doc, part CHANGE 14:45 AZ): Submicro W5 UP -> Submicro W3 UP from 7353.75; checked against the same feed 14:55 AZ: 7353.75 = lowest low 12/22 16:10-19:30, no 10m close below 7353.75 after 12/22 19:30 (lowest close 7359.75)."
+    },
+    {
+      "id": "submicro-c-micro-w4-20261229",
+      "decisionDate": "2026-12-29",
+      "degrees": [
+        "micro",
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-29T17:30:00Z",
+      "effectiveFromUtcNote": "PROVISIONAL 10:30 AZ. Merged later: the Engine 22 Recorder resets this (and the two wave-counts.json entries' publishFromUtc) to the merge time + about 5 minutes (P3: never a past time; not while price is in a zone). Before it the 12/27 cards show (Micro W3 UP, Submicro W3 UP; Minute W3 UP never changes here).",
+      "publishFromUtc": "2026-12-29T16:34:00Z",
+      "publishFromUtcNote": "Decision time (owner 09:34 AZ 'we need this abc down in submicro now', relayed by the Engine 22 Manager); the cards' publishFromUtc / publishedAtUtc.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "we need this abc down in submicro now",
+      "ownerQuoteAz": "2026-12-29 09:34",
+      "ownerQuotes": [
+        {
+          "quote": "I want you to make the sub Micro showing be ended. C is currently intact.",
+          "az": "2026-12-29 09:16",
+          "meaning": "owner: the Submicro W3 UP on the card is over; his C (of an a-b-c down) is running. Relayed by the Engine 22 Manager."
+        },
+        {
+          "quote": "we need this abc down in submicro now",
+          "az": "2026-12-29 09:34",
+          "meaning": "owner's 30-minute TradingView chart: red (0) 7500 / (A) 7439.75 / (B) 7491 / (C) target 7408.25, black (4) near 7430. Built on the real 10m wicks 7499.75 / 7441.00 / 7488.00. Approves building only; not a merge."
+        }
+      ],
+      "callBy": "ENGINE22_RECORDER",
+      "callStatus": "CANDIDATE",
+      "cardCalls": {
+        "submicro": {
+          "callBy": "OWNER",
+          "callStatus": "CANDIDATE",
+          "label": "Brian's red a-b-c down (owner 12/29 09:34); C running, not proven until a 10m close below 7441.00"
+        },
+        "micro": {
+          "callBy": "ENGINE22_MANAGER",
+          "callStatus": "BOT_COUNT_NOT_PROVEN",
+          "label": "Manager's addition (12/29 09:40), NOT Brian's words: Micro W3 ended at 7499.75, W4 DOWN running (his chart shows a black (4)); not proven"
+        }
+      },
+      "ownerDirected": true,
+      "updates": "the Micro W3 UP and Submicro W3 UP cards of minute3-micro3-submicro5-20261227. Minute W3 UP unchanged.",
+      "rulers": {
+        "micro": {
+          "degree": "micro",
+          "wave": "W4",
+          "fromRole": "micro.r1227.w2.low",
+          "toRole": "micro.r1229.w3.high",
+          "fromEsh7": 7344.25,
+          "fromAz": "2026-12-22 10:30",
+          "toEsh7": 7499.75,
+          "toAz": "2026-12-24 10:20",
+          "lengthPts": 155.5,
+          "contract": "ESH7",
+          "ratios": [
+            0.236,
+            0.382,
+            0.5,
+            0.618,
+            0.786,
+            1
+          ],
+          "method": "W4 = retrace of Micro W3 (shared six-box ladder); W4 may not close below the W1 end 7434.50",
+          "label": "measured from 7344.25 → 7499.75, 155.50 pts, Micro W3; retraced down from 7499.75"
+        },
+        "submicro": {
+          "degree": "submicro",
+          "wave": "C",
+          "fromRole": "micro.r1229.w3.high",
+          "toRole": "submicro.r1229.a.end",
+          "projectFromRole": "submicro.r1229.b.end",
+          "fromEsh7": 7499.75,
+          "fromAz": "2026-12-24 10:20",
+          "toEsh7": 7441.0,
+          "toAz": "2026-12-28 07:40",
+          "projectFromEsh7": 7488.0,
+          "projectFromAz": "2026-12-29 00:20",
+          "lengthPts": 58.75,
+          "contract": "ESH7",
+          "ratios": [
+            0.618,
+            0.786,
+            1,
+            1.272,
+            1.382,
+            1.618
+          ],
+          "method": "C = A x ratio projected down from the B end (cap 1.618)",
+          "label": "measured from 7499.75 → 7441.00, 58.75 pts, Submicro A; projected down from the B end 7488.00"
+        }
+      },
+      "wrongIfNote": "Submicro: a 10m close above 7488.00 (the C start = the B end). C is not proven until a 10m close below the A end 7441.00. Micro: a 10m close above 7499.75 (the W4 start = the W3 end); a 10m close below 7434.50 (the Micro W1 end) = Micro W4 broke its limit (P1), Micro needs a recount. Alerts, not stops.",
+      "warnings": [
+        {
+          "degree": "micro",
+          "code": "MANAGER_ADDITION_NOT_OWNER",
+          "label": "Micro W4 DOWN is the Engine 22 Manager's addition (12/29 09:40 AZ), not Brian's words: the locked rules refuse a Submicro pullback down inside a Micro W3 still going up, and his chart shows a black (4). Brian can say no before he merges."
+        },
+        {
+          "degree": "micro",
+          "code": "OWNER_200_POINT_LIMIT",
+          "label": "Micro W1 is 216.00 points, 16 over the owner's 200-point limit for this card (kept from 12/27; not weakened)."
+        },
+        {
+          "degree": "micro",
+          "code": "W3_SHORTER_THAN_W1",
+          "label": "Micro W3 (155.50) is shorter than W1 (216.00): a later W5 must stay shorter than 155.50 (W3 may never be the shortest)."
+        },
+        {
+          "degree": "micro",
+          "code": "BOXES_PAST_W1_LIMIT",
+          "label": "Micro boxes 0.500 (7422.00) and lower are past the W1 end 7434.50: a 10m close there breaks Micro W4."
+        },
+        {
+          "degree": "submicro",
+          "code": "C_NOT_PROVEN",
+          "label": "C running is not proven until a 10m close below the A end 7441.00. Brian's own C target on his chart is 7408.25."
+        },
+        {
+          "degree": "submicro",
+          "code": "BOXES_PAST_MICRO_LIMIT",
+          "label": "Submicro boxes 1.000 (7429.25) and lower are under Micro's 7434.50 limit: if C closes a 10m candle there, Micro W4 breaks and Micro needs a recount."
+        }
+      ],
+      "decision": "SUBMICRO: the five waves up 7344.25 / 7398.75 / 7353.75 / 7464.50 / 7440.00 / 7499.75 are complete; a-b-c DOWN (zigzag; B 47.00 = 80% of A 58.75): A 7499.75 -> 7441.00, B -> 7488.00, C DOWN running. Six boxes C = A 58.75 x ratio down from 7488.00: 7451.75 / 7441.75 / 7429.25 / 7413.25 / 7406.75 / 7393.00. MICRO: 7218.50 / 7434.50 / 7344.25 / 7499.75 (W1 / W2 / W3), W4 DOWN running; six boxes = retrace of W3 155.50: 7463.00 / 7440.25 / 7422.00 / 7403.75 / 7377.50 / 7344.25.",
+      "recordedTouches": [
+        {
+          "degree": "micro",
+          "key": "r236",
+          "barStartAz": "2026-12-27 22:30",
+          "low": 7395.25,
+          "lowEsh7": 7459.0,
+          "source": "ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedLowSoFar": [
+        {
+          "degree": "micro",
+          "barStartAz": "2026-12-28 07:40",
+          "low": 7377.25,
+          "lowEsh7": 7441.0,
+          "source": "ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder"
+        },
+        {
+          "degree": "submicro",
+          "barStartAz": "2026-12-29 09:00",
+          "low": 7391.25,
+          "lowEsh7": 7455.0,
+          "source": "ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder"
+        }
+      ],
+      "recordedTouchesNote": "Read from the 10m bars before the switch; the touch layer adds newer ones from completed bars after the wave start. Submicro: no box touched yet (low so far 7455.00 > 7451.75).",
+      "source": "Engine 22 Manager order claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md (12/29 09:40 AZ); built by the Engine 22 Recorder 12/29 09:55 AZ. Every point checked on the 10m feed (ESH7)."
     }
   ],
   "anchors": [
@@ -5217,6 +5371,87 @@
       "ownerDirected": true,
       "sourceId": "OWNER_20261227_MINUTE3_MICRO3_SUBMICRO5",
       "source": "Owner 12/27 11:28 / 11:47 / 12:00 AZ (relayed by the Engine 22 Manager, order claude/ENGINE22_TO_RECORDER_MINUTE_3_UP_ORDER_2026-12-27.md); built by the Engine 22 Recorder. 7353.75 ESH7 = the 12/22 19:30 AZ 10m bar low (ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-27 12:05 AZ by the Engine 22 Recorder). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CONFIRMED"
+    },
+    {
+      "basis": "OWNER_CHART_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-29",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-29T16:34:00Z",
+      "publishFromUtcNote": "Decision time (submicro-c-micro-w4-20261229). The cards use the point only from the decision's effectiveFromUtc.",
+      "degree": "micro",
+      "id": "micro-r1229-w3-high-7436-00",
+      "cardRole": "micro.r1229.w3.high",
+      "price": 7436.0,
+      "ownerPrice": 7499.75,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7436.0,
+      "dateAz": "2026-12-24",
+      "timeAz": "10:20",
+      "wave": "Micro W3 UP end = Micro W4 DOWN start = Submicro (0) / A DOWN start (end of the Submicro five waves up; Brian's red (0), drawn 7500; 10m bar high)",
+      "ownerQuote": "we need this abc down in submicro now",
+      "ownerQuoteAz": "2026-12-29 09:34",
+      "callBy": "ENGINE22_MANAGER",
+      "callAz": "2026-12-29 09:55",
+      "callStatus": "BOT_COUNT_NOT_PROVEN",
+      "ownerDirected": true,
+      "sourceId": "OWNER_20261229_SUBMICRO_ABC_DOWN_MICRO_W4",
+      "source": "Owner 12/29 09:16 / 09:34 AZ (relayed by the Engine 22 Manager, order claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md); built by the Engine 22 Recorder. 7499.75 ESH7 = the 12/24 10:20 AZ 10m bar high (ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CONFIRMED"
+    },
+    {
+      "basis": "OWNER_CHART_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-29",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-29T16:34:00Z",
+      "publishFromUtcNote": "Decision time (submicro-c-micro-w4-20261229). The cards use the point only from the decision's effectiveFromUtc.",
+      "degree": "submicro",
+      "id": "submicro-r1229-a-end-7377-25",
+      "cardRole": "submicro.r1229.a.end",
+      "price": 7377.25,
+      "ownerPrice": 7441.0,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7377.25,
+      "dateAz": "2026-12-28",
+      "timeAz": "07:40",
+      "wave": "Submicro A DOWN end (Brian's red (A), drawn 7439.75; 10m bar low; 12/23 18:10 printed the same low before the start, not that one)",
+      "ownerQuote": "we need this abc down in submicro now",
+      "ownerQuoteAz": "2026-12-29 09:34",
+      "callBy": "ENGINE22_RECORDER",
+      "callAz": "2026-12-29 09:55",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "sourceId": "OWNER_20261229_SUBMICRO_ABC_DOWN_MICRO_W4",
+      "source": "Owner 12/29 09:16 / 09:34 AZ (relayed by the Engine 22 Manager, order claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md); built by the Engine 22 Recorder. 7441.00 ESH7 = the 12/28 07:40 AZ 10m bar low (ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CONFIRMED"
+    },
+    {
+      "basis": "OWNER_CHART_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-29",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-29T16:34:00Z",
+      "publishFromUtcNote": "Decision time (submicro-c-micro-w4-20261229). The cards use the point only from the decision's effectiveFromUtc.",
+      "degree": "submicro",
+      "id": "submicro-r1229-b-end-7424-25",
+      "cardRole": "submicro.r1229.b.end",
+      "price": 7424.25,
+      "ownerPrice": 7488.0,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7424.25,
+      "dateAz": "2026-12-29",
+      "timeAz": "00:20",
+      "wave": "Submicro B UP end = Submicro C DOWN start (Brian's red (B), drawn 7491; 10m bar high)",
+      "ownerQuote": "we need this abc down in submicro now",
+      "ownerQuoteAz": "2026-12-29 09:34",
+      "callBy": "ENGINE22_RECORDER",
+      "callAz": "2026-12-29 09:55",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "sourceId": "OWNER_20261229_SUBMICRO_ABC_DOWN_MICRO_W4",
+      "source": "Owner 12/29 09:16 / 09:34 AZ (relayed by the Engine 22 Manager, order claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md); built by the Engine 22 Recorder. 7488.00 ESH7 = the 12/29 00:20 AZ 10m bar high (ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
       "waveEndStatus": "CONFIRMED"
     }
   ],

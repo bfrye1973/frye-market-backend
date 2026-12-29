@@ -1759,3 +1759,10 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
 - effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
 - Next: owner "merge #1089".
+
+## 2026-12-29 10:05 AZ — Engine 22 Recorder: Submicro C DOWN + Micro W4 DOWN (owner 09:34, NOT MERGED)
+- Owner (relayed by the Engine 22 Manager, order `claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md`): 09:16 "I want you to make the sub Micro showing be ended. C is currently intact."; 09:34 "we need this abc down in submicro now" (build only).
+- Decision `submicro-c-micro-w4-20261229` + 3 anchors `micro.r1229.w3.high` / `submicro.r1229.a.end` / `submicro.r1229.b.end` (ESH7 − 63.75 stored). SUBMICRO (Brian's count) a-b-c DOWN zigzag: A 7499.75 (12/24 10:20) → 7441.00 (12/28 07:40), B → 7488.00 (12/29 00:20), C running; boxes 7451.75 / 7441.75 / 7429.25 / 7413.25 / 7406.75 / 7393.00 (none touched; low so far 7455.00); wrong if a 10m close above 7488.00; not proven until a 10m close below 7441.00. MICRO W4 DOWN (Manager's addition, not Brian's words): W1 7218.50 → 7434.50, W2 7344.25, W3 7499.75; boxes 7463.00 (touched) / 7440.25 / 7422.00 / 7403.75 / 7377.50 / 7344.25; wrong if a 10m close above 7499.75; a 10m close below 7434.50 = W4 broke its limit. Minute W3 UP unchanged. All points checked on the 10m bars.
+- Same two counts added to `wave-counts.json` (Submicro madeBy owner; Micro madeBy bot with `brianPart` 3 = Brian's W1/W2 kept); the calculator reads them with the same boxes.
+- effectiveFromUtc (and the two wave-counts publishFromUtc) PROVISIONAL 2026-12-29T17:30Z (10:30 AZ): reset to merge + ~5 min at merge; not while price is in a zone. Test `engine22SubmicroCMicroW4_1229.test.js`.
+- Next: engine22-reviewer on the head SHA; owner "merge #N".
