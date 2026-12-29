@@ -23,6 +23,7 @@ import {
 } from "../logic/engine25/buildParticipationArtifact.js";
 import { buildEngine25BlendedParticipation } from "../logic/engine25/buildBlendedParticipation.js";
 import { buildEngine25DistributionPressureV2 } from "../logic/engine25/buildDistributionPressureV2.js";
+import { recordDistributionV2 } from "../logic/engine25/distributionV2Log.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -311,6 +312,7 @@ export function publishEngine25Participation({
   now = Date.now(),
   participationFile = PARTICIPATION_FILE,
   legacyFile = LEGACY_COMPATIBILITY_FILE,
+  recordLog = participationFile === PARTICIPATION_FILE, // tests that pass their own files do not touch the real log
 } = {}) {
   let previousArtifact = null;
   try {
@@ -342,6 +344,8 @@ export function publishEngine25Participation({
   writePersistentDistributionArtifact(
     artifact?.participation?.distributionPressure || null
   );
+  // Owner Dec 29 2026: keep a long record of the card (one row per 10 minutes). Never throws.
+  if (recordLog) recordDistributionV2(artifact?.participation?.distributionPressure || null, { now });
 
   return {
     ok: artifact.ok === true,
