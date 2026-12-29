@@ -13,8 +13,10 @@ const TFS = ["10m", "30m", "1h", "4h"];
 
 export function distributionLogFile(env = process.env) {
   if (env.ENGINE25_DISTRIBUTION_LOG_FILE) return env.ENGINE25_DISTRIBUTION_LOG_FILE;
-  const base = String(env.REPLAY_DATA_DIR || "/var/data/replay").trim();
-  return path.join(base, "engine25-distribution-v2-log.jsonl");
+  // Same place as the ES bar archive: ${REPLAY_DATA_DIR}/replay/... (on Render /var/data/replay is the persistent
+  // disk). HOTFIX Dec 29 2026: writing straight into ${REPLAY_DATA_DIR} (/var/data) saved nothing on the server.
+  const base = String(env.REPLAY_DATA_DIR || "/var/data").trim().replace(/\/+$/, "");
+  return path.join(base, "replay", "engine25", "engine25-distribution-v2-log.jsonl");
 }
 
 const num = (v) => (Number.isFinite(Number(v)) && v !== null ? Math.round(Number(v) * 100) / 100 : null);
