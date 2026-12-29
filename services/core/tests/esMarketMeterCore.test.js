@@ -68,3 +68,17 @@ test("shared pure function gives the route's lights and master for the same bars
   }
   assert.equal(computeTimeframeMeter("10m", barsByTf["10m"].slice(0, 59)).reason, "INSUFFICIENT_BARS");
 });
+
+test("noVolume copy (owner Dec 29 2026): volume left out, default unchanged", () => {
+  const barsByTf = {};
+  for (const tf of Object.keys(TF_CONFIG)) barsByTf[tf] = synthBars(tf, 260, Math.floor(NOW / 1000) - 7200, { phase: tf.length });
+  const normal = computeEsMeterFromBars(barsByTf);
+  assert.deepEqual(computeEsMeterFromBars(barsByTf, {}).master, normal.master); // no option = the live formula
+  const nv = computeEsMeterFromBars(barsByTf, { noVolume: true });
+  for (const tf of Object.keys(TF_CONFIG)) assert.equal(nv.lights[tf].components.liquidity, 0);
+  // Same bars with very different volume: the no-volume reading does not move, the normal one does.
+  const loud = Object.fromEntries(Object.entries(barsByTf).map(([tf, bars]) => [tf, bars.map((b, i) => ({ ...b, volume: i > bars.length - 4 ? b.volume * 20 : b.volume }))]));
+  assert.equal(computeEsMeterFromBars(loud, { noVolume: true }).master.score, nv.master.score);
+  assert.notEqual(computeEsMeterFromBars(loud).master.score, normal.master.score);
+  assert.ok(nv.master.score >= 0 && nv.master.score <= 100);
+});

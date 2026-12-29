@@ -332,7 +332,13 @@ function baseFields(tf, clean) {
   };
 }
 
-function computeEs10m(tf, clean) {
+// noVolume (owner Dec 29 2026, research copy): leave the volume ("liquidity") part out and spread its weight over the
+// other parts in the same proportions: score = others / (1 - volume weight). Default (false) is unchanged.
+function blend(others, volW, liqScore, noVolume) {
+  return noVolume ? others / (1 - volW) : others + volW * liqScore;
+}
+
+function computeEs10m(tf, clean, opts = {}) {
   const b = baseFields(tf, clean);
   const emaPosture = postureFromDist(b.ema10DistPct, FULL_EMA_DIST_10M);
   const secondaryPosture = postureFromDist(b.ema818GapPct, FULL_EMA_DIST_10M);
@@ -340,7 +346,7 @@ function computeEs10m(tf, clean) {
   const smiBonus = b.smi.state === "BULL" ? 2.0 : b.smi.state === "BEAR" ? -2.0 : 0.0;
 
   let score = clamp(
-    0.35 * emaPosture + 0.30 * momentumCombo + 0.12 * b.squeezeExpansion + 0.10 * b.liq.score + 0.08 * b.vol.score + smiBonus,
+    blend(0.35 * emaPosture + 0.30 * momentumCombo + 0.12 * b.squeezeExpansion + 0.08 * b.vol.score, 0.10, b.liq.score, opts.noVolume) + smiBonus,
     0,
     100
   );
@@ -368,7 +374,7 @@ function computeEs10m(tf, clean) {
       ema10: 0.35 * emaPosture,
       momentum: 0.30 * momentumCombo,
       squeeze: 0.12 * b.squeezeExpansion,
-      liquidity: 0.10 * b.liq.score,
+      liquidity: opts.noVolume ? 0 : 0.10 * b.liq.score,
       volatility: 0.08 * b.vol.score,
       smiBonus,
     },
@@ -423,7 +429,7 @@ function cap30m(score, b) {
   return Math.min(score, cap);
 }
 
-function computeEs30m(tf, clean) {
+function computeEs30m(tf, clean, opts = {}) {
   const b = baseFields(tf, clean);
   const { structureScore, tier } = structure30m(b);
   const secondaryPosture = postureFromDist(b.ema818GapPct, FULL_EMA_DIST_30M);
@@ -431,7 +437,7 @@ function computeEs30m(tf, clean) {
   const smiBonus = b.smi.state === "BULL" ? SMI_BONUS_SCORE_MAX : b.smi.state === "BEAR" ? -SMI_BONUS_SCORE_MAX : 0;
 
   let score = clamp(
-    0.48 * structureScore + 0.27 * momentumCombo + 0.10 * b.squeezeExpansion + 0.08 * b.liq.score + 0.07 * b.vol.score + smiBonus,
+    blend(0.48 * structureScore + 0.27 * momentumCombo + 0.10 * b.squeezeExpansion + 0.07 * b.vol.score, 0.08, b.liq.score, opts.noVolume) + smiBonus,
     0,
     100
   );
@@ -454,21 +460,21 @@ function computeEs30m(tf, clean) {
       structure: 0.48 * structureScore,
       momentum: 0.27 * momentumCombo,
       squeeze: 0.10 * b.squeezeExpansion,
-      liquidity: 0.08 * b.liq.score,
+      liquidity: opts.noVolume ? 0 : 0.08 * b.liq.score,
       volatility: 0.07 * b.vol.score,
       smiBonus,
     },
   });
 }
 
-function computeEs1h(tf, clean) {
+function computeEs1h(tf, clean, opts = {}) {
   const b = baseFields(tf, clean);
   const emaPosture = postureFromDist(b.ema10DistPct, FULL_EMA_DIST_1H);
   const momentumCombo = clamp(0.45 * emaPosture + 0.45 * b.smi.pct + 0.10 * 50, 0, 100);
   const smiBonus = b.smi.state === "BULL" ? SMI_BONUS_SCORE_MAX : b.smi.state === "BEAR" ? -SMI_BONUS_SCORE_MAX : 0;
 
   let score = clamp(
-    0.35 * emaPosture + 0.25 * momentumCombo + 0.10 * b.squeezeExpansion + 0.10 * b.liq.score + 0.07 * b.vol.score + 0.13 * 50 + smiBonus,
+    blend(0.35 * emaPosture + 0.25 * momentumCombo + 0.10 * b.squeezeExpansion + 0.07 * b.vol.score + 0.13 * 50, 0.10, b.liq.score, opts.noVolume) + smiBonus,
     0,
     100
   );
@@ -502,7 +508,7 @@ function computeEs1h(tf, clean) {
       ema10: 0.35 * emaPosture,
       momentum: 0.25 * momentumCombo,
       squeeze: 0.10 * b.squeezeExpansion,
-      liquidity: 0.10 * b.liq.score,
+      liquidity: opts.noVolume ? 0 : 0.10 * b.liq.score,
       volatility: 0.07 * b.vol.score,
       neutralRisk: 0.13 * 50,
       smiBonus,
@@ -510,14 +516,14 @@ function computeEs1h(tf, clean) {
   });
 }
 
-function computeBasicHigherTf(tf, clean) {
+function computeBasicHigherTf(tf, clean, opts = {}) {
   const b = baseFields(tf, clean);
   const emaPosture = postureFromDist(b.ema10DistPct, 0.90);
   const momentumCombo = clamp(0.50 * emaPosture + 0.50 * b.smi.pct, 0, 100);
   const smiBonus = b.smi.state === "BULL" ? SMI_BONUS_SCORE_MAX : b.smi.state === "BEAR" ? -SMI_BONUS_SCORE_MAX : 0;
 
   let score = clamp(
-    0.35 * emaPosture + 0.25 * momentumCombo + 0.15 * b.squeezeExpansion + 0.10 * b.liq.score + 0.10 * b.vol.score + smiBonus,
+    blend(0.35 * emaPosture + 0.25 * momentumCombo + 0.15 * b.squeezeExpansion + 0.10 * b.vol.score, 0.10, b.liq.score, opts.noVolume) + smiBonus,
     0,
     100
   );
@@ -533,7 +539,7 @@ function computeBasicHigherTf(tf, clean) {
       ema10: 0.35 * emaPosture,
       momentum: 0.25 * momentumCombo,
       squeeze: 0.15 * b.squeezeExpansion,
-      liquidity: 0.10 * b.liq.score,
+      liquidity: opts.noVolume ? 0 : 0.10 * b.liq.score,
       volatility: 0.10 * b.vol.score,
       smiBonus,
     },
@@ -588,7 +594,7 @@ function finishLight(tf, clean, scoreRaw, b, opts = {}) {
   };
 }
 
-export function computeTimeframeMeter(tf, bars) {
+export function computeTimeframeMeter(tf, bars, opts = {}) {
   const clean = cleanBars(bars);
 
   if (clean.length < 60) {
@@ -605,10 +611,10 @@ export function computeTimeframeMeter(tf, bars) {
     };
   }
 
-  if (tf === "10m") return computeEs10m(tf, clean);
-  if (tf === "30m") return computeEs30m(tf, clean);
-  if (tf === "1h") return computeEs1h(tf, clean);
-  return computeBasicHigherTf(tf, clean);
+  if (tf === "10m") return computeEs10m(tf, clean, opts);
+  if (tf === "30m") return computeEs30m(tf, clean, opts);
+  if (tf === "1h") return computeEs1h(tf, clean, opts);
+  return computeBasicHigherTf(tf, clean, opts);
 }
 
 export function weightedMaster(lights) {
@@ -662,11 +668,11 @@ export function buildMarketMeterResponse({ symbol, lights, errors }) {
  * ES Master meter from bars already in hand (Gear Coach rebuild). barsByTf: { "10m": [...], "30m", "1h", "4h", "1d" }.
  * A missing timeframe is left out of the weighted blend exactly as a failed fetch is in the live route.
  */
-export function computeEsMeterFromBars(barsByTf = {}) {
+export function computeEsMeterFromBars(barsByTf = {}, opts = {}) {
   const lights = {};
   for (const tf of Object.keys(TF_CONFIG)) {
     const bars = barsByTf[tf];
-    lights[tf] = Array.isArray(bars) ? computeTimeframeMeter(tf, bars.slice(-TF_CONFIG[tf].limit)) : null;
+    lights[tf] = Array.isArray(bars) ? computeTimeframeMeter(tf, bars.slice(-TF_CONFIG[tf].limit), opts) : null;
   }
   const present = Object.fromEntries(Object.entries(lights).filter(([, l]) => l));
   const masterScore = weightedMaster(present);
