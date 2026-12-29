@@ -479,7 +479,7 @@ test("he touches only his own files, and nothing about orders or permissions", a
   const folder = new URL("../logic/engine22/waveReaderV2/", import.meta.url), code = fs.readdirSync(folder).map(f => fs.readFileSync(new URL(f, folder), "utf8")).join("\n");
   assert.doesNotMatch(code, /from "[^"]*(engine6|engine8|algos|orders|execution)/); assert.doesNotMatch(code, /KILL_SWITCH/);
   const before = fs.readFileSync(COUNT_FILE, "utf8"), dir = newDir(); await readOnce({...look(BROKE, {dir}), ask: says(AFTER)});
-  assert.equal(fs.readFileSync(COUNT_FILE, "utf8"), before); assert.ok(fs.readdirSync(dir).every(f => /^(trial-|diary|candles|texts|\d{4}-)/.test(f)), fs.readdirSync(dir).join());
+  assert.equal(fs.readFileSync(COUNT_FILE, "utf8"), before); assert.ok(fs.readdirSync(dir).every(f => /^(trial-|diary|candles|texts|\d{4}-|gaps-4h\.(unreadable\.)?json$)/.test(f)), fs.readdirSync(dir).join());
 });
 test("the end of a wave in Brian's big count can be worked out: his own part over 200 points is a warning, the bot's own part is refused", () => {
   const P = (price, when) => ({price, contract: "ESH7", at: when}), nowMs = at("2026-12-28 09:00"), document = liveAt(nowMs), his = document.counts.find(c => c.id === "micro-20261227");

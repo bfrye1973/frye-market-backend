@@ -1759,3 +1759,10 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
 - effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
 - Next: owner "merge #1089".
+
+## 2026-12-29 — Engine 22 Manager: fair value gaps for the new AI bot (NOT MERGED)
+- Owner 11:56 AZ: "Yes, build the fair value gaps into the bot now." 09:28: wave readers read gaps off the 4-hour chart first.
+- `waveReaderV2/gaps.js`: finds the gaps on 4-hour blocks (30-minute as extra) from the bot's own 10-minute candles; states open / touched / filled / flipped / ended; older gaps kept in `gaps-4h.json` and moved at a contract change. On the bot's page, in his rulebook (part F) and in his record. A clue only: no card, box, line, gate or other engine reads it.
+- The daily break sits inside one 4-hour block a day, so there the price jump of the break is taken out before a gap counts. The strict "never across the break" rule would refuse 3 of the owner's own 5 gaps.
+- Found on the way, not changed: the feed's 4-hour candle at 13:00 AZ leaves out 16:00-17:00 AZ every day, so the chart's 4-hour candle can differ from the bot's.
+- Next: owner "merge #N".

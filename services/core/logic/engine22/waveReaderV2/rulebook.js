@@ -8,7 +8,7 @@ import {SMALL_MOVE_LIMIT} from "../cards/smallMoves.js";
 import {PATTERNS} from "../cards/waveNames.js";
 import {FLAT_B_LIMIT} from "../cards/waveRules.js";
 import {ANSWERS} from "./allowed.js";
-import {BRIANS_LESSONS, CORRECTION_TRAPS, CORRECTIONS_TEXT, EXAMPLES, FIVE_WAVES, START_OVER} from "./lessons.js";
+import {BRIANS_LESSONS, CORRECTION_TRAPS, CORRECTIONS_TEXT, EXAMPLES, FAIR_VALUE_GAPS, FIVE_WAVES, START_OVER} from "./lessons.js";
 import {GUIDES, MINUTE_IDEAS_MOST, START_OVER_TYPES, SWING_RULE, WHY_WRONG} from "./settings.js";
 
 const usual = k => { const {best: [a, b]} = GUIDES[k]; return a === b ? `about ${a}` : `${a} to ${b}`; }, share = k => `${Math.round(GUIDES[k].least * 100)}%`;
@@ -70,7 +70,7 @@ const SIZES = `SIZES AND BOXES
 - The swings on your page are highs above the ${SWING_RULE.left} candles before them (or lows below them) that moved at least ${SWING_RULE.minSwingPts} points from the swing before. Smaller turns are not in the list, so "nothing to count inside" means not seen, not that it is not there.
 - A new wave 1 has no boxes. Before you call one, look for an A-B-C first and say that you did.`;
 
-export const rulebook = ({examples = true} = {}) => ["RULEBOOK", FIVE_WAVES, `${CORRECTIONS_TEXT}\n${TYPES_TEXT}\n${CORRECTION_TRAPS}`, BRIANS_LESSONS, START_OVER, ...(examples ? [EXAMPLES] : []), SIZES].join("\n\n");
+export const rulebook = ({examples = true} = {}) => ["RULEBOOK", FIVE_WAVES, `${CORRECTIONS_TEXT}\n${TYPES_TEXT}\n${CORRECTION_TRAPS}`, BRIANS_LESSONS, START_OVER, ...(examples ? [EXAMPLES] : []), FAIR_VALUE_GAPS, SIZES].join("\n\n");
 
 const answers = Object.entries(ANSWERS).map(([k, v]) => `  ${k} = ${v}`).join("\n");
 export const FORM = `YOUR ANSWER
