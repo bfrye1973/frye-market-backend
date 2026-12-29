@@ -2,6 +2,7 @@
 //
 // GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Jun 23 2026
 // GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
+// GET /api/v1/futures/es-master-history?variant=novolume   research copy with the volume part left out (owner Dec 29 2026)
 //
 // For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it. The Engine 3 AI bot (shadow,
 // changes no trade) reads it as a fact (owner Dec 21 19:39).
@@ -28,25 +29,33 @@ const REFRESH_MS = 5 * 60 * 1000;
 const FROM_SEC = Math.floor(Date.parse(DEFAULT_HISTORY_FROM) / 1000);
 const MAX_WARMUP_SEC = Math.max(...Object.values(WARMUP_DAYS)) * 86400;
 
-function cacheFile(env = process.env) {
-  const base = String(env.REPLAY_DATA_DIR || "").trim();
-  return base ? path.join(base, "es-master", "history-10m.json") : null;
+const VARIANTS = Object.freeze({
+  full: { file: "history-10m.json", version: ES_MASTER_HISTORY_VERSION, noVolume: false },
+  novolume: { file: "history-10m-novolume.json", version: `${ES_MASTER_HISTORY_VERSION}+novolume`, noVolume: true },
+});
+export function variantOf(q) {
+  return String(q || "").toLowerCase() === "novolume" ? "novolume" : "full";
 }
 
-function readCache(file) {
+function cacheFile(variant, env = process.env) {
+  const base = String(env.REPLAY_DATA_DIR || "").trim();
+  return base ? path.join(base, "es-master", VARIANTS[variant].file) : null;
+}
+
+function readCache(file, variant) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    return j?.version === ES_MASTER_HISTORY_VERSION && Array.isArray(j.rows) ? j.rows : null;
+    return j?.version === VARIANTS[variant].version && Array.isArray(j.rows) ? j.rows : null;
   } catch {
     return null;
   }
 }
 
-function writeCache(file, rows) {
+function writeCache(file, rows, variant) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ version: ES_MASTER_HISTORY_VERSION, savedAt: new Date().toISOString(), rows }));
+    fs.writeFileSync(tmp, JSON.stringify({ version: VARIANTS[variant].version, savedAt: new Date().toISOString(), rows }));
     fs.renameSync(tmp, file);
   } catch {}
 }
@@ -130,27 +139,29 @@ async function loadBars(env = process.env) {
   return { bars, coveredFromSec, contracts: { chain: chain.map((c) => c.ticker), rolls, shifts, failures } };
 }
 
-const state = { rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null };
+const newState = () => ({ rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null });
+const states = { full: newState(), novolume: newState() };
 
-async function refresh(env = process.env) {
+async function refresh(variant = "full", env = process.env) {
+  const state = states[variant];
   if (state.building) return state.building;
   state.building = (async () => {
     try {
-      const file = cacheFile(env);
-      if (!state.rows && file) state.rows = readCache(file);
+      const file = cacheFile(variant, env);
+      if (!state.rows && file) state.rows = readCache(file, variant);
       // Rows built while an older contract was unavailable are rebuilt from scratch once it is back.
       const { bars, coveredFromSec, contracts } = await loadBars(env);
       const partial = coveredFromSec > FROM_SEC;
       const have = state.partial && !partial ? [] : state.rows || [];
       const after = have.length ? have[have.length - 1].time : -Infinity;
-      const fresh = await buildEsMasterHistoryAsync(bars, { fromSec: coveredFromSec, after });
+      const fresh = await buildEsMasterHistoryAsync(bars, { fromSec: coveredFromSec, after, noVolume: VARIANTS[variant].noVolume });
       state.rows = [...have, ...fresh];
       state.partial = partial;
       state.contracts = contracts;
       state.coveredFrom = new Date(coveredFromSec * 1000).toISOString();
       state.builtAt = Date.now();
       state.error = null;
-      if (fresh.length && file && !partial) writeCache(file, state.rows);
+      if (fresh.length && file && !partial) writeCache(file, state.rows, variant);
     } catch (err) {
       state.error = err?.message || String(err);
     } finally {
@@ -162,10 +173,12 @@ async function refresh(env = process.env) {
 
 router.get("/", async (req, res) => {
   try {
+    const variant = variantOf(req.query.variant);
+    const state = states[variant];
     // The first full build (six months, ~30 bar requests) can take a minute or two: wait up to 20 s,
     // then answer BUILDING; the chart polls every minute. Later refreshes run in the background.
     if (!state.rows || Date.now() - state.builtAt > REFRESH_MS) {
-      const p = refresh();
+      const p = refresh(variant);
       if (!state.rows) await Promise.race([p, new Promise((r) => setTimeout(r, 20000))]);
     }
     const fromReq = Date.parse(String(req.query.from || ""));
@@ -174,7 +187,8 @@ router.get("/", async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json({
       ok: rows.length > 0,
-      version: ES_MASTER_HISTORY_VERSION,
+      version: VARIANTS[variant].version,
+      variant,
       authority: "DISPLAY_ONLY",
       bands: { RED: "under 50", YELLOW: "50 to under 60", GREEN: "60 and up" },
       stepSec: TF_SEC["10m"],
