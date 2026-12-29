@@ -5398,7 +5398,7 @@
       "ownerDirected": true,
       "sourceId": "OWNER_20261229_SUBMICRO_ABC_DOWN_MICRO_W4",
       "source": "Owner 12/29 09:16 / 09:34 AZ (relayed by the Engine 22 Manager, order claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md); built by the Engine 22 Recorder. 7499.75 ESH7 = the 12/24 10:20 AZ 10m bar high (ES 10m feed /api/v1/futures/ohlc (read-only, ESH7), checked 2026-12-29 09:55 AZ by the Engine 22 Recorder). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "waveEndStatus": "CONFIRMED"
+      "waveEndStatus": "CANDIDATE"
     },
     {
       "basis": "OWNER_CHART_10M_WICK",
