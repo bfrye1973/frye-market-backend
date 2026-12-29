@@ -1759,3 +1759,10 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 v8: with Submicro W3 there is no end-of-wave-5 lock (new test runs the real `cage()`; control shows the old W5 card would have blocked new longs). The earlier PR text "End-of-wave-5 lock: none" was wrong for the W5 count; corrected.
 - effectiveFromUtc PROVISIONAL 2026-12-27T22:55Z (15:55 AZ): good if merged by 15:50 AZ; later merge → reset to merge + ~5 min.
 - Next: owner "merge #1089".
+
+## 2026-12-29 10:10 AZ — Engine 22 Recorder: Submicro A-B-C DOWN, C running (owner 09:34, NOT MERGED)
+- Owner (relayed by the Engine 22 Manager, order `claude/ENGINE22_TO_RECORDER_SUBMICRO_ABC_DOWN_ORDER_2026-12-29.md`): 09:16 "I want you to make the sub Micro showing be ended. C is currently intact."; 09:34 "we need this abc down in submicro now"; 09:38 "No, don't worry about that right now. Just worry about some Micro room" (= Submicro; do not change Micro). Brian's own count.
+- Decision `submicro-abc-down-20261229` + anchors `submicro.r1229.a.start / a.end / b.end` (ESH7 − 63.75 stored). SUBMICRO A-B-C DOWN 7499.75 / 7441.00 / 7488.00, C running, low so far 7455.00. Boxes 7488.00 − 58.75 ×: 7451.75 / 7441.75 / 7429.25 / 7413.25 / 7406.75 / 7393.00 (none touched). Wrong if a 10m close above 7488.00; C not proven until a 10m close below 7441.00; 1.000 and lower are under the Micro W1 end 7434.50 (a close there = Micro recount, flag only). All points checked on the ES 10m feed 09:52 AZ.
+- Replaces the Submicro W3 UP bot count (#1089). Micro W3 UP and Minute W3 UP unchanged. wave-counts.json unchanged: the #1092 calculator refuses a Submicro A-B-C inside Micro wave 3 (rule 12); check not weakened.
+- effectiveFromUtc PROVISIONAL 2026-12-29T18:30Z (11:30 AZ): reset to merge + ~5 min at merge; not while price is in a zone. Test `engine22SubmicroAbcDown_1229.test.js`.
+- Next: engine22-reviewer on the head SHA; owner "merge #N".
