@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { mergeHistory, rebuiltRows } from "../routes/engine25DistributionHistory.js";
 import { toLogRow, recordDistributionV2, readDistributionLog, SLOT_MS } from "../logic/engine25/distributionV2Log.js";
 
 const dp = (card) => ({
@@ -30,4 +31,13 @@ test("never throws and ignores non-v2 objects", () => {
   assert.equal(recordDistributionV2(null, { file: bad }).written, false);
   assert.equal(recordDistributionV2(dp(50), { file: bad }).written, false);
   assert.deepEqual(readDistributionLog({ file: bad }), []);
+});
+
+test("history = rebuilt Oct 28 - Dec 29 rows, then live rows take over", () => {
+  const rb = rebuiltRows();
+  assert.ok(rb.length > 800 && rb.every((r) => r.card >= 0 && r.card <= 100));
+  const live = [{ t: rb[rb.length - 1].t - 1000, card: 50 }];
+  const m = mergeHistory(rb, live);
+  assert.equal(m[m.length - 1].source, "live");
+  assert.ok(m.every((r, i) => i === 0 || r.t >= m[i - 1].t));
 });
