@@ -1771,3 +1771,9 @@ Newest at the bottom. One short entry per work session.
 - Two scheduled tasks (:09 and :39 AZ, ES futures hours) run the Analyst in SUGGEST-ONLY mode until Dec 31 15:00 AZ, then turn themselves off. Quick exit when price is not within 20 pts of a zone. They text the owner when price reaches a zone or a new suggestion appears; nothing is written to the repo.
 - The version that edits the zones file itself (rule 13) was blocked by auto mode; it waits on the owner's approval.
 - Waits on owner: review auto lessons A1–A7; merge #1096 when Engine 26 shows WAIT; after the trial, choose keep / edit mode / stop.
+
+## 2026-12-29 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 29 (down, −26; 7438–7488). Only 7470–7510 visited, from above: held on the 7470 bottom edge 23:00Z–15:10Z (errs −10.5, −15.4, −11.2), midline 7490 never reached (high 7488), then broke down; a retest from below stopped 7468–7469. Day avg 12.4; running 11.1 over 61 visits.
+- A7 (7470 edge = fight line both sides) got its 2nd day; A5 +1 (low 7438, 10 above 7428). No new auto lesson. No trades; zones file unchanged; Analyst trial suggestions are texts only, not graded.
+- Folded in the unmerged Dec 28 note + A7 (#1096, closed as superseded). Merged with Engine 26 at WAIT (location AWAY).
+- Still for the owner: review A1–A7 (A7 now 2 days — rule-3 nudge for 7470–7510 is his call); gap parking (rule 7, 5th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).

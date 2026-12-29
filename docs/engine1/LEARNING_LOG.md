@@ -2,6 +2,16 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-29 (Tue) — Learner run 14
+- Down day: session 7438–7488 (open 7483, 20:50Z close 7455; −26 on Dec 28's 7481.25). Zones visited: 7470–7510 only (overnight → RTH open, from above). 7390–7428 not reached. Measures: whole-zone fight (rule 2, `midlineError.js`), closed 10m closes + 5m turns, graded after the close; no 10m/5m band defense on any visit.
+- 7470–7510 (mid 7490), from above 23:00–09:00Z: closes 7467.75–7487.25, high 7488 (07:20Z, 2 under the midline — never reached all day) — fight 7479.5, err −10.5. 09:00–14:20Z parked on the bottom edge (closes 7468–7479, lows 7467.25 five times) — fight 7474.6, err −15.4. RTH 14:20–15:10Z: open-bar lows 7467.75 / 7468.25, closes 7469–7476.5 — fight 7478.8, err −11.2. Left down 15:10Z (7461.75).
+- Edge pokes: 2.5–3 under 7470 (7467–7467.75) all session, reclaimed each time until 15:10Z. From below 15:20–15:40Z highs stopped 7468–7469 (1–2 under 7470) and turned — never re-entered (NO_FIGHT, unscored).
+- Midline error today: avg 12.4 over 3 scored visits (target ≤ 3). Running average: 11.1 over 61 visits (Dec 28: 16.3, Dec 24: 3.8, Dec 23: 11.4, Dec 22: 9.5, Dec 21: 6.7, Dec 18: 8.6, Dec 17: 12.4, Dec 16: 12.0, Dec 15: 11.3, Dec 14: 13.0, Dec 11: 13.2, Dec 10: 7.6, Dec 9: 10.1, Dec 8: 16.7, Dec 7: 5.3).
+- Trades at zones: no Strategy 1 PAPER trade today (journal; last trade Dec 22, +$385).
+- Zone file / Analyst calls: file unchanged (last owner edit Dec 15). The Analyst's 30-min suggest-only trial started today; its suggestions go to the owner by text and are not in the repo, so none graded. Lesson 7 vs file mismatch (7188.75–7230 vs 7186–7226) still open. Dec 28 note (#1096, held for price in a zone) folded into this PR.
+- A7 check: +1 day (2nd day in a row) — the 7470 edge was again the fight line from both sides (floor 15 h from above, ceiling from below 15:20Z); all fights 10–15 under the midline. A5 check: +1 (afternoon drop low 7438, 18:40Z, 10 above 7428, outside its 5.7 buffer). A3 check: close bar 20:50Z (~82k, ~5× the afternoon bars) sat in the gap, not in a zone — no case. A4: 7500 not reached; Dec 24 "7500 ceiling" watch still 1 visit.
+- Not a lesson (rule 7, owner to decide): parked in the 7428–7470 gap again (15:10Z to the close, closes 7441–7467; 5th session in a row in a gap). No new auto lesson (A7 already covers today's miss).
+
 ## 2026-12-28 (Mon) — Learner run 13
 - Flat/down day: session 7441–7498 (open 7488.5, 20:50Z close 7481.25; −9 on Dec 24's ~7490). Zones visited: 7470–7510 only (overnight, RTH). 7390–7428 not reached (low 7441). Measures: whole-zone fight (rule 2, `midlineError.js`), closed 10m closes + 5m turns, graded after the close; no 10m/5m band defense on any visit.
 - 7470–7510 (mid 7490), from above 23:00–01:20Z: open bar wick 7498 (only midline touch of the day), closes slid 7480 → 7468–7475 on the bottom edge — fight 7473.6, err −16.4. 01:20–07:10Z parked on the edge/buffer (closes 7463.75–7476) — fight 7470.9, err −19.1. Left down 07:10Z.
