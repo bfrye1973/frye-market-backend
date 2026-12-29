@@ -403,14 +403,14 @@ export function trackCountGateEpisodeV1({gate, storePath = null, evaluationTimeM
 // Snapshot layer: reads the store, evaluates, writes kills (final ones only; earliest per count) and the status episode
 // (live evaluations only, so Replay never moves the live episode). Unreadable store: UNKNOWN, never overwritten. Never throws.
 export function applyCountGateV1({currentWavelength = null, bars10m = [], freshnessBars10m = null, evaluationTimeMs = null, storePath = null,
-  nowMs = Date.now(), contractGuard = undefined, staleSec = COUNT_GATE_STALE_SEC, session = globexSessionV1} = {}) {
+  nowMs = Date.now(), contractGuard = undefined, staleSec = COUNT_GATE_STALE_SEC, session = globexSessionV1, extraUnknown = []} = {}) {
   try {
     const st = loadStore(storePath), live = isLive(evaluationTimeMs, nowMs);
     const stored = st.doc ? (live ? st.doc : {kills: st.doc.kills}) : null;
     const {gate, store} = evaluateCountGateV1({cards: currentWavelength?.ownerNov29LowerDegree ?? null, ownerTransitions: currentWavelength?.ownerTransitions ?? null,
       contractGuard: contractGuard === undefined ? currentWavelength?.ownerContractGuard ?? null : contractGuard,
       bars10m, freshnessBars10m, evaluationTimeMs, stored, staleSec, session,
-      extraUnknown: st.state === "UNREADABLE" ? ["COUNT_GATE_STORE_UNREADABLE"] : []});
+      extraUnknown: [...extraUnknown, ...(st.state === "UNREADABLE" ? ["COUNT_GATE_STORE_UNREADABLE"] : [])]});
     if (st.state === "UNREADABLE") return storeUnreadableAlert(gate, st.bad, evaluationTimeMs, live);
     saveStore(storePath, st.persist, st.doc, {kills: store.kills, last: live ? store.last : st.doc?.last ?? null});
     return gate;
