@@ -97,6 +97,7 @@ import strategiesAbcDetectorRouter from "./routes/strategiesAbcDetector.js";
 import engine22TvSignalsRouter from "./routes/engine22TvSignals.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import esMasterHistoryRouter from "./routes/esMasterHistory.js";
+import engine25DistributionHistoryRouter from "./routes/engine25DistributionHistory.js"; // recorded Distribution v2 card (owner Dec 29 2026)
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
 import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
@@ -259,6 +260,7 @@ app.use("/api/v1", engine21AlignmentRoute);
 app.use("/api/v1", engine25MarketHealthRouter);
 app.use("/api/v1", engine25EsOverlayRouter);
 app.use("/api/v1", engine25CompositeOverlayRouter);
+app.use("/api/v1", engine25DistributionHistoryRouter);
 app.use("/api/v1", engine25FullDashboardRouter);
 app.use("/api/v1", engine25RefreshRouter);
 app.use("/api/v1", engine25ContextRouter);
