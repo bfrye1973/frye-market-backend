@@ -75,7 +75,7 @@ function countAtOrBefore(bars, t) {
 }
 
 /** ES Master as the live route would have shown it at time t (seconds). */
-export function esMasterAt(barsByTf, t) {
+export function esMasterAt(barsByTf, t, opts = {}) {
   const ten = barsByTf["10m"] || [];
   const n10 = countAtOrBefore(ten, t - TF_SEC["10m"]); // 10m bars completed by t
   const windows = {};
@@ -111,14 +111,14 @@ export function esMasterAt(barsByTf, t) {
     if (win.length < limit) short.push(tf); // fewer bars than the live window: reading is approximate
     windows[tf] = win.length >= 30 ? win : undefined;
   }
-  const r = computeEsMeterFromBars(windows);
+  const r = computeEsMeterFromBars(windows, opts);
   const master = Number.isFinite(r?.master?.score) ? r.master.score : null;
   const lights = Object.fromEntries(Object.entries(r?.lights || {}).map(([tf, l]) => [tf, Number.isFinite(l?.score) ? l.score : null]));
   return { master, band: esMasterBand(master), short, lights };
 }
 
-function rowAt(bars, t) {
-  const m = esMasterAt(bars, t);
+function rowAt(bars, t, opts = {}) {
+  const m = esMasterAt(bars, t, opts);
   if (m.master === null) return null;
   return { time: t, master: m.master, band: m.band, ...(m.short.length ? { approx: m.short } : {}) };
 }
@@ -127,27 +127,27 @@ function rowAt(bars, t) {
  * Readings at every completed 10m close from fromSec to the last completed 10m bar.
  * Points after `after` only (for incremental updates).
  */
-export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity } = {}) {
+export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity, noVolume = false } = {}) {
   const bars = prepareBars(barsByTf);
   const rows = [];
   for (const b of bars["10m"]) {
     const t = b.time + TF_SEC["10m"];
     if (t < fromSec || t <= after) continue;
-    const r = rowAt(bars, t);
+    const r = rowAt(bars, t, { noVolume });
     if (r) rows.push(r);
   }
   return rows;
 }
 
 /** Same rows as buildEsMasterHistory, yielding to the event loop every `chunk` rows (server use). */
-export async function buildEsMasterHistoryAsync(barsByTf, { fromSec, after = -Infinity, chunk = 100 } = {}) {
+export async function buildEsMasterHistoryAsync(barsByTf, { fromSec, after = -Infinity, chunk = 100, noVolume = false } = {}) {
   const bars = prepareBars(barsByTf);
   const rows = [];
   let n = 0;
   for (const b of bars["10m"]) {
     const t = b.time + TF_SEC["10m"];
     if (t < fromSec || t <= after) continue;
-    const r = rowAt(bars, t);
+    const r = rowAt(bars, t, { noVolume });
     if (r) rows.push(r);
     if (++n % chunk === 0) await new Promise((resolve) => setImmediate(resolve));
   }
