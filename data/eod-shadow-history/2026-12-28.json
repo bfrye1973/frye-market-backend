@@ -2,12 +2,12 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-28T23:56:35.473899+00:00",
+  "updated_at_utc": "2026-12-29T03:41:16.708584+00:00",
   "completedSessionDate": "2026-12-28",
-  "score": 75.0,
+  "score": 75.1,
   "state": "CONSTRUCTIVE",
-  "breadthScore": 73.5,
-  "momentumScore": 76.6,
+  "breadthScore": 73.4,
+  "momentumScore": 76.8,
   "sectorCards": [
     {
       "sector": "Communication Services",
@@ -48,17 +48,17 @@
     {
       "sector": "Financials",
       "breadth_pct": 82.63,
-      "momentum_pct": 78.95,
+      "momentum_pct": 81.08,
       "nh": 214,
       "nl": 45,
       "up": 30,
-      "down": 8
+      "down": 7
     },
     {
       "sector": "Healthcare",
-      "breadth_pct": 46.87,
+      "breadth_pct": 46.71,
       "momentum_pct": 62.5,
-      "nh": 157,
+      "nh": 156,
       "nl": 178,
       "up": 10,
       "down": 6
@@ -205,9 +205,9 @@
       "available": true,
       "state": "GREEN",
       "sessionDate": "2026-12-28",
-      "close": 7479.0,
-      "ma10": 7333.65,
-      "ma20": 7321.425,
+      "close": 7483.75,
+      "ma10": 7334.125,
+      "ma20": 7321.6625,
       "ma10Prior": 7293.4,
       "ma20Prior": 7318.825,
       "ma10Upsloping": true,
@@ -256,12 +256,12 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 1210,
+      "nh": 1209,
       "nl": 510,
       "up": 77,
-      "down": 27,
-      "breadth_pct": 70.35,
-      "momentum_pct": 74.04,
+      "down": 26,
+      "breadth_pct": 70.33,
+      "momentum_pct": 74.76,
       "prior": {
         "nh": 1026,
         "nl": 512,
@@ -324,12 +324,12 @@
     },
     "unknown": {
       "members": 5391,
-      "nh": 1179,
+      "nh": 1178,
       "nl": 510,
       "up": 77,
-      "down": 27,
-      "breadth_pct": 69.8,
-      "momentum_pct": 74.04,
+      "down": 26,
+      "breadth_pct": 69.79,
+      "momentum_pct": 74.76,
       "prior": {
         "nh": 1000,
         "nl": 512,
