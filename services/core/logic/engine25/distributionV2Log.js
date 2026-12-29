@@ -51,18 +51,36 @@ function lastSlot(file) {
   } catch { return null; }
 }
 
+function noteStatus(file, result, now) {
+  // Last attempt, so the history route can say why nothing is recorded (HOTFIX Dec 29 2026: #1102 wrote nothing live).
+  try { fs.writeFileSync(`${file}.status.json`, JSON.stringify({ at: new Date(now).toISOString(), pid: process.pid, file, written: result.written, reason: result.reason ?? null })); } catch { /* ignore */ }
+  if (!result.written && result.reason !== "SLOT_ALREADY_RECORDED") console.error(`[distributionV2Log] not written: ${result.reason} (${file})`);
+  return result;
+}
+
 /** Append at most one row per 10-minute slot. Never throws (the card must keep publishing). */
 export function recordDistributionV2(dp, { now = Date.now(), file = distributionLogFile() } = {}) {
+  let result;
   try {
     const row = toLogRow(dp, now);
-    if (!row) return { written: false, reason: "NOT_V2" };
-    if (lastSlot(file) === row.slot) return { written: false, reason: "SLOT_ALREADY_RECORDED" };
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, JSON.stringify(row) + "\n");
-    return { written: true, row };
+    if (!row) result = { written: false, reason: `NOT_V2 (schema ${dp?.schema ?? "none"})` };
+    else if (lastSlot(file) === row.slot) result = { written: false, reason: "SLOT_ALREADY_RECORDED" };
+    else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, JSON.stringify(row) + "\n");
+      result = { written: true, row };
+    }
   } catch (err) {
-    return { written: false, reason: String(err?.message || err) };
+    result = { written: false, reason: String(err?.message || err) };
   }
+  return noteStatus(file, result, now);
+}
+
+export function recorderStatus(file = distributionLogFile()) {
+  let size = null; let status = null;
+  try { size = fs.statSync(file).size; } catch { /* no file yet */ }
+  try { status = JSON.parse(fs.readFileSync(`${file}.status.json`, "utf8")); } catch { /* none yet */ }
+  return { file, exists: size !== null, size, lastAttempt: status };
 }
 
 /** Rows (oldest first) with t >= fromMs; one per slot (the last one wins). */

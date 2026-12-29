@@ -16,6 +16,8 @@ import {
   writePersistentDistributionArtifact,
 } from "./updateEngine25Participation.js";
 
+import { recordDistributionV2 } from "../logic/engine25/distributionV2Log.js";
+
 import {
   fetchEngine25FredBundle,
   fetchFiscalDataOperatingCashBalance,
@@ -517,6 +519,8 @@ async function writeSectorHealthFile() {
   writePersistentDistributionArtifact(
     participation?.participation?.distributionPressure || null
   );
+  // The full job publishes the card too: record it here as well (one row per 10-minute slot; never throws).
+  recordDistributionV2(participation?.participation?.distributionPressure || null);
 
   console.log(
     `[Engine25Full] Participation ${participation.freshness.state} | usableForTrapConfirmation=${participation.freshness.usableForTrapConfirmation}`
