@@ -28,11 +28,14 @@ export function openTrial({paths, live, nowMs, io = fs}) {
   if (!saved.document && (saved.state !== "MISSING" || memory.status !== "NEW")) return {error: saved.error};
   if (saved.document && memory.status === "NEW") return {error: "the trial memory of broken counts is gone"};
   const atUtc = new Date(nowMs).toISOString(), old = saved.document;
-  const news = known(live, nowMs).filter(c => c.madeBy === "owner" && old && !old.counts.some(x => same(x, c)));
+  const unseen = old ? known(live, nowMs).filter(c => !old.counts.some(x => same(x, c))) : [];
+  // Brian's count, and a count put in at the same moment because his needs it (12/29: his Submicro pullback only fits inside Micro wave 4). It stays marked as a bot count.
+  const news = unseen.filter(c => c.madeBy === "owner" || unseen.some(o => o.madeBy === "owner" && o.publishFromUtc === c.publishFromUtc));
   const rollsNew = old && live.rolls.length > old.rolls.length;
   if (old && !news.length && !rollsNew) return {document: old, memory, tookOver: []};
   const revision = (old?.revision ?? 0) + 1, line = {revision, atUtc, by: "copy", action: old ? "BRIANS_COUNTS" : "START", changes: [], ideas: []};
-  const taken = old ? news.map(c => (old.counts.some(x => x.id === c.id) ? {...c, id: `${c.id}-brian`} : c)) : known(live, nowMs);
+  const latest = degree => old.counts.filter(c => c.degree === degree).reduce((a, b) => (a && utcMs(a.publishFromUtc) > utcMs(b.publishFromUtc) ? a : b), null)?.id;
+  const taken = old ? news.map(c => ({...c, ...(old.counts.some(x => x.id === c.id) ? {id: `${c.id}-brian`} : {}), ...(c.replaces ? {replaces: latest(c.degree) ?? c.replaces} : {})})) : known(live, nowMs);
   const document = old ? {...old, revision, rolls: rollsNew ? live.rolls : old.rolls, counts: [...old.counts, ...taken], history: [...old.history, line]}
     : {...live, revision, counts: taken, ideas: (live.ideas ?? []).filter(i => utcMs(i.publishFromUtc) <= nowMs), history: [line]};
   memory.rolls = document.rolls;

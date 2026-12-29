@@ -88,6 +88,21 @@ test("on: a count the bot saves is on the live card at the next build, with no r
   assert.equal(readSubmicroLevels({engine22WaveStrategy: {currentWavelength: s.currentWavelength}, now, barsContract: "ESH7"}).available, true);
   assert.equal(s.countGate.status, "OK");
 });
+test("on: Brian's pullback in the count file reaches both live cards at his next look, with the bot's Micro count it needs; Micro stays marked as a bot count", () => {
+  const longer = [...candles], B = az("2026-12-29 00:20");
+  for (let x = candles.at(-1).time * 1000 + CANDLE; x <= B + 2 * CANDLE; x += CANDLE) if (openAt(x)) longer.push({time: x / 1000, open: 7480, high: x === B ? 7488 : 7481, low: 7479, close: 7480, volume: 1});
+  const b = start(fresh()), now = nowOf(longer), at = new Date(now - 120000).toISOString();
+  const mine = ["micro-20261229", "submicro-20261229"].map(id => ({...all.counts.find(c => c.id === id), publishFromUtc: at})), lone = {...mine[0], id: "micro-lone", publishFromUtc: new Date(now - 180000).toISOString()};
+  assert.deepEqual(mine.map(c => c.madeBy), ["bot", "owner"]);
+  assert.equal(openTrial({paths: b.paths, live: {...seed, counts: [...seed.counts, lone]}, nowMs: now}).tookOver.length, 0, "a bot count alone is not taken over");
+  const r = openTrial({paths: b.paths, live: {...seed, counts: [...seed.counts, ...mine]}, nowMs: now});
+  assert.deepEqual(r.tookOver?.map(c => c.id), ["micro-20261229", "submicro-20261229"], r.error);
+  const s = run(b, {bars: longer}), c = cards(s);
+  assert.deepEqual([c.micro.activeWave, c.micro.callBy, c.submicro.activeWave, c.submicro.direction, c.submicro.callBy], ["W4", "WAVE_READER_V2", "C", "DOWN", "BRIAN"]);
+  assert.deepEqual(c.submicro.levels.map(l => l.displayPrice), [7451.75, 7441.75, 7429.25, 7413.25, 7406.75, 7393]);
+  assert.deepEqual([s.botCards.notUsable, s.countGate.status, e3(s, now).wave, e3(s, now).invalidation.price], [[], "OK", "C", 7488]);
+  assert.equal(openTrial({paths: b.paths, live: {...seed, counts: [...seed.counts, ...mine]}, nowMs: now}).tookOver.length, 0, "taken over once");
+});
 test("on: a 10-minute close past the line breaks the card and stops new trades; it stays broken when price comes back; a wick does nothing", () => {
   const b = start(fresh()), at = i => (candles.at(-1).time + 600 * i), bar = (i, low, close) => ({time: at(i), open: close, high: close + 1, low, close, volume: 1});
   saveWave5(b);
