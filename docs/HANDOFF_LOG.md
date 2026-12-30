@@ -1787,6 +1787,6 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-30 12:30 AZ — Foreman (new Engine 28 Manager): docs brought up to today (docs only, NOT MERGED)
 - Owner 12:23: "yes do docs update". Rewrote `docs/engine28/STATE.md` (old text kept whole in `STATE_HISTORY.md`), updated `ENGINE28.md`, the manager and developer agent files and `OWNER_DECISIONS.md`. Atlas's passover entry above is folded in word for word from #1112, so #1112 can close.
-- Correction to the entry above: **13** GOs without a trade since the last one closed (Dec 22 07:15), not 5. Atlas agrees 5 was wrong. Table in STATE.md. On Dec 30 Engine 4 did confirm sellers, but 90 minutes before the GO was shown (limit 60).
-- Found: Engine 6 v2 still uses a value from the GO limit folder, so that folder cannot simply be deleted. Its Render switch and saved orders are not confirmed either.
-- Next: the 13 GOs to the Engine 4 team, then the Pipeline Doctor rule sheet. Waits on owner: the 8 items in STATE.md.
+- Correction to the entry above: **13** GOs without a trade between Dec 22 07:15 and Dec 30 12:00, not 5. The next GO, SHORT at Dec 30 12:25, did trade (PAPER). Atlas agrees 5 was wrong. Table in STATE.md. On Dec 30 Engine 4 did confirm sellers, but 90 minutes before the GO was shown (limit 60).
+- Found: Engine 6 v2 still uses a value from the GO limit folder, so that folder cannot simply be deleted (list in STATE.md). The live snapshot points to its switch being OFF; the owner's look on Render and the saved orders are still to be checked.
+- Next: the 13 GOs to the Engine 4 team, then the Pipeline Doctor rule sheet. Waits on owner: the 9 items in STATE.md.

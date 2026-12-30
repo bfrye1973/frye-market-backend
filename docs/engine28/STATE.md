@@ -15,9 +15,10 @@ Engine 22 count (a lock inside Engine 3) and Engine 26 zone → Engine 3 v8 GO �
 
 Strategy 2 is separate, paper-logged by its own engine: project doc `claude/STRATEGY2_RULE_SHEET_ZONE_TO_ZONE_LOCKED_2026-12-29.md`. How the two fit together is not decided; the owner will explain it. Do not design it.
 
-## Open question: 13 GOs and no trade since Dec 22
-- The last Strategy 1 PAPER trade was a SHORT, entered Dec 21 21:20 and closed Dec 22 07:15.
-- Since that close, Engine 3's day log shows **13 GOs**, up to Dec 30 12:00. None traded. (The passover said 5; Atlas agrees that was wrong.)
+## Open question: 13 GOs in a row did not trade (Dec 22 – Dec 30)
+- **The dry spell ended Dec 30 12:25.** Engine 4 confirmed SELLERS at 12:00, Engine 3's SHORT GO showed at 12:25, Engine 6 allowed it and Engine 8 filled the PAPER trade. It was open when this was written (12:36).
+- The trade before it was a SHORT, entered Dec 21 21:20 and closed Dec 22 07:15.
+- Between that close and Dec 30 12:00, Engine 3's day log shows **13 GOs**. None traded. (The passover said 5; Atlas agrees that was wrong.)
 
 | Date | GO first shown | Side |
 |---|---|---|
@@ -42,14 +43,14 @@ Strategy 2 is separate, paper-logged by its own engine: project doc `claude/STRA
 | **Micro timing shadow** (28A, every cycle, no switch) | Reads the old engines | Delete, with its audit job and workflows, if the owner says yes |
 | **What-If Log** (switch ON, shadow) | Finds the zone by the old 0.25% stop, so trades on the 11-point stop show UNAVAILABLE (example: the Dec 21–22 trade) | Owner: rebuild or switch off |
 | **Gear Coach** (switch ON, record only) | Gear uses 50 / 62, which does not match the chart line | Wait for one set of ES Master numbers |
-| **Watchdog** (taken and exit texts live) | The "taken" text shows 2 contracts by default; a trade can be 1 or 3 | Show the real count |
+| **Watchdog** (taken and exit texts live) | The "taken" text shows 2 contracts by default, the owner's own hand copy (his Dec 6 choice); a PAPER trade can be 1 or 3 | Owner: keep his 2, or show the real count? |
 | **Daily Trade Review, not-executed journal** | Read only. The Review reads the Pipeline Doctor's saved results, so its "which engine" part has the same fault | Keep; follow the Doctor rebuild |
 
 ### Before anyone deletes the GO limit backup
-1. **The switch is not confirmed.** `ENGINE6_GO_LIMIT_BACKUP_ENABLED` exists on Render, but nobody on the team has seen its value. "Off" is a reading of the live snapshot, which has no GO-limit record; Engine 6 v2 would hide that record either way. The owner has to look on Render.
+1. **The switch is not confirmed.** `ENGINE6_GO_LIMIT_BACKUP_ENABLED` exists on Render, but nobody on the team has seen its value. The live snapshot points to OFF: with the switch ON it would publish an `engine6GoLimit` record, and there is none. The owner's look on Render is the final check.
 2. **Saved orders are not checked.** `working-orders.json`, in the `go-limit` folder beside the Engine 8 PAPER files (or under `ENGINE6_GO_LIMIT_DIR`), has to be read once in the Render shell.
-3. **The folder is not fully dead.** Engine 6 v2 (`engine6V2.js`) imports `GO_LIMIT_CONFIG` from it and uses its 3-minute record life. Deleting the folder as it stands breaks Engine 6. Move that value into Engine 6 first.
-4. **Engine 20's test chain** (`logic/engine20/chain.js`) also names the switch.
+3. **The folder is not fully dead.** Engine 6 v2 (`engine6V2.js`) imports `GO_LIMIT_CONFIG` (its 3-minute record life) and `GO_LIMIT_VERSION`. These also import from the folder: `engine3V7LiveGate.js`, `engine8Paper.js`, `engine8PaperExecutor.js`, `runEngine8PaperExecution.js`, `buildStrategySnapshot.js`, `autoExecuteCanonicalPaperTrade.js`, `runGoLimitBackup.js` and `routes/trading.js`. Deleting the folder alone breaks Engines 6 and 8. Move what Engine 6 needs and remove every hook in the same PR.
+4. **Engine 20's test chain** (`logic/engine20/chain.js`) also sets the switch. Its comment says Engine 6 approves nothing without it; that is out of date, the current Engine 6 permission never reads the switch.
 5. The Engine 6 and Engine 8 owners review the PR.
 
 ## Jobs
@@ -75,7 +76,8 @@ The owner decides which of these stay. Nothing was formally dropped.
 5. Close the stale PRs? Backend #1088, #1090, #442, #445, #594, #648, #649, #651, #656, #659, #673, #697, #719, #722, #723, #725, #732, and the old verification drafts #417, #418, #419, #420, #422. Frontend #379, #385. (#393 only if he wants the Strategy 2 test trades on the chart.)
 6. Which jobs in the table above stay?
 7. Strategy 1 sheet against the code: after a trade closes, does the "midline first" wait end when price has been away more than 2 hours? The sheet says yes; the code keeps waiting until a side wins the midline.
-8. #733, the FOMC / CPI blackout: decided Dec 10, never coded.
+8. Watchdog "taken" text: keep showing his own 2 contracts, or show the real count?
+9. #733, the FOMC / CPI blackout: decided Dec 10, never coded.
 
 ## Next, one at a time
 1. This docs update.
