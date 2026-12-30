@@ -1,6 +1,6 @@
 // Strategy 1 or Strategy 2? The ES Master line on the 30-minute chart (docs/engines/ENGINE3.md §0; Brian, Dec 30 2026 14:16, 14:21).
-// Yellow = Strategy 1 trades. Red or green = Strategy 2's turn: Strategy 1 takes no new trade, and an open one gets out only if the
-// line turned against it. Same readings and same colour rules as his chart line (Engine 19). Pure except readEsMasterRows.
+// Yellow = Strategy 1 trades. Red or green = Strategy 2's turn: Strategy 1 takes no new trade; an open one keeps
+// its stop and targets. Same readings and same colour rules as his chart line (Engine 19). Pure except readEsMasterRows.
 const MIN = 60000, HALF_HOUR = 30 * MIN;
 /** Brian's numbers, Dec 30 2026 11:04. A colour holds until its own "off" number. */
 export const ES_MASTER_BANDS = Object.freeze({ redUnder: 48, redUntil: 50, greenOver: 61, greenUntil: 59 });
