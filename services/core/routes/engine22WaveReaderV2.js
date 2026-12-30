@@ -1,8 +1,11 @@
-// Engine 22 Wave Reader V2: read-only pages under /api/v1. Off = one line that says so. Trial only; nothing here trades or changes a card.
+// Engine 22 Wave Reader V2: read-only pages, and the chat, under /api/v1. Off = one line that says so. Trial only; nothing here trades or changes a card.
 //   GET /engine22/wave-reader-v2/latest        his newest record, his two cards in words, status and spending
 //   GET /engine22/wave-reader-v2/saved?date=   the list of one Arizona day; /saved/:date/:id one record (?shape=old for the old reader's form)
 //   GET /engine22/wave-reader-v2/diary         what was settled, right or wrong
 //   GET /engine22/wave-reader-v2/scorecard     his score, in counts
+//   GET /engine22/wave-reader-v2/chat          the chat, newest last, and whether he is thinking
+//   POST /engine22/wave-reader-v2/chat         {from: "BRIAN" | "MANAGER", text}: one message to him. No PIN (Brian, 12/30 14:56), so it can only talk:
+//                                              it writes the chat file and nothing else (waveReaderV2/chat.js)
 import express from "express";
 import {oldRecord} from "../logic/engine22/waveReaderV2/grade.js";
 import {readRecords} from "../logic/engine22/waveReaderV2/readOnce.js";
@@ -28,5 +31,7 @@ export function makeEngine22WaveReaderV2Router({reader}) {
   }));
   router.get(`${base}/diary`, page((r, req, res) => res.json({...safe, entries: r.diary()})));
   router.get(`${base}/scorecard`, page((r, req, res) => res.json({...safe, scorecard: r.scorecard()})));
+  router.get(`${base}/chat`, page((r, req, res) => { res.set("Cache-Control", "no-store"); return res.json({ok: true, enabled: true, ...r.chatLog()}); }));
+  router.post(`${base}/chat`, page((r, req, res) => { const a = r.say({from: req.body?.from, text: req.body?.text}); return res.status(a.ok ? 202 : 400).json(a); }));
   return router;
 }

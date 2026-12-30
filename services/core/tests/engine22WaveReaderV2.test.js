@@ -448,14 +448,14 @@ test("his record can be graded, also by the old scorecard", async () => {
   assert.equal(old.gradable, true); assert.ok(["RIGHT", "WRONG", "OPEN"].includes(old.horizons[60].recount.result));
   const s = oldShape(r); assert.equal(s.noExecution, true); assert.ok(s.counts.some(c => c.degree === "micro")); assert.equal(oldShape(null), null);
 });
-test("the pages are read only, and say so when he is off", async () => {
+test("the pages are read only but for the chat, and say so when he is off", async () => {
   const get = (reader, url) => new Promise(done => { const router = makeEngine22WaveReaderV2Router({reader}), res = {code: 200, status(c) { this.code = c; return this; }, json(b) { done([this.code, b]); }}; router.handle({method: "GET", url, query: Object.fromEntries(new URLSearchParams(url.split("?")[1])), headers: {}}, res, () => done([404, null])); });
   const off = makeWaveReaderV2({env: {}}); assert.equal((await get(off, "/engine22/wave-reader-v2/latest"))[1].enabled, false);
   const x = live({now: at("2026-12-22 21:00")}); await x.reader.onPicture(null);
   const [, body] = await get(x.reader, "/engine22/wave-reader-v2/latest"); assert.match(body.hisCards.micro.text, /MICRO/); assert.equal(body.noEffectOnTrading, true);
   const [, list] = await get(x.reader, "/engine22/wave-reader-v2/saved?date=2026-12-22"); assert.equal(list.reads.length, 1);
   assert.equal((await get(x.reader, `/engine22/wave-reader-v2/saved/2026-12-22/${list.reads[0].id}`))[0], 200); assert.equal((await get(x.reader, "/engine22/wave-reader-v2/saved?date=../x"))[0], 400);
-  const router = makeEngine22WaveReaderV2Router({reader: off}); assert.ok(router.stack.every(l => Object.keys(l.route.methods).join() === "get"));
+  const router = makeEngine22WaveReaderV2Router({reader: off}); assert.deepEqual(router.stack.filter(l => Object.keys(l.route.methods).join() !== "get").map(l => [l.route.path, Object.keys(l.route.methods).join()]), [["/engine22/wave-reader-v2/chat", "post"]], "only the chat takes a message (engine22BotChat.test.js)");
 });
 
 // ---- what he is taught ----
