@@ -130,10 +130,12 @@ test("a GO not seen live when it formed stays dead (restart with no ledger)", ()
 
 const GO_AT = NA + 1; // 7424 close: the first confirmation inside the zone
 const TAIL = NA + 3; // index of the first candle a test adds
+const HI = { ...Z, midline: 7426, id: "z" }; // lifecycle fixtures: the turn (7424) is already below the midline
+const IN_HI = { ...IN, zone: HI };
 const goShort = (tail, input = IN, opt = {}) => live([...FROM_ABOVE, 7436, 7424, 7414, ...tail], input, NA, opt);
 
 test("GO SHORT coming down through the zone; a close back over the 10m EMA does not end it but stops new entries", () => {
-  const x = goShort([7400, 7398, 7396, 7424, 7424]);
+  const x = goShort([7400, 7398, 7396, 7424, 7424], IN_HI);
   assert.equal(x.at(GO_AT).call, "SHORT", x.at(GO_AT).reasons.join(" | "));
   const back = x.at(TAIL + 3, false); // 7424 close, back over the EMA
   assert.equal(back.call, "SHORT");
@@ -143,17 +145,17 @@ test("GO SHORT coming down through the zone; a close back over the 10m EMA does 
 
 test("GO ends after 60 min with no fill; a fill of this GO inside the hour keeps it", () => {
   const flat = [7412, 7412, 7412, 7412, 7412, 7412, 7412];
-  assert.equal(goShort(flat).r.go.lastEnded?.reason, "NO_FILL_60_MIN");
-  const start = goShort(flat).at(GO_AT).go.startMs;
-  assert.equal(goShort(flat, { ...IN, fill: { goStartMs: start, filled: true, filledAtMs: start + 6 * MIN } }).r.call, "SHORT");
-  assert.equal(goShort(flat, { ...IN, fill: { goStartMs: start, filled: true, filledAtMs: start + 65 * MIN } }).r.call, "WAIT");
+  assert.equal(goShort(flat, IN_HI).r.go.lastEnded?.reason, "NO_FILL_60_MIN");
+  const start = goShort(flat, IN_HI).at(GO_AT).go.startMs;
+  assert.equal(goShort(flat, { ...IN_HI, fill: { goStartMs: start, filled: true, filledAtMs: start + 6 * MIN } }).r.call, "SHORT");
+  assert.equal(goShort(flat, { ...IN_HI, fill: { goStartMs: start, filled: true, filledAtMs: start + 65 * MIN } }).r.call, "WAIT");
 });
 
 test("GO ends when price reaches the next zone, and when an opposite GO forms", () => {
-  assert.ok(goShort([7400, 7386, 7372]).r.facts.events.some((e) => e.type === "GO_ENDED" && e.reason === "REACHED_NEXT_ZONE"));
-  // the SHORT is filled (so the 60-min clock does not end it); an hour later buyers confirm a LONG
-  const startMs = T0 + (GO_AT + 1) * TEN, k = TAIL + 10;
-  const x = goShort([...Array(10).fill(7396), 7410, 7412], { ...IN, fill: { goStartMs: startMs, filled: true, filledAtMs: startMs + 6 * MIN } }, { first5: { [k + 1]: 7411 } });
+  assert.ok(goShort([7400, 7386, 7372], IN_HI).r.facts.events.some((e) => e.type === "GO_ENDED" && e.reason === "REACHED_NEXT_ZONE"));
+  // the SHORT (7404, below the midline) is filled (so the 60-min clock does not end it); later buyers confirm a LONG above the midline
+  const startMs = T0 + (TAIL + 1) * TEN, k = TAIL + 11;
+  const x = goShort([7404, ...Array(10).fill(7396), 7412, 7414], { ...IN, fill: { goStartMs: startMs, filled: true, filledAtMs: startMs + 6 * MIN } }, { first5: { [k + 1]: 7413 } });
   assert.equal(x.at(k, false).call, "SHORT");
   const ends = x.r.facts.events.filter((e) => e.type === "GO_ENDED").map((e) => e.reason);
   assert.ok(ends.includes("OPPOSITE_GO_FORMED"), JSON.stringify(x.r.facts.events.slice(-8)));
@@ -161,19 +163,20 @@ test("GO ends when price reaches the next zone, and when an opposite GO forms", 
 });
 
 test("a GO against the current owner is not ended by the ownership that was already there; only by a NEW take + hold", () => {
-  // sellers take and hold on the way down, price sits at 7393, then buyers turn it: LONG at 7401 while sellers still own the zone
-  const n = TAIL + 14, tail = [7402, 7393, ...Array(12).fill(7393), 7401, 7403, 7404];
-  const x = goShort(tail, IN, { over: { [n]: { open: 7393, high: 7401.5, low: 7392.75 } }, first5: { [n + 1]: 7402 } });
+  // sellers take and hold on the way down, price sits at 7393, then buyers turn it: LONG at 7412 while sellers still own the zone
+  const n = TAIL + 14, tail = [7402, 7393, ...Array(12).fill(7393), 7412, 7413, 7414];
+  const opt = { over: { [n]: { open: 7393, high: 7412.5, low: 7392.75 } }, first5: { [n + 1]: 7412.5 } };
+  const x = goShort(tail, IN, opt);
   assert.equal(x.at(n).call, "LONG", x.at(n).reasons.join(" | "));
   assert.equal(x.at(n).facts.zoneRead.owner, "SHORT");
   assert.equal(x.at(n + 1, false).call, "LONG", "still LONG on the next candle");
-  const y = goShort([...tail.slice(0, -2), 7411, 7412, 7407, 7406], IN, { over: { [n]: { open: 7393, high: 7401.5, low: 7392.75 } }, first5: { [n + 1]: 7402 } });
+  const y = goShort([...tail, 7407, 7406], IN, opt);
   assert.ok(y.r.facts.events.some((e) => e.type === "GO_ENDED" && e.side === "LONG" && e.reason === "OTHER_SIDE_TOOK_AND_HELD_MIDLINE"), JSON.stringify(y.r.facts.events.slice(-6)));
 });
 
 test("Engine 22 kill ends the GO on either side, blocks new ones, and the dead GO never comes back; the owner is unchanged", () => {
   const killT = T0 + (GO_AT + 3) * TEN;
-  const x = goShort([7412, 7411, 7410], (t) => ({ ...IN, engine22: { countKilled: t === killT } }));
+  const x = goShort([7412, 7411, 7410], (t) => ({ ...IN_HI, engine22: { countKilled: t === killT } }));
   const killed = x.all.find((r) => r.cage.engine22.state === "KILLED");
   assert.equal(killed.go.lastEnded?.reason, "ENGINE22_COUNT_KILLED");
   assert.deepEqual(killed.allowedCalls, ["WAIT"]);
@@ -200,20 +203,33 @@ test("ownership: sellers keep the zone with no clock, through a 60-min expiry an
 
 // ---------- the cage ----------
 
-const z38 = { ...Z, width: 38 };
+const z38 = { ...Z, width: 38 }, Z38B = z38;
 const FLAT = { ok: true, ema: 7400, len: 10, last1hClose: 7400, side: "ON", runCloses: 1, blocks: null };
 const cg = (p) => cage({ z: z38, atZone: true, healthy: true, activeMove: null, trend: FLAT, ...p });
 
-test("10m EMA side + location: anywhere in the zone, with 10 pts of room to the far edge; nothing outside", () => {
-  assert.deepEqual(cg({ price: 7400, ema: 7405 }).allowed, { LONG: false, SHORT: true }, "a SHORT below the midline is fine");
-  assert.deepEqual(cg({ price: 7400, ema: 7395 }).allowed, { LONG: true, SHORT: false }, "a LONG below the midline is fine");
+test("midline side + 10m EMA side + location (owner Dec 30: shorts only under the midline, longs only above it)", () => {
+  assert.deepEqual(cg({ price: 7400, ema: 7405 }).allowed, { LONG: false, SHORT: true }, "a SHORT below the midline");
+  assert.deepEqual(cg({ price: 7418, ema: 7410 }).allowed, { LONG: true, SHORT: false }, "a LONG above the midline");
+  assert.deepEqual(cg({ price: 7400, ema: 7395 }).allowed, { LONG: false, SHORT: false }, "never a LONG below the midline");
+  assert.deepEqual(cg({ price: 7418, ema: 7425 }).allowed, { LONG: false, SHORT: false }, "never a SHORT above the midline");
+  for (const ema of [7400, 7418]) assert.deepEqual(cg({ price: 7409, ema }).allowed, { LONG: false, SHORT: false }, "on the midline: neither");
+  assert.equal(cg({ price: 7408.75, ema: 7410 }).allowed.SHORT, true, "one tick below");
+  assert.equal(cg({ price: 7409.25, ema: 7408 }).allowed.LONG, true, "one tick above");
   assert.equal(cg({ price: 7399, ema: 7405 }).allowed.SHORT, false, "9 pts of room");
   assert.equal(cg({ price: 7419, ema: 7410 }).allowed.LONG, false, "9 pts of room");
   assert.deepEqual(cg({ price: 7388, ema: 7395 }).allowed, { LONG: false, SHORT: false }, "outside the zone");
   assert.deepEqual(cg({ price: 7400, ema: null }).allowed, { LONG: false, SHORT: false }, "no EMA: never a guess");
-  assert.deepEqual(entryArea("SHORT", z38), { low: 7400, high: 7428 });
-  assert.deepEqual(entryArea("LONG", z38), { low: 7390, high: 7418 });
-  assert.deepEqual(entryArea("LONG", { low: 7888.5, high: 7896.5, width: 8 }), { low: 7888.5, high: 7892.5 }, "thin zone: half its width");
+  // the live entry price is held to the same side
+  assert.deepEqual(entryArea("SHORT", z38), { low: 7400, high: 7408.75 });
+  assert.deepEqual(entryArea("LONG", z38), { low: 7409.25, high: 7418 });
+});
+
+test("live cases: the wrong-side calls of Dec 21-30 can no longer form", () => {
+  const z = { low: 7470, high: 7510, midline: 7490, width: 40, id: "c" };
+  for (const price of [7473, 7483.25, 7483, 7484.75, 7474.25]) assert.equal(cg({ z, price, ema: price - 3 }).allowed.LONG, false, `LONG ${price}`);
+  const y = { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38, id: "d" };
+  assert.equal(cg({ z: y, price: 7366.5, ema: 7385 }).allowed.SHORT, false, "Dec 30 12:20");
+  assert.equal(cg({ z: Z38B, price: 7402.5, ema: 7425 }).allowed.SHORT, true, "Dec 30 10:40 stays");
 });
 
 /** 10m candles whose 1h closes are the given values. */
@@ -273,7 +289,7 @@ test("wave 5 almost done: nothing in its direction; against it after ONE 1h clos
   const w5 = (dir = "UP", touchedAt = new Date(T).toISOString()) => ({ countKilled: false, submicro: { wave: "W5", direction: dir, complete: false,
     levels: [{ ratio: 0.618, price: 7381.75, touched: true, touchedAt: new Date(T - 60 * H).toISOString() }, { ratio: 1, price: 7403.5, touched: true, touchedAt },
       { ratio: 1.272, price: 7419, touched: true, touchedAt: touchedAt && new Date(T + 8 * H).toISOString() }, { ratio: 1.618, price: 7438.5, touched: false }] } });
-  const at = (ema, trend, e22) => cg({ price: 7405, ema, engine22: e22, trend: { ...FLAT, ...trend } }).allowed;
+  const at = (ema, trend, e22) => cg({ price: ema > 7405 ? 7405 : 7412, ema: ema > 7405 ? ema : 7408, engine22: e22, trend: { ...FLAT, ...trend } }).allowed;
   assert.equal(at(7400, { side: "ABOVE", lastBelowMs: T + 5 * H }, w5()).LONG, false, "extending wave 5 does not reopen longs, turned or not");
   assert.equal(at(7410, { side: "ABOVE", lastBelowMs: null }, w5()).SHORT, false, "no close below yet: stay out completely");
   assert.equal(at(7410, { side: "ABOVE", lastBelowMs: T - H }, w5()).SHORT, false, "a close below before the target does not count");
@@ -305,7 +321,7 @@ test("Case 003: holding just above the zone with a running move -> only the AI e
 
 test("fresh data, at the zone, Engine 22: each missing one stops everything", () => {
   const bars = candles([...FROM_ABOVE, 7436, 7424, 7414]), b5 = fives([...bars, { startMs: bars.at(-1).startMs + TEN, open: 7414, close: 7410 }]);
-  const now = bars.at(-1).startMs + TEN + 6 * MIN, p = { ...IN, bars10m: bars, bars5m: b5, now };
+  const now = bars.at(-1).startMs + TEN + 6 * MIN, p = { ...IN_HI, bars10m: bars, bars5m: b5, now };
   assert.equal(decideV8(p).call, "SHORT", "the fixture gives a GO when everything is fine");
   assert.ok(decideV8({ ...p, now: now + 30 * MIN }).health.includes("STALE_10M_CANDLES"));
   assert.deepEqual(decideV8({ ...p, zone: null }).allowedCalls, ["WAIT"]);
@@ -360,7 +376,7 @@ test("negotiation: a confirmation during it gives no GO; a strong break ends it 
 test("the ledger is a fact: LIVE survives a revised candle, ENDED and BLOCKED never form again", () => {
   const bars = candles([...FROM_ABOVE, 7436, 7424, 7414]), last = bars.at(-1), T = last.startMs + TEN;
   const b5 = (c) => fives([...bars, { startMs: T, open: 7414, close: c }]);
-  const p = { ...IN, bars10m: bars, now: T + 6 * MIN };
+  const p = { ...IN_HI, bars10m: bars, now: T + 6 * MIN };
   const key = `z|SHORT|${T}`, led = (status) => [{ key, side: "SHORT", startMs: T, status, reason: "X", atMs: T + 5.5 * MIN }];
   assert.equal(decideV8({ ...p, bars5m: b5(7410) }).call, "SHORT");
   assert.equal(decideV8({ ...p, bars5m: b5(7420), ledger: led("LIVE") }).call, "SHORT", "the 5m was revised after the GO formed");
@@ -375,12 +391,12 @@ test("between candles: the 60-min clock and a kill both end the GO; after a shor
   const bars = candles([...FROM_ABOVE, 7436, 7424, ...Array(6).fill(7424)]), s = bars[NA + 1].startMs + TEN;
   const ledger = [{ key: `z|SHORT|${s}`, side: "SHORT", startMs: s, status: "LIVE", atMs: s + 6 * MIN }];
   const upTo = (t) => bars.filter((b) => b.startMs + TEN <= t);
-  const r = decideV8({ ...IN, bars10m: upTo(s + 50 * MIN), bars5m: [], now: s + 60 * MIN, ledger });
+  const r = decideV8({ ...IN_HI, bars10m: upTo(s + 50 * MIN), bars5m: [], now: s + 60 * MIN, ledger });
   assert.equal(r.go.lastEnded?.reason, "NO_FILL_60_MIN");
   assert.ok(r.ledgerUpdates.some((e) => e.status === "ENDED"));
   const b2 = candles([...FROM_ABOVE, 7436, 7424, 7414]), T = b2.at(-1).startMs + TEN;
   const killed = [{ key: `z|SHORT|${T - TEN}`, side: "SHORT", startMs: T - TEN, status: "LIVE", atMs: T - 4 * MIN }, { key: `z|SHORT|${T - TEN}`, side: "SHORT", startMs: T - TEN, status: "ENDED", reason: "ENGINE22_COUNT_KILLED", atMs: T + MIN }].slice(1);
-  const n = decideV8({ ...IN, bars10m: b2, bars5m: fives([...b2, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: killed });
+  const n = decideV8({ ...IN_HI, bars10m: b2, bars5m: fives([...b2, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: killed });
   assert.equal(n.call, "SHORT", n.reasons.join(" | "));
   assert.equal(n.go.startMs, T);
 });
@@ -400,12 +416,12 @@ test("absence: 110 minutes away still keeps the owner", () => {
 
 test("every end is saved: a GO that ended never comes back when the zone list or a candle reads differently later", () => {
   // SHORT GO, then price reaches the next zone below, then comes back into the zone
-  const x = goShort([7404, 7396, 7388, 7383, 7392, 7393]);
+  const x = goShort([7404, 7396, 7388, 7383, 7392, 7393], IN_HI);
   const s = x.all.find((r) => r.call === "SHORT").go;
   const nz = { id: "below", low: 7360, high: 7388 };
   const bars = candles([...FROM_ABOVE, 7436, 7424, 7414, 7404, 7396, 7388, 7383, 7392, 7393]);
   const led = [{ key: s.key, side: "SHORT", startMs: s.startMs, status: "LIVE", atMs: s.confirmedAtMs }];
-  const now = s.startMs + 45 * MIN, p = { ...IN, bars10m: bars.filter((b) => b.startMs + TEN <= now), bars5m: [], now };
+  const now = s.startMs + 45 * MIN, p = { ...IN_HI, bars10m: bars.filter((b) => b.startMs + TEN <= now), bars5m: [], now };
   const a = decideV8({ ...p, zones: [IN.zone, nz], ledger: led });
   assert.equal(a.call, "WAIT");
   assert.equal(a.go.lastEnded.reason, "REACHED_NEXT_ZONE");
@@ -434,7 +450,7 @@ test("the other side's hold ends the GO for good, even if that candle is revised
 test("an opposite GO that forms saves the end of the open one", () => {
   const closes = [...FROM_ABOVE, 7436, 7424, 7414], bars = candles(closes), T = bars.at(-1).startMs + TEN;
   const key = `z|LONG|${T - TEN}`, led = [{ key, side: "LONG", startMs: T - TEN, status: "LIVE", atMs: T - 4 * MIN }];
-  const r = decideV8({ ...IN, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: led });
+  const r = decideV8({ ...IN_HI, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN, ledger: led });
   assert.equal(r.call, "SHORT", r.reasons.join(" | "));
   assert.deepEqual(r.ledgerUpdates.map((e) => [e.side, e.status]), [["LONG", "ENDED"], ["SHORT", "LIVE"]]);
 });
@@ -485,7 +501,7 @@ test("an Engine 22 kill while price is away from the GO's zone kills it for good
 
 test("an opposite GO that forms in another zone ends the open one for good; a same-side GO there does not", () => {
   const bars = candles([...FROM_ABOVE, 7436, 7424, 7414]), T = bars.at(-1).startMs + TEN;
-  const p = { ...IN, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN };
+  const p = { ...IN_HI, bars10m: bars, bars5m: fives([...bars, { startMs: T, open: 7414, close: 7410 }]), now: T + 6 * MIN };
   const open = (side) => [{ key: `other|${side}|${T - 3 * TEN}`, side, startMs: T - 3 * TEN, status: "LIVE", atMs: T - 24 * MIN }];
   const seen = (x) => x.ledgerUpdates.filter((e) => e.status !== "BLOCKED"); // the earlier 7424 turn was not seen live here
   const r = decideV8({ ...p, ledger: open("LONG") });

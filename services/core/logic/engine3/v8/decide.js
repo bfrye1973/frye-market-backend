@@ -7,14 +7,16 @@
 //   3. Engine 22 count OK (killed or not read = no new trade, either side);
 //   4. 10m EMA side: the last 10m close below the 10m EMA10 for a SHORT, above it for a LONG (owner Dec 21 14:22);
 //   5. location: the last 10m close inside the drawn zone with room left to the far edge;
+//   5b. midline side (owner Dec 30 13:10): the last 10m close below the midline for a SHORT, above it for a LONG;
 //   6. 1h EMA10 (owner Dec 21 13:53 and 18:44, replaces the 30m EMA10): after 10 straight 1h closes above it no SHORT, below it no
 //      LONG; off on the first 1h close on the other side, until a new run of 10. Only a fast move: on average 20 pts away from the EMA10;
 //   7. end of wave 5 (owner Dec 21 07:44, 14:14-14:17): no trade in its direction, and none against it until one 1h close
 //      on the other side of the 1h EMA10 after the target was reached ("if not u will get chopped out").
 //   8. after a closed trade (owner Dec 22 09:36): no call until price hits the midline and a side wins it (afterClose.js).
 //   AI-only exception (owner Dec 18 11:32): holding just outside the zone with a running move (`cage.aiExceptionCalls`).
-// THE CODE CALLER (docs/engines/ENGINE3.md §00 4c, owner Dec 21 14:11-14:27). A GO is a CONFIRMATION, anywhere in the zone. The
-// midline is NOT required:
+// THE CODE CALLER (docs/engines/ENGINE3.md §00 4c, owner Dec 21 14:11-14:27, midline side Dec 30). A GO is a CONFIRMATION on the
+// trade's side of the midline (price does not have to touch the midline first):
+//   0. the 10m close is below the midline for a SHORT, above it for a LONG (cage lock 5b);
 //   1. the 10m close is on the trade's side of the 10m EMA10;
 //   2. that 10m candle closes past the previous 10m candle's low (SHORT) / high (LONG) with a full body;
 //   3. the next 5m candle closes further the same way. The 10m picks the side; the 5m only confirms it.
@@ -131,6 +133,8 @@ export function readActiveMove(am, now = Date.now(), cfg = V8_CONFIG) {
 }
 
 const insideZone = (p, z) => fin(p) && p >= z.low && p <= z.high;
+/** The one midline-side rule (owner Dec 30 2026, §00 4c item 0): SHORT below the midline, LONG above it. On it = neither. */
+export const onMidlineSide = (side, p, z) => fin(p) && !!z && (side === "SHORT" ? p < z.midline : p > z.midline);
 /** Room to the far edge (never more than half of a thin zone). */
 const roomPts = (z, cfg) => Math.min(cfg.minRoomPts, z.width / 2);
 const hasRoom = (side, p, z, cfg) => (side === "LONG" ? z.high - p >= roomPts(z, cfg) : p - z.low >= roomPts(z, cfg));
@@ -156,6 +160,8 @@ export function cage({ z, price, atZone, healthy, health = [], activeMove, trend
       detail: fin(ema) ? `last 10m close ${price} vs the 10m EMA${cfg.confirmEmaLen} ${r2(ema)}` : "10m EMA not ready" });
     locks.push({ name: "LOCATION", side, pass: !!z && insideZone(price, z) && hasRoom(side, price, z, cfg),
       detail: z ? `10m close ${price}: inside ${z.low}–${z.high} with at least ${r2(roomPts(z, cfg))} pts to the far edge` : "no zone" });
+    locks.push({ name: "RIGHT_SIDE_OF_MIDLINE", side, pass: onMidlineSide(side, price, z),
+      detail: z ? `10m close ${price} vs the midline ${z.midline}: SHORT only below it, LONG only above it` : "no zone" });
     locks.push({ name: "NOT_AGAINST_1H_EMA", side, pass: !!trend?.ok && trend.blocks !== side,
       detail: trend?.ok ? `last 1h close ${trend.last1hClose} is ${trend.side} the 1h EMA${trend.len} ${trend.ema} (${trend.runCloses} in a row, ${trend.avgGapPts} pts away on average; a fast move is ${cfg.trendRunCloses} in a row and ${cfg.trendMinAvgGapPts} pts); the rule blocks ${trend.blocks ?? "nothing"}` : "1h line not ready" });
     // Wave 5 at its target (owner Dec 21): nothing in its direction; against it only once a 1h candle has closed across the
@@ -208,10 +214,10 @@ export function engine22Status(engine22, cfg = V8_CONFIG) {
     : { ok: true, state: "NOT_READ", detail: "no Engine 22 read (no vote)" };
 }
 
-/** The entry area for a side: inside the drawn zone with room left to the far edge. Engine 6 / 8 check LIVE price here. */
+/** The entry area for a side: from the midline (one tick past it) toward the far edge, with room left to that edge. Engine 6 / 8 check LIVE price here. */
 export function entryArea(side, z, cfg = V8_CONFIG) {
   const room = roomPts(z, cfg);
-  return side === "LONG" ? { low: z.low, high: r2(z.high - room) } : { low: r2(z.low + room), high: z.high };
+  return side === "LONG" ? { low: r2(z.midline + cfg.tick), high: r2(z.high - room) } : { low: r2(z.low + room), high: r2(z.midline - cfg.tick) };
 }
 
 const overlaps = (b, z) => b.high >= z.low && b.low <= z.high;
@@ -428,7 +434,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
       if (nz && (owner === "LONG" ? b.high >= nz.low : b.low <= nz.high)) loseOwner(b.closeTimeMs, "REACHED_NEXT_ZONE");
     }
 
-    // 4) GO start (§00 4c): a confirmation on this candle, on either side, anywhere the cage allows. Not while negotiating.
+    // 4) GO start (§00 4c): a confirmation on this candle, on the side the cage allows (midline side included). Not while negotiating.
     // a GO the ledger ended before this candle's 5m close (e.g. a kill between candles) is over before a new one can form
     if (go) { const e = book.get(go.key); if (e?.status === "ENDED" && num(e.atMs) !== null && e.atMs <= Math.min(now, b.closeTimeMs + FIVE)) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs); }
     const next5 = fiveAt.get(b.closeTimeMs) ?? null;
@@ -471,7 +477,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], bars5m = [], n
   return {
     ...base,
     call,
-    reasons: call === "WAIT" ? reasons : [`GO ${call}: 10m close ${go.startPrice} ${call === "LONG" ? "above" : "below"} the 10m EMA10 and past the previous candle's ${call === "LONG" ? "high" : "low"}, and the next 5m candle followed through; the cage passed when it formed`,
+    reasons: call === "WAIT" ? reasons : [`GO ${call}: 10m close ${go.startPrice} ${call === "LONG" ? "above" : "below"} the midline and the 10m EMA10 and past the previous candle's ${call === "LONG" ? "high" : "low"}, and the next 5m candle followed through; the cage passed when it formed`,
       ...(entryOk ? [] : [`no new entry now: ${[...cg.locks.filter((l) => !l.pass && (!l.side || l.side === call)).map((l) => l.name), ...(negotiating ? ["NEGOTIATING"] : [])].join(", ")}`])],
     go: go ? { active: true, key: go.key, side: go.side, startMs: go.startMs, start: iso(go.startMs), confirmedAtMs: go.confirmedAtMs, startPrice: go.startPrice,
       how: go.how ?? null, ageMin: Math.round((now - go.startMs) / MIN), stopShown: strategy1Stop(go.side, z, cfg), lastEnded: ended } : { active: false, lastEnded: ended },

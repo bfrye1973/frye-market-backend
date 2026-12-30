@@ -1777,3 +1777,9 @@ Newest at the bottom. One short entry per work session.
 - A7 (7470 edge = fight line both sides) got its 2nd day; A5 +1 (low 7438, 10 above 7428). No new auto lesson. No trades; zones file unchanged; Analyst trial suggestions are texts only, not graded.
 - Folded in the unmerged Dec 28 note + A7 (#1096, closed as superseded). Merged with Engine 26 at WAIT (location AWAY).
 - Still for the owner: review A1–A7 (A7 now 2 days — rule-3 nudge for 7470–7510 is his call); gap parking (rule 7, 5th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
+
+## 2026-12-30 14:00 AZ — Engine 3 Manager: v8.8 — shorts only under the midline, longs only above it (owner 13:10)
+- Owner 12:41: "I never told you to take a short above the midline and to take a long below the midline." 13:10: "Only take shorts under the midline, and only take longs above the midline." v8.5 (Dec 21) had dropped the midline side; that was the Manager's wrong reading of "does not need to hit midline to light up engine 3".
+- ENGINE3.md §00 4c item 0 first, then code: one function (`onMidlineSide`), one cage lock (`RIGHT_SIDE_OF_MIDLINE`), `entryArea` starts one tick past the midline. Card, live bot prompt and next teaching say the same. Nothing removed. Zones 20 points wide or less have no room left to trade.
+- Backtest (research copy of the Engine 20 chain, not in this PR; it needed 5m steps, the trade list, the last trade and the Engine 4 schema): Oct 20 – Dec 30, old rule 30 trades -298.5 pts, new rule 12 trades -206.75 pts, gross. Neither makes money; too few trades to judge. The wave labels before Dec 18 are hindsight MINUTE, not live Submicro.
+- Next: independent review, then the owner's merge word. The locked Strategy 1 sheet needs a new dated version after that.

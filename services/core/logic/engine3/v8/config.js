@@ -6,7 +6,7 @@
 
 import { STRATEGY1_STOP_POINTS_PAST_EDGE } from "../../strategy1/strategy1Stop.js";
 
-export const V8_VERSION = "engine3.v8.7";
+export const V8_VERSION = "engine3.v8.8";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
 export const V8_CONFIG = Object.freeze({
@@ -19,7 +19,7 @@ export const V8_CONFIG = Object.freeze({
   // "Full body" of the 10m turn candle: same share as the strong break (Dec 18). OWNER_START.
   confirmMinBodyPctOfRange: 0.6,
   // Room to the far edge of the zone for a new entry (points; at most half of a thin zone). Engine 3 Manager's start number, told to
-  // the owner Dec 21 14:20. Replaces the 25%-past-the-midline limit (a GO no longer has to be near the midline). OWNER_START.
+  // the owner Dec 21 14:20. Replaces the 25%-past-the-midline limit. With the midline side (§00 4c item 0) the entry area is midline -> far edge minus this. OWNER_START.
   minRoomPts: 10,
   // Negotiation (owner Dec 18 11:27–11:29): at the midline, the last N completed 10m closes switched sides >= M times -> NEGOTIATING. OWNER_START.
   negotiationWindowCloses: 4,

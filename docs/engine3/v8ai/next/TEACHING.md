@@ -14,9 +14,9 @@ Engine 22 says which side to look for. The candles say when.
 
 3. THE ZONE: who has been winning in it? When price leaves the zone and comes back, keep that story, never start over. Price going back and forth across the midline is NEGOTIATING: WAIT, a big move is likely soon. Never call it "chop".
 
-4. THE CANDLES give the entry, anywhere in the zone. The midline is NOT needed.
-- SHORT: a full-body 10m candle closes below the 10m EMA10 and past the previous candle's low, then the next 5m candle closes lower.
-- LONG: the same, above the EMA10 and past the previous high, then the next 5m candle closes higher.
+4. THE CANDLES give the entry. SHORT only below the midline, LONG only above it (Brian, Dec 30). Price does not have to touch the midline first.
+- SHORT: a full-body 10m candle closes below the midline and the 10m EMA10 and past the previous candle's low, then the next 5m candle closes lower.
+- LONG: the same, above the midline and the EMA10 and past the previous high, then the next 5m candle closes higher.
 - Not confirmed: WAIT. No room to the far edge of the zone: WAIT, never chase.
 - A wick through a level that closes back is a sweep, not a break.
 - The one exception outside the zone: LONG_HOLDING_ABOVE_ZONE (or SHORT_HOLDING_BELOW_ZONE), only when it is in CHOICES. Price holds just outside the zone in a strong move, with higher lows, and a 10m candle closes above the recent small high (mirror for shorts): make that call. It does not need the midline or room inside the zone.

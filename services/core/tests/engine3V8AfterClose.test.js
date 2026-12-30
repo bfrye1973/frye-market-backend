@@ -135,10 +135,10 @@ function live(tail, lastTrade) {
   return { gos, all, ledger };
 }
 const DROP = [7430, 7426, 7424, 7425, 7418, 7412, 7413, 7411, 7404, 7401, 7400.5];
-test("decision: same candles, no closed trade = GO above the midline as today; after a closed trade the first GO is below it", () => {
+test("decision: same candles, with or without a closed trade, a SHORT only forms below the midline", () => {
   const at = T0 + (wave.length + 1) * TEN;
   const free = live(DROP, { read: true, trade: null });
-  assert.ok(free.gos[0]?.side === "SHORT" && free.gos[0].price > Z.midline, JSON.stringify(free.gos));
+  assert.ok(free.gos[0]?.side === "SHORT" && free.gos.every((g) => g.price < Z.midline), JSON.stringify(free.gos));
   assert.deepEqual(live(DROP, null).gos, free.gos, "no trades given = exactly today's behavior");
   const after = live(DROP, trade({ closedAtMs: at, exitPrice: 7430 }));
   assert.ok(after.gos.length > 0 && after.gos.every((g) => g.side === "SHORT" && g.price < Z.midline), JSON.stringify(after.gos));
