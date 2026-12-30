@@ -39,3 +39,16 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 
 ## 2026-12-09 16:42 — Dec 9 stop changes reverted (owner)
 - Owner: changing the stop rules mid-stream would break the learning system. #716 (halfway -> entry zone midline) and #717 (after P1: BE until halfway P1->P2, then 30%) are reverted. Original rules are live again: halfway to P1 -> breakeven; after P1 -> stop locks 50% of the best profit right away, only tightening, never worse than breakeven.
+
+## 2026-12-21 — Strategy 1 stop is 11 points past the far edge of the entry zone (owner)
+- Replaces the 0.25% stop of 2026-11-28 above. Recorded in `docs/engines/ENGINE3.md` §00 and `ENGINE9.md` R3; added here Dec 30 so this list agrees.
+
+## 2026-12-30 — New Engine 28 Manager (owner)
+- 11:58 AZ, to Atlas: "i want you to be the manager and create a new Engine 28 manager to run the operation." Atlas is the overall manager; the new Engine 28 Manager reports to Atlas.
+- 12:23 AZ: "give your self a name". The new manager's name is **Foreman**. Replaces "Atlas (Manager)" of 2026-11-29.
+
+## 2026-12-30 — Strategy 1 locked (owner, 10:38 AZ)
+- "i want you to lock this strategy 1 down and save it." Project doc `claude/STRATEGY1_RULE_SHEET_LOCKED_2026-12-30.md`. No rule in it changes without his word. The mixed Strategy 1 + ES Master sheets of Dec 26 and Dec 27 are not part of it.
+
+## 2026-12-30 — ES Master colours: green over 61, red under 48 (owner, 11:04 AZ)
+- "move green to 61 and red to 48", for the chart line. At 11:35 AZ he moved Strategy 2's green to 61 to match. Replaces 63 / 45 of Dec 27. The LIVE chart changes only when he merges Frye-Dashboard #400. The gear and the history route label are not decided.
