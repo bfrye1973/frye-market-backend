@@ -305,7 +305,7 @@ app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowl
 // Wave Reader V2: the new AI bot on his own trial files, beside the old one. Off unless ENGINE22_WAVE_READER_V2=on. Never trades. He reaches the live Submicro and Micro cards only with ENGINE22_BOT_CARDS_LIVE=on (cards/liveCards.js).
 const engine22WaveReaderV2 = makeWaveReaderV2({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
   getBars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [], getBars10m: () => engine3PictureJob?.deps?.fetchBars?.("10m", 2000) ?? [] });
-app.use("/api/v1", makeEngine22WaveReaderV2Router({ reader: engine22WaveReaderV2 })); // GET /api/v1/engine22/wave-reader-v2/* — read only
+app.use("/api/v1", makeEngine22WaveReaderV2Router({ reader: engine22WaveReaderV2 })); // GET /api/v1/engine22/wave-reader-v2/* — read only, and the chat (talk only)
 app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);

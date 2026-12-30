@@ -14,6 +14,7 @@ import {DEGREES, INTRADAY} from "../cards/waveNames.js";
 import {allowedNow, endMark} from "./allowed.js";
 import {readAnswer} from "./answer.js";
 import {cardMode, listCounts} from "./countHelper.js";
+import {adviceLines} from "./chat.js";
 import {factsPage} from "./factsPage.js";
 import {readDiary} from "./diary.js";
 import {checkMinuteIdeas, hisCards, planAnswer, sendPlan} from "./handOff.js";
@@ -105,7 +106,7 @@ export async function prepareRead(input) {
   const haveIdeas = records.some(r => r.minuteIdeas?.length && r.cards?.minute?.countId === (minute.countId ?? null) && r.cards?.minute?.status === minute.status), broken = Boolean(minute.broken) || minute.status === "NO_COUNT";
   const minuteAsk = broken && (!haveIdeas || (left !== null && left <= 30 && !records.some(r => r.minuteIdeas?.length && r.asOfMs > nowMs - 90 * 60000)))
     ? `The Minute count is ${minute.broken ? "broken" : "missing"}${left !== null ? `, and the market opens in ${left} minutes` : ""}. Give up to 3 Minute ideas in "minuteIdeas", each with a line that proves it and one that kills it. They are suggestions; Brian picks.` : null;
-  const more = {diary: input.diary ?? readDiary(input.dir), boxes: boxesDid({pack, candles}), broke: afterBreak({pack, candles, standing}), hours: hourSwings({candles: finishedCandles(bars10m, nowMs).candles.filter(c => c.t >= switched), nowMs}), over: mayBeOver({pack, swings, candles: pageCandles}), levels18: input.levels18 ?? null, minuteAsk, charts: input.charts ?? []};
+  const more = {diary: input.diary ?? readDiary(input.dir), boxes: boxesDid({pack, candles}), broke: afterBreak({pack, candles, standing}), hours: hourSwings({candles: finishedCandles(bars10m, nowMs).candles.filter(c => c.t >= switched), nowMs}), over: mayBeOver({pack, swings, candles: pageCandles}), levels18: input.levels18 ?? null, advice: input.advice ?? adviceLines(input.dir, nowMs), minuteAsk, charts: input.charts ?? []};
   const state = {...base, ...more, bars10m, barContract, nowMs, triggers, story, tv: tv.filter(s => Date.parse(s.receivedAtUtc) >= fromMs && Date.parse(s.receivedAtUtc) <= nowMs), zonesText, records, contract, onCard, swings, forming, candles, look, standing, trial, list, allowed, modes, candleNote: pack.candles?.note ?? null};
   return {...state, page: factsPage(state)};
 }
