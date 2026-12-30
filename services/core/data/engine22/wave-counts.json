@@ -986,6 +986,70 @@
     "degree": "micro",
     "wave": "B"
    }
+  },
+  {
+   "id": "micro-20261230c",
+   "degree": "micro",
+   "madeBy": "owner",
+   "words": "engine 27 is not working so dont worry about it.  micro b ended at 7490 why are still showing micro B",
+   "saidAz": "2026-12-30 16:51",
+   "source": "Brian's 30-minute charts of 12/30 12:20 and 16:51 AZ (Micro A-B-C down, the smaller a-b-c inside C); exact highs and lows from the 10-minute candles; relayed by the Engine 22 Manager",
+   "publishFromUtc": "2026-12-31T00:00:00Z",
+   "pattern": "A-B-C",
+   "direction": "DOWN",
+   "points": [
+    {
+     "price": 7499.75,
+     "contract": "ESH7",
+     "at": "2026-12-24 10:20"
+    },
+    {
+     "price": 7441,
+     "contract": "ESH7",
+     "at": "2026-12-28 07:40"
+    },
+    {
+     "price": 7488,
+     "contract": "ESH7",
+     "at": "2026-12-29 00:20"
+    }
+   ],
+   "parent": {
+    "degree": "minute",
+    "wave": "4"
+   }
+  },
+  {
+   "id": "submicro-20261230c",
+   "degree": "submicro",
+   "madeBy": "owner",
+   "words": "every C, there needs a submicro ABC to complete C",
+   "saidAz": "2026-12-30 12:16",
+   "source": "Brian's 30-minute charts of 12/30 12:20 and 16:51 AZ (Micro A-B-C down, the smaller a-b-c inside C); exact highs and lows from the 10-minute candles; relayed by the Engine 22 Manager",
+   "publishFromUtc": "2026-12-31T00:00:00Z",
+   "pattern": "A-B-C",
+   "direction": "DOWN",
+   "points": [
+    {
+     "price": 7488,
+     "contract": "ESH7",
+     "at": "2026-12-29 00:20"
+    },
+    {
+     "price": 7438,
+     "contract": "ESH7",
+     "at": "2026-12-29 11:40"
+    },
+    {
+     "price": 7472,
+     "contract": "ESH7",
+     "at": "2026-12-30 05:50"
+    }
+   ],
+   "parent": {
+    "degree": "micro",
+    "wave": "C"
+   }
   }
  ],
  "ideas": []
