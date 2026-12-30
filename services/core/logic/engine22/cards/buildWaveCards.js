@@ -10,6 +10,7 @@ import {CANDLE_MS, finishedCandles} from "./candles.js";
 import {replayMemory} from "./cardMemory.js";
 import {biggerLimits, countCard} from "./countCard.js";
 import {azTime, countInForce, utcMs, validateFile} from "./countFile.js";
+import {brianPartOf} from "./countPoints.js";
 import {flatNotSettled} from "./flats.js";
 import {follow} from "./followCount.js";
 import {markLineUps} from "./lineUps.js";
@@ -73,10 +74,19 @@ function readCountsInForce({doc, evalMs, contract, legsInA}) {
   return items;
 }
 
-/** Micro broke while this Submicro count was on: the small count inside it is void too (what the live cards do today). Remembered. */
-function brokeWithMicro({degree, count, analysis}, cards, {contract, memory}) {
+/** Micro broke while this Submicro count was on: the small count inside it is void too (what the live cards do today). Remembered. Not when the Submicro
+ *  count is Brian's and the Micro count is a bot's: his count comes off only by his own line (locked 12/30). It stays on the card and is not settled, also
+ *  after price proved a new Micro idea or the bot wrote a next Micro count: new trades stay stopped until Brian gives a count (remembered by count id). */
+function brokeWithMicro(it, cards, {contract, memory}, micro) {
+  const {degree, count, analysis} = it, his = degree === "submicro" && brianPartOf(count) !== null, key = `${count.id}:microBroke`; // kept next to the ideas: in the list of breaks it would read as a break of his own count
+  if (his && memory.data.ideas[key]) it.microBroke = true;
   const top = degree === "submicro" && count.parent?.degree === "micro" ? cards.micro.broken ?? cards.micro.provenByPrice?.before ?? null : null;
   if (!top || Date.parse(top.closeAtUtc) < utcMs(count.publishFromUtc)) return null;
+  if (his && micro?.madeBy === "bot") {
+    memory.data.ideas[key] ??= {id: key, atUtc: top.closeAtUtc, close: top.close};
+    it.microBroke = true;
+    return null;
+  }
   return rememberBreak({count, analysis, memory}, {line: "BIGGER_WAVE", what: "Micro, the bigger wave, broke", price: top.price, side: top.side, contract,
     close: top.close, closeAtUtc: top.closeAtUtc, startMs: Date.parse(top.closeAtUtc) - CANDLE_MS});
 }
@@ -95,16 +105,16 @@ function brokenCard({degree}, broken, ideas) {
     ...(show ? {idea: {id: show.id, rank: show.rank, name: show.name, state: show.state, proveLine: show.proveLine, killLine: show.killLine, decidedAtUtc: show.decidedAtUtc}} : {}), ...ideaFacts(ideas)};
 }
 /** One count through the candles and the memory. {problem}, or {state}: state.broken says whether it is broken. */
-function followOne(it, {cards, market}) {
+function followOne(it, {cards, market, micro}) {
   const state = follow({count: it.count, analysis: it.analysis, ...market});
   if (state.problem) return {problem: state.problem};
-  state.broken ??= brokeWithMicro(it, cards, market);
+  state.broken ??= brokeWithMicro(it, cards, market, micro);
   return {state};
 }
 /** The card of one size. now = the count on each card, saved = the count it took over from (whichCount.js). A card that turns out to be a problem, or a
  *  saved count that is still good, is written back into `now`, so the smaller cards see it. */
 function oneCard(degree, {ideas: {[degree]: ideas = null}, now, saved, cards, market}) {
-  const it = saved[degree], all = {cards, market};
+  const it = saved[degree], all = {cards, market, micro: saved.micro?.count ?? null};
   const stop = problem => { now[degree] = {...now[degree], problem, analysis: null}; return problemCard(degree, problem, now[degree].count); };
   const good = (x, state) => countCard({degree, count: x.count, analysis: x.analysis, state, ...market, above: biggerLimits(x.count, d => (cards[d]?.broken ? null : now[d]))});
   try {
@@ -131,10 +141,11 @@ function checkFamilyAgain(it, card, items, cards) {
 }
 /** Why this card may not be read as THE count, or []. A broken, not proven or problem card never may; nor may one whose lines are not being
  *  checked, because a close past them could be hiding. */
-function notSettledBecause(card, {parentGone, familyNote}, candleNote, memory, bigger) {
+function notSettledBecause(card, {parentGone, familyNote, microBroke}, candleNote, memory, bigger) {
   if (card.status !== "RUNNING" && card.status !== "DONE") return card.status === "NO_COUNT" ? ["there is no count"] : [`the card is ${card.status.toLowerCase().replaceAll("_", " ")}`];
   const missing = card.checkedSince.holes.reduce((n, h) => n + h.candles, 0);
   return [...(parentGone ? [`${familyNote}, so this count needs a new look`] : []),
+    ...(microBroke ? ["Micro, the bigger wave, broke while this count was on, so it needs Brian's look"] : []),
     ...(bigger?.status === "PROBLEM" && !standsAlone(card.degree, bigger.degree) ? [`the ${DEGREE_NAMES[bigger.degree]} card, the bigger wave, has a problem`] : []),
     ...(missing ? [`${missing} candle${missing === 1 ? " is" : "s are"} missing, so the wrong-if line was not checked there`] : []),
     ...flatNotSettled(card), ...(candleNote ? [candleNote] : []),

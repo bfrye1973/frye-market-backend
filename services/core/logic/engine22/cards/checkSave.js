@@ -76,7 +76,9 @@ export function checkChange({doc, before, old, fresh, look, boxes, asIdea = fals
     const r = checkOne(c, {doc, before, pack, old, look, boxes, asIdea});
     reasons.push(...r.reasons); notChecked.push(...(r.notChecked ?? [])); lookAgain.push(...(r.lookAgain ?? []));
   }
-  for (const d of DEGREES) if (!mine.has(d) && pack.cards[d].status === "PROBLEM" && old.cards[d].settled) reasons.push(`this would break the ${DEGREE_NAMES[d]} card: ${pack.cards[d].problem.text}. Save both together.`);
+  // A count of Brian's that holds may not be turned into a problem card by a save of the bot either, settled or not (his rule of 12/30).
+  const his = d => fresh.every(c => c.madeBy === "bot") && old.cards[d].madeBy === "owner" && !old.cards[d].broken && ["RUNNING", "DONE"].includes(old.cards[d].status);
+  for (const d of DEGREES) if (!mine.has(d) && pack.cards[d].status === "PROBLEM" && (old.cards[d].settled || his(d))) reasons.push(`this would break the ${DEGREE_NAMES[d]} card: ${pack.cards[d].problem.text}. Save both together.`);
   return {reasons, notChecked, lookAgain, pack};
 }
 
