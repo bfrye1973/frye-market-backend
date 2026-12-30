@@ -2,7 +2,9 @@
 // Brian, 12/28 12:58 AZ: "we agreed on micro and sub-micro will be updating the charts, not me."
 //
 // On = the Submicro and Micro cards everybody reads (dashboard, Engine 3, Engine 29, the count gate) are built by the card builder from the counts
-// Wave Reader V2 saved. A new count is saved numbers: no code change, no merge, no restart. Minute and every bigger card stay as they are.
+// Wave Reader V2 saved. A new count is saved numbers: no code change, no merge, no restart. Minor and every bigger card stay as they are.
+// - Minute (Brian, 12/30: Minute 3 done, wave 4 down): his own Minute count, from the moment he gives one that is newer than the one on the old card. So a
+//   new Minute count is saved numbers too. It never adds a stop to new trades: its stop line stays exactly as it is on the old card.
 // - Both cards change together or not at all, so a Submicro never stands inside another Micro than the one shown.
 // - A count put on the old cards by hand wins until the bot has that same decision in his own counts (wave-counts.json hands it to him). A later save of
 //   his that never saw it does not count.
@@ -67,6 +69,13 @@ function dress(c, card, degree) {
 }
 const publishedMs = card => Math.max(...[card?.publishFromUtc, card?.publishedAtUtc, card?.ownerDecision?.fromUtc].map(x => Date.parse(x ?? "")).filter(Number.isFinite), -Infinity);
 
+/** The Minute card from Brian's newest count, or null: the old card stays while it holds that count already, or when nothing newer is saved. */
+function minuteCard(pack, old, good) {
+  const c = pack.cards.minute, from = Date.parse(c?.publishFromUtc ?? "");
+  if (c?.madeBy !== "owner" || !(from > publishedMs(old))) return null;
+  const {contractGuard: _g, killRule: _k, ...card} = dress(c, legacyCard(c, good), "minute");
+  return {...card, ...(old?.killRule ? {killRule: old.killRule} : {})};
+}
 /** Did the bot get the count that is on the old card by hand? Yes when his file holds a count of that size he did not save himself, from that moment or later. */
 const knowsHandCount = (doc, degree, handMs) => (doc.counts ?? []).some(c => c.degree === degree && !(c.madeBy === "bot" && c.savedBy) && Date.parse(c.publishFromUtc) >= handMs);
 /** Did he ever start here? His day records and candles are written with his counts, so they still tell when the counts are gone. */
@@ -86,6 +95,8 @@ export function applyBotCards({currentWavelength, env = process.env, dir, paths,
   const show = (pack, counts, move) => {
     const good = {stopLine: counts.document?.stopNewTradesLine ?? null, evaluatedAtUtc: pack.evaluatedAtUtc}, cards = {};
     for (const d of INTRADAY) { const {contractGuard: _g, ...card} = dress(pack.cards[d], legacyCard(pack.cards[d], good), d); cards[d] = move ? inContract(card, move) : card; }
+    const minute = minuteCard(pack, old.minute, good);
+    if (minute) { const {killRule, ...rest} = minute; cards.minute = {...(move ? inContract(rest, move) : rest), ...(killRule ? {killRule} : {})}; } // the old stop line is in the cards' contract already
     return {currentWavelength: {...currentWavelength, ownerNov29LowerDegree: {...old, ...cards}},
       botCards: {status: "LIVE", revision: counts.revision ?? null, notUsable: INTRADAY.filter(d => pack.cards[d].settled !== true),
         degrees: Object.fromEntries(INTRADAY.map(d => [d, {status: pack.cards[d].status, settled: pack.cards[d].settled === true, notSettledBecause: pack.cards[d].notSettledBecause ?? []}]))}};

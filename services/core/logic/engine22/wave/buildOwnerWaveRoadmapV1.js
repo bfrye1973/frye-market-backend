@@ -12,6 +12,21 @@ const levels=(ratios,calc,type)=>ratios.map(ratio=>({
   touchEvidenceType:null,levelType:type,notWaveEnding:true
 }));
 export const P4_END_1216_FROM_UTC="2026-12-16T15:25:00Z";
+// Brian 12/30/2026 13:01 AZ: "wave 1 low 6895, wave 1 high 7440, wave 2 6923 then give me fibs for wave 3" / "this will be intermediate card".
+// His numbers, as he gave them. He was told before he said it: 6895 is a December price and 6923 a March price. All in March prices wave 1 started at
+// 6964.25, so wave 2 went about 42 points below it, and the locked wave 2 rule does not allow that. The card says so (countNote). The boxes move 4 points or less.
+export const INTERMEDIATE_W3_1230={fromUtc:"2026-12-30T20:10:00Z",w1Low:6895,w1High:7440,w2Low:6923,
+  // The ladder's 10-minute candles are December prices (ESZ6); the boxes are read against the chart's March prices.
+  barsOffset:63.75,touched:[["e0618","2026-12-17T19:50:00.000Z"],["e1000","2026-12-24T14:30:00.000Z"]]};
+function intermediateW3(){
+  const c=INTERMEDIATE_W3_1230,size=c.w1High-c.w1Low;
+  return {activeWave:"W3",direction:"UP",stage:"OWNER_W3_UP_20261230",parentDegree:"primary",parentWave:"W5",
+    originLowCandidate:{price:c.w2Low,dateAz:"2026-12-15",timeAz:"18:40"},originStartUtc:"2026-12-16T01:40:00Z",priorCorrectionHigh:null,
+    w1:{low:{price:c.w1Low,dateAz:"2026-11-20"},high:{price:c.w1High,dateAz:"2026-12-02"},length:size},w2Low:{price:c.w2Low,dateAz:"2026-12-15"},
+    fibMethod:"W3_UP_W2_LOW_PLUS_W1_LENGTH_TIMES_RATIO",levels:levels(ratiosExtension,r=>c.w2Low+size*r,"UP_EXTENSION"),
+    barsOffset:c.barsOffset,recordedTouches:c.touched,wrongIf:{price:c.w2Low,side:"BELOW",label:"Wrong if a 10m close below 6923.00 (the wave 2 low)"},
+    countNote:"In March prices wave 1 started at 6964.25, so wave 2 went below it",ownerQuoteAz:"2026-12-30 13:01",firstW1EndHigh:c.w1High,completionConfirmed:false};
+}
 export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
   // This timestamp is the original November 23 AZ owner review's GitHub evidence
   // (issue #378 creation). Never expose today's research in earlier Replay snapshots.
@@ -44,7 +59,7 @@ export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
       fibMethod:"W5_UP_W4_LOW_PLUS_ORIGINAL_W1_LENGTH_TIMES_RATIO",
       levels:levels(ratiosExtension,r=>w4Low+primaryW1Length*r,"UP_EXTENSION")
     },
-    intermediate:{
+    intermediate:t>=Date.parse(INTERMEDIATE_W3_1230.fromUtc)?intermediateW3():{
       activeWave:"W1",direction:"UP",stage:"W1_UP_DEVELOPING_CANDIDATE",
       parentDegree:"primary",parentWave:"W5",
       originLowCandidate:{price:w4Low,dateAz:w4At.dateAz,timeAz:w4At.timeAz},
