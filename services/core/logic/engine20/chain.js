@@ -17,7 +17,6 @@ import { replayEngine3V8Step, lineForReplay } from "../engine3/v8/replay.js";
 import { nextZone, entryArea } from "../engine3/v8/rules.js";
 import { lastTradeFrom } from "../engine3/v8/afterClose.js";
 import { strategy1StopPrice } from "../strategy1/strategy1Stop.js";
-import { lineAgainstTrade } from "../strategy1/esMasterLine.js";
 import { engine4V8ReplayStep } from "../engine4/v8/replay.js";
 import { decideEngine6V2, engine6V2Permission, ENGINE4_V8_RECORD_SCHEMA } from "../engine6/v2/engine6V2.js";
 import { evaluateStrategy1Geometry } from "../engine26/strategy1/evaluateStrategy1Geometry.js";
@@ -115,13 +114,12 @@ function excursions(side, entry, bars) {
  *                     mgmtBars5m:[{time(sec),...}], oneMinuteFromMs }]  — raw prices of that contract, sorted
  * @param zonesAt    (ms) => { zones:[{low,high}], sha }        zones as drawn that day
  * @param esMasterRows ES Master history rows [{ time, master }] (the 30-minute line: yellow = Strategy 1's turn). None = no trade.
- * @param lineExit   true (live rule): an open trade gets out when the line turns against it; false only to compare
  * @param e22At      (ms, contract) => hindsight line or null    (#997, prices on this contract)
  * @param todTableAt (ms) => Engine 4 time-of-day table built from sessions before that day
  * @param aiAt       (ms, zone) => { aiSide } | null              saved Engine 3 AI answers (never called here)
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
-export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, esMasterRows = [], lineExit = true, aiAt = () => null, tradeRule = "CODE",
+export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, esMasterRows = [], aiAt = () => null, tradeRule = "CODE",
   switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
@@ -134,7 +132,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, e
   const finish = (row, status, extra = {}) => Object.assign(row, { status, ...extra });
 
   // Engine 9 + the journal: process management bars up to nowMs; book exits as Engine 10 would.
-  const manage = (nowMs, line = null) => {
+  const manage = (nowMs) => {
     if (!open) return;
     const { trade, mgmt, barMs } = open;
     const entryMs = Date.parse(trade.entry.time);
@@ -142,9 +140,8 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, e
     const hi = lastClosedIndex(mgmt, nowMs, barMs, tSec);
     if (hi < 0) return;
     const bars = mgmt.slice(lo, hi + 1);
-    const lineAgainst = lineExit && lineAgainstTrade(line, { direction: trade.direction, entryMs }) ? { color: line.color, atMs: line.atMs } : null;
     for (let guard = 0; guard < 10; guard++) {
-      const step = advanceManagement({ state: open.state, trade, feed: { bars, contractOk: true }, nowMs, policy, isExpectedGap, barMs, lineAgainst });
+      const step = advanceManagement({ state: open.state, trade, feed: { bars, contractOk: true }, nowMs, policy, isExpectedGap, barMs });
       open.state = step.state;
       for (const a of step.alerts ?? []) open.row.flags.push(a.type);
       if (step.status === "CLOSED_IN_JOURNAL") break;
@@ -197,7 +194,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, e
       if (now < seg.fromMs || now > seg.toMs) continue;
       counters.cycles++;
       const ten = bars10m.slice(Math.max(0, i - 299), i + 1), line = lineForReplay(esMasterRows, ten, now);
-      manage(now, line);
+      manage(now);
 
       const zv = zonesAt(now);
       const zones = (zv?.zones ?? []).map((z) => ({ low: z.low, high: z.high, id: `Z${z.low}-${z.high}` }));

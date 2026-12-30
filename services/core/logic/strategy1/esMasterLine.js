@@ -34,12 +34,6 @@ export function esMasterLineAt(rows, closeMs) {
   return { ok: true, color, reading: last.master, atMs: closeMs, reason: null };
 }
 
-/** Did the line turn against this open trade? Only a 30-minute candle that finished after the entry counts. */
-export function lineAgainstTrade(line, { direction, entryMs }) {
-  const d = String(direction ?? "").toUpperCase();
-  return line?.ok === true && fin(entryMs) && line.atMs > entryMs && ((d === "LONG" && line.color === "RED") || (d === "SHORT" && line.color === "GREEN"));
-}
-
 /** The readings from our own history route (asking also makes it refresh): the last ~6 days, or since `fromMs` for a backtest. [] when it cannot be read. */
 export async function readEsMasterRows({ env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), fromMs = nowMs - 6 * 86400e3, timeoutMs = 8000 } = {}) {
   const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 8080}`).replace(/\/+$/, "");

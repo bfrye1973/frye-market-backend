@@ -33,7 +33,6 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 | R12 | **Not built:** P2/P3 add-limit orders (#629). Engine 9 does not plan adds. | — |
 | R13 | **2-contract plan** (owner-approved Dec 19; the plan must exist even though RISK40 only ever gives 3 or 1). If any path ever produces 2: C1 exits at P1, C2 exits at P2 (the destination midline). Same halfway breakeven (R4) and, after P1, the same 50% lock on C2 (R5, R6). Never rejected silently (`docs/engines/ENGINE7.md` §2). | Dec 19 19:37, Dec 20 |
 | R14 | **A 3 → 1 plan gets a new plan ID** (owner, Dec 19 19:37). The 1-contract P1-only plan is a different plan from the 3-contract one, so it carries its own `planId`, with a link back to the plan it came from. This decides D3. | Dec 19 19:37 |
-| R15 | **The ES Master line turns against an open trade: get out**, all contracts (Brian Dec 30 2026 14:21). Against = long and the 30-minute line turns red, or short and it turns green, judged on a 30-minute candle that finished after the entry. Turning our way, or back to yellow, changes nothing. Line not known = no exit because of it. Booked at the last closed 1-minute close, `LINE_TURNED_EXIT`. Rule: `logic/strategy1/esMasterLine.js`. It is in **both** managers: v1 (`jobs/autoManageCanonicalPaperLifecycle.js`, the one live: the Dec 17, 22 and 30 exits carry its `AUTO_` ids) and v2. **PAPER only:** the Ironbeam copy is not closed by this; it alerts "PAPER closed, Ironbeam still open". | Dec 30 14:21 |
 
 ## Management states (one per open trade)
 

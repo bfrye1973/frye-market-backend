@@ -335,27 +335,3 @@ test("reopen after the daily break: last bar 61 min old but the market was close
   const later = advanceManagement({ state: atReopen.state, trade, feed: { bars, contractOk: true }, nowMs: reopenMs + 7 * MIN, policy: POLICY, isExpectedGap: closed });
   assert.equal(later.status, "SOURCE_STALE");
 });
-
-// ---- the 30-minute ES Master line turned against the trade (Brian Dec 30 2026 14:21) ----
-const withLine = (t, steps, lineAgainst, state = null) => advanceManagement({ state, trade: t, feed: { bars: series(steps), contractOk: true }, nowMs: NOW, policy: POLICY, lineAgainst });
-const AGAINST = { color: "RED", atMs: NOW - 5 * MIN };
-test("line turned against the trade: everything left goes out at the last closed bar, once", () => {
-  const t = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }), r = withLine(t, [[1000, 1004, 998, 1003]], AGAINST);
-  assert.deepEqual(out(r.effects), [{ action: "EXIT", blockId: null, fillQuantity: 3, fillPrice: 1003, remainingQuantity: 0, exitReason: "LINE_TURNED_EXIT", stopReason: null }]);
-  assert.ok(r.alerts.some((a) => a.type === "LINE_TURNED_EXIT")); assert.equal(r.state.closed, true);
-  const again = withLine(t, [[1000, 1004, 998, 1003]], AGAINST, r.state);
-  assert.equal(again.status, "PENDING_EXITS_RESENT"); assert.equal(again.effects[0].lifecycleEventId, r.effects[0].lifecycleEventId, "the same request, not a second exit");
-  assert.equal(withLine(t, [[1000, 1004, 998, 1003]], null).effects.length, 0, "not against us = stay in");
-});
-test("line turned against the trade: a target or the stop the bars already show comes first", () => {
-  const r = withLine(makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }), [...upBars(1000, 1030), [1030, 1031, 1028, 1029]], AGAINST);
-  assert.deepEqual(r.effects.map((e) => [e.fillQuantity, e.fillPrice, e.exitReason]), [[1, 1030, "TARGET_EXIT"], [2, 1029, "LINE_TURNED_EXIT"]]);
-  const s = withLine(makeTrade({ ...SHORT, blocks: threeBlocks(970, 940) }), [[1000, 1051, 1000, 1050]], { color: "GREEN", atMs: NOW });
-  assert.deepEqual(s.effects.map((e) => [e.fillQuantity, e.fillPrice, e.exitReason]), [[3, 1050, "STOP_EXIT"]]);
-});
-test("line turned against the trade but no fresh bar: no made-up price, an alert, and it goes out when the bars are back", () => {
-  const t = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
-  const old = advanceManagement({ state: null, trade: t, feed: { bars: [], contractOk: true }, nowMs: NOW, policy: POLICY, lineAgainst: AGAINST });
-  assert.deepEqual([old.effects.length, old.status], [0, "SOURCE_STALE"]);
-  assert.equal(withLine(t, [[1000, 1004, 998, 1003]], AGAINST, old.state).effects.at(-1).exitReason, "LINE_TURNED_EXIT");
-});

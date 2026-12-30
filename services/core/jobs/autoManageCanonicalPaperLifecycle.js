@@ -38,7 +38,6 @@ import {
   halfwayBreakevenArmedAfterMs,
   armHalfwayBreakeven,
 } from "../logic/engine9/halfwayBreakevenState.js";
-import { esMasterLineAt, lineAgainstTrade, readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 
 const STRATEGY_ID = "intraday_scalp@10m";
 const SYMBOL = "ES";
@@ -824,7 +823,6 @@ async function manageTrade({
   trade,
   bars,
   adminSecret,
-  line = null,
 }) {
   const eligibility =
     eligibleTrade(trade);
@@ -1466,20 +1464,6 @@ async function manageTrade({
     }
   }
 
-  // The 30-minute ES Master line turned against this trade (Brian Dec 30 2026 14:21): get out, all contracts, at the last closed
-  // 1-minute close. Stops and targets the bars already show come first. Same rule as v2 (R15). docs/engines/ENGINE3.md §0.
-  if (remaining > 0 && lineAgainstTrade(line, { direction, entryMs })) {
-    const last = eligibleBars[eligibleBars.length - 1];
-    const result = await postLifecycle({
-      adminSecret,
-      body: { action: "EXIT", lifecycleEventId: "AUTO_LINE_TURNED_EXIT", ...identity, fillQuantity: remaining, fillPrice: last.close,
-        remainingQuantity: 0, managementAction: "CLOSE_REMAINDER", exitReason: "LINE_TURNED_EXIT", stopReason: null },
-    });
-    actions.push({ type: "LINE_TURNED_EXIT", lineColor: line.color, barTime: new Date(last.timeMs).toISOString(), fillPrice: last.close, quantity: remaining, result });
-    if (!result.ok) return { tradeId: identity.tradeId, status: "LIFECYCLE_EXECUTION_ERROR", reasons: [result.error], actions };
-    remaining = 0;
-  }
-
   return {
     tradeId:
       identity.tradeId,
@@ -1611,9 +1595,6 @@ if (openTrades.length === 0) {
 const bars =
   await readMinuteBars();
 
-// The 30-minute ES Master line now. Not known = no exit because of it.
-const line = esMasterLineAt(await readEsMasterRows(), Math.floor(Date.now() / (30 * 60000)) * 30 * 60000);
-
 const results = [];
 
 for (const trade of openTrades) {
@@ -1622,7 +1603,6 @@ for (const trade of openTrades) {
       trade,
       bars,
       adminSecret,
-      line,
     })
   );
 }

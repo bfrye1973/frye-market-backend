@@ -15,7 +15,6 @@ import path from "node:path";
 import { listTrades } from "../logic/journal/tradeJournalStore.js";
 import { evaluateEsFuturesSession } from "./archiveEsReplaySnapshot.js";
 import { advanceManagement } from "../logic/engine9/v2/advanceManagement.js";
-import { esMasterLineAt, lineAgainstTrade, readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 import { readPolicy } from "../logic/engine9/v2/rules.js";
 import { readState, writeState, lockTrade, storeDir } from "../logic/engine9/v2/stateStore.js";
 import { halfwayBreakevenArmedAfterMs, armHalfwayBreakeven } from "../logic/engine9/halfwayBreakevenState.js";
@@ -140,7 +139,6 @@ export async function runEngine9V2({
   nowMs = Date.now(),
   fetchImpl = fetch,
   send = sendPushover,
-  readRows = (o) => readEsMasterRows({ ...o, fetchImpl }),
   v1Results = null, // SHADOW_COMPARE: what v1 did this cycle, for the side-by-side log
   ironbeam = { killSwitch: runIronbeamKillSwitch, recordFills: recordIronbeamFills, sync: syncIronbeamMirrors },
 } = {}) {
@@ -178,8 +176,6 @@ export async function runEngine9V2({
   }
 
   const policy = readPolicy(env);
-  // The 30-minute ES Master line now (Brian Dec 30: an open trade gets out when it turns against it). Not known = no exit because of it.
-  const line = esMasterLineAt(await readRows({ env, nowMs }), Math.floor(nowMs / (30 * 60000)) * 30 * 60000);
   let frontFeed = null;
   const getFront = async () => (frontFeed ??= await readBars(fetchImpl, env, SYMBOL));
   const results = [];
@@ -207,8 +203,7 @@ export async function runEngine9V2({
       const seed = read.state ? undefined : { halfwayArmedAtMs: halfwayBreakevenArmedAfterMs(identity.tradeId, env) };
       const feed = await feedForTrade(fetchImpl, env, trade, getFront);
       r.contractCheck = feed.contractCheck;
-      const step = advanceManagement({ state: read.state, trade, feed, nowMs, policy, isExpectedGap, seed,
-        lineAgainst: lineAgainstTrade(line, { direction: identity.direction, entryMs: Date.parse(trade?.entry?.time ?? "") }) ? { color: line.color, atMs: line.atMs } : null });
+      const step = advanceManagement({ state: read.state, trade, feed, nowMs, policy, isExpectedGap, seed });
       r.status = step.status;
       r.effects = step.effects;
       r.alerts.push(...step.alerts);

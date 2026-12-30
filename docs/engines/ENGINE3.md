@@ -17,10 +17,14 @@ Old rules (v1 to v8.8): `ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`, archive only. 
 - Judged on the last finished 30-minute candle. No reading for that candle yet = no new trade until it arrives.
 - One place: `logic/strategy1/esMasterLine.js`.
 
-**A Strategy 1 trade is open and the line turns** (Brian 14:21: "lets go with this"):
-- **Against us** (long and it turns red, short and it turns green): **get out**, all contracts. Engine 9 does it.
-- **Our way:** stay in, same stop and targets.
-- **One trade at a time:** if we stay in, Strategy 2 waits until that trade is out. Strategy 1 cannot start until Strategy 2 is fully out. (Strategy 2 is not in the code yet; its build has to read this.)
+**A Strategy 1 trade is open and the other strategy wants in** (Brian, Dec 30 16:45 and 16:46)
+> "If we are, for example, are in a short and you already have 3 contracts, strategy 2 cannot work until you get out of your contracts and hit the midline. If strategy 1, 2 gets in and you're in the wrong direction, then you automatically close." · "it's when strategy 2, everything goes green and it takes a trade. But if you're in it, it will not do it because you both are going in the same direction."
+
+- **The line only changes colour:** nothing happens to the open trade. Same stop, same targets.
+- **Strategy 2 takes a trade the other way:** Strategy 1's trade closes, all contracts.
+- **Strategy 2 wants the same direction:** it does not get in. Strategy 1 keeps its trade. Strategy 2 waits until that trade is out and price has hit the midline.
+- **Not in the code yet:** Strategy 2 is not built, so nothing can trigger the close today. Strategy 2's build must include this whole block.
+- Replaces "get out when the line turns against us" (14:21), which never went live.
 
 ## 1. The five rules (Brian, Dec 30 2026 14:05 to 14:10 AZ)
 > "we need to make this simple 1. Price is inside one of your zones. 2. A 10-minute candle closes below the midline. 3. 10 min candle must be below 10 ema 4. must be going in direction of submicro count" (14:05) · "once price is taken. stop loss at 40 points of price taken" (14:05) · "Change all the rules that I just told you. Rewrite the entire script" (14:10)

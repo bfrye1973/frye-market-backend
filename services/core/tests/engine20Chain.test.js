@@ -55,7 +55,7 @@ function run(sc, opts = {}) {
       mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: opts.fiveMinuteOnly ? Infinity : fromMs }],
     zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
     e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
-    esMasterRows: opts.rows ?? yellow(b10), lineExit: opts.lineExit ?? true,
+    esMasterRows: opts.rows ?? yellow(b10),
     todTableAt, aiAt: opts.aiAt ?? (() => null), tradeRule: opts.tradeRule ?? "CODE",
   });
 }
@@ -73,16 +73,11 @@ test("the real chain takes the LONG at the first 10m close above the midline, st
   assert.deepEqual([t.status, t.mgmtBars, t.engine4Side], ["CLOSED", "1m", "BUYERS"]);
 });
 
-test("the ES Master line in the chain: red or green = no trade; it turns against the open trade = out; our way = stay in", () => {
+test("the ES Master line in the chain: red or green = no new trade; an open trade keeps its stop and targets whatever colour comes", () => {
   const sc = scenario(), { b10 } = series(sc), entry = Date.parse(run(sc).trades[0].entryTimeUtc);
   for (const m of [40, 70]) assert.equal(run(sc, { rows: yellow(b10, () => m) }).trades.length, 0, String(m));
   assert.equal(run(sc, { rows: [] }).trades.length, 0, "no line = no trade");
-  const turns = (m) => yellow(b10, (t) => (t > entry + 20 * MIN ? m : 55));
-  const red = run(sc, { rows: turns(40) }).trades[0];
-  assert.deepEqual(red.exits.map((x) => [x.qty, x.reason]), [[3, "LINE_TURNED_EXIT"]]);
-  assert.ok(Date.parse(red.exits[0].timeUtc) >= entry + 30 * MIN && Date.parse(red.exits[0].timeUtc) <= entry + 65 * MIN, red.exits[0].timeUtc);
-  assert.deepEqual(run(sc, { rows: turns(70) }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120]);
-  assert.deepEqual(run(sc, { rows: turns(40), lineExit: false }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120], "the comparison run without the rule");
+  for (const m of [40, 70]) assert.deepEqual(run(sc, { rows: yellow(b10, (t) => (t > entry + 20 * MIN ? m : 55)) }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120]);
 });
 
 test("after P1 the stop locks 50% of the best profit: a drop back stops C2 + C3 at the lock, not at entry", () => {
