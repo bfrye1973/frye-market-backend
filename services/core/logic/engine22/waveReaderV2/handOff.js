@@ -46,7 +46,8 @@ function changeProblems(degrees, answers, change, {allowed, onCard}) {
   return degrees.flatMap(d => {
     const name = DEGREE_NAMES[d], {answer} = answers[d], mark = allowed[d].mark, old = onCard[d];
     if (["KEEP", "END_POSSIBLE", "DONT_KNOW"].includes(answer)) return [`${name}: you took a count that changes ${name}, but your answer for ${name} is ${answer}`];
-    if (answer === "IDEA_PROVED") return allowed.others.some(o => o.state === "PROVEN" && o.change[d] && samePoints(o.change[d], change[d])) ? [] : [`${name}: this is not the idea that price proved`];
+    if (allowed[d].his) return [`${name}: the count on the card is Brian's and it holds. Write what you think in "disagree"`];
+    if (answer === "IDEA_PROVED") return allowed.others.some(o => o.state === "PROVEN" && !o.blockedByHis && o.change[d] && samePoints(o.change[d], change[d])) ? [] : [`${name}: this is not the idea that price proved`];
     if (answer === "WAVE_DONE" && mark?.provenBy && old) {
       const ends = change[d].points.length > old.points.length ? change[d].points[old.points.length] : change[d].points[0];
       if (ends.price !== mark.price || ends.at !== mark.at) return [`${name}: your proven end mark is ${money(mark.price)} at ${mark.at}, and this count ends the wave somewhere else`];

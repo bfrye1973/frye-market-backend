@@ -100,7 +100,7 @@ export async function prepareRead(input) {
   const near = bars10m.filter(b => candleStartMs(b) >= fromMs - DAY); // a check on a copy needs no older candles
   const trial = makeTrialCheck({document, memoryData: memory.data, bars10m: near, barContract, nowMs, zonesText});
   const list = await listCounts({document, pack, swings, candles: candles.filter(c => c.t >= fromMs), bars10m: finished, nowMs, trial});
-  const allowed = allowedNow({records, pack, candles}), modes = list.modes;
+  const allowed = allowedNow({records, pack, candles, onCard}), modes = list.modes;
   const pageCandles = candles.filter(c => c.t >= fromMs), minute = pack.cards.minute, left = minutesToOpen(nowMs);
   const haveIdeas = records.some(r => r.minuteIdeas?.length && r.cards?.minute?.countId === (minute.countId ?? null) && r.cards?.minute?.status === minute.status), broken = Boolean(minute.broken) || minute.status === "NO_COUNT";
   const minuteAsk = broken && (!haveIdeas || (left !== null && left <= 30 && !records.some(r => r.minuteIdeas?.length && r.asOfMs > nowMs - 90 * 60000)))

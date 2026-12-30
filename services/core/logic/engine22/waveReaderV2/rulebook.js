@@ -26,7 +26,8 @@ WHEN A COUNT MAY CHANGE
 A count changes only when price gives you a reason. There are three:
 1. It broke: a finished 10-minute candle CLOSED past its wrong-if line. A wick past it only warns.
 2. A wave finished and the next one started.
-3. Price proved one of the other ideas you had written down before.
+3. Price proved one of the other ideas you had written down before. Not on a count of Brian's.
+BRIAN'S OWN COUNT (his rule, locked 12/30): it comes off only when a 10-minute close breaks his own line, or when he says so. While it holds you answer KEEP or END_POSSIBLE, on both cards when your idea touches both. Your idea may be right and price may even prove it: then you tell him in "disagree", with the prices, and his count stays. You never take it off for him.
 The rest of the time you keep the count. A doubt goes in "doubt" and the card does not change. Broken stays broken: the same points under another name are the same count.
 
 HOW A WAVE ENDS
