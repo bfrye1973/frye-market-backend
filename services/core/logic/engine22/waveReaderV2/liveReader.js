@@ -169,13 +169,13 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     waiting.push(m); answerNext();
     return {ok: true, id: m.id};
   }
-  /** After a restart: a question that was cut off is told, and counts for what it may have cost. */
-  const closeOpen = () => { try { for (const m of leftOpen(dir, now())) addLine(dir, {id: `${m.id}-a`, atMs: now(), from: "BOT", replyTo: m.id, text: "I was restarted before I could answer. Please ask me again.", failed: true, usd: CUT_OFF_USD}); } catch (err) { log(`[wave-reader-v2 chat] ${short(err)}`); } };
+  /** After a restart, checked on his clock: a question that was cut off is told, and counts for what it may have cost. */
+  const closeOpen = () => { try { for (const m of leftOpen(dir, now())) if (!waiting.some(w => w.id === m.id)) addLine(dir, {id: `${m.id}-r`, atMs: now(), from: "BOT", replyTo: m.id, text: "I was restarted before I could answer. Please ask me again.", failed: true, usd: CUT_OFF_USD}); } catch (err) { log(`[wave-reader-v2 chat] ${short(err)}`); } };
   const chatLog = () => ({messages: readChat(dir, now()).slice(-CHAT.shown).map(({id, atMs, from, text, replyTo, failed}) => ({id, atMs, from, text, ...(replyTo ? {replyTo} : {}), ...(failed ? {failed} : {})})), thinking: waiting.length > 0, today: {...chatToday(dir, now()), limitUsd: CHAT.usdADay, limitQuestions: CHAT.mostADay}});
   /** His own clock: 150 seconds after a close, when nobody called him for that candle. */
   const tick = () => (now() % CANDLE_MS >= 150000 && lastBar !== Math.floor(now() / CANDLE_MS) && !running ? run(["TEN_MIN_CLOSE"], getLatestPicture()) : null);
   return {
-    start() { if (on && !timer) { closeOpen(); timer = setInterval(() => { tick(); }, 60000); timer.unref?.(); } }, stop() { clearInterval(timer); timer = null; }, tick,
+    start() { if (on && !timer) { closeOpen(); timer = setInterval(() => { closeOpen(); tick(); }, 60000); timer.unref?.(); } }, stop() { clearInterval(timer); timer = null; }, tick,
     dir, onPicture: m => run([m?.wake ? ALWAYS[0] : "TEN_MIN_CLOSE"], m), wake: (m = null) => run(ALWAYS, m ?? getLatestPicture()),
     /** Engine 3's four wave charts: its job calls this with {info, png: {wave4h, wave1h, wave15m, wave10m}}. */
     onCharts: ({info, png} = {}) => { const atMs = Date.parse(info?.asOf ?? "") || Number(info?.asOfMs) || null; if (png && atMs) charts = {atMs, png}; },

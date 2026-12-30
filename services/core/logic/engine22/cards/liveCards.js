@@ -78,8 +78,9 @@ function minuteCard(pack, old, good) {
 }
 /** Did the bot get the count that is on the old card by hand? Yes when his file holds a count of that size he did not save himself, from that moment or later. */
 const knowsHandCount = (doc, degree, handMs) => (doc.counts ?? []).some(c => c.degree === degree && !(c.madeBy === "bot" && c.savedBy) && Date.parse(c.publishFromUtc) >= handMs);
-/** Did he ever start here? His day records and candles are written with his counts, so they still tell when the counts are gone. */
-const startedBefore = (io, dir) => { try { return io.readdirSync(dir).length > 0; } catch { return false; } };
+/** Did he ever start here? His day records and candles are written with his counts, so they still tell when the counts are gone. The chat (waveReaderV2/chat.js)
+ *  is no start: somebody may have talked to him before his first look. */
+const startedBefore = (io, dir) => { try { return io.readdirSync(dir).some(f => f !== "chat"); } catch { return false; } };
 /** The alarm that repeats until Brian recounts is for his counts. When only the bot's cards are the reason, the bot recounts: one text, no repeats. */
 export function onlyBotCardsDown({botCards, countGate, countHealth}) {
   if (botCards?.status !== "LIVE") return false;

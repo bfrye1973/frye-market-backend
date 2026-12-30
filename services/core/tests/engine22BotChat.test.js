@@ -74,8 +74,13 @@ test("a chat after and during a chart read leaves every file of his as it was, b
 });
 test("a restart in the middle of an answer is told and counted; old days are not read; a typed price is no price from the chart", async () => {
   const b = bot({ask: () => new Promise(() => {})}); b.r.say({from: "BRIAN", text: "still there?"});
-  const again = makeWaveReaderV2({env: {ENGINE22_WAVE_READER_V2: "on"}, now: () => NOW, log: () => {}, ask: async () => ({text: "x"}), dir: b.dir, getCounts: () => b.live}); again.start(); again.stop();
+  let clock = NOW + 60000; const again = makeWaveReaderV2({env: {ENGINE22_WAVE_READER_V2: "on"}, now: () => clock, log: () => {}, ask: async () => ({text: "x"}), dir: b.dir, getCounts: () => b.live}); again.start(); again.stop(); assert.equal(again.chatLog().messages.length, 1, "the server before this one may still answer"); clock = NOW + 20 * 60000; again.start(); again.stop();
   const m = again.chatLog(); assert.match(m.messages.at(-1).text, /I was restarted/); assert.ok(m.today.usd > 0); again.start(); again.stop(); assert.equal(again.chatLog().messages.length, m.messages.length, "once");
   fs.writeFileSync(chatFile(b.dir, NOW - 30 * 86400000), "x".repeat(1000)); assert.equal(readChat(b.dir, NOW).length, 2);
   const s = await prepareRead({dir: bot().dir, live: b.live, bars10m: BARS.filter(x => x.time * 1000 + M10 <= NOW), barContract: "ESH7", nowMs: NOW, zonesText: "", advice: ['- 12-22 20:41, Brian: "what about 7123.25"']}); assert.match(s.page, /7123\.25/); assert.doesNotMatch(s.pricePage, /7123\.25/);
+});
+test("talking to him before his first look is no start of his counts: the old cards stay", async () => {
+  const {applyBotCards} = await import("../logic/engine22/cards/liveCards.js"), {trialPaths} = await import("../logic/engine22/waveReaderV2/settings.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22chatc-")), go = () => applyBotCards({currentWavelength: {ownerNov29LowerDegree: {}}, env: {ENGINE22_BOT_CARDS_LIVE: "on"}, dir, paths: trialPaths(dir), guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6"}, evaluationTimeMs: NOW, nowMs: NOW}).botCards.status;
+  fs.mkdirSync(path.join(dir, "chat")); assert.equal(go(), "OLD_CARDS"); fs.writeFileSync(path.join(dir, "2026-12-22.jsonl"), "{}"); assert.equal(go(), "LIVE");
 });

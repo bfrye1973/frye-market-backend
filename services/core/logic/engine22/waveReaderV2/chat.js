@@ -12,7 +12,7 @@ import {azText} from "../cards/countFile.js";
 import {redactRead, REDACTED} from "../waveReader/wording.js";
 import {azDate} from "../waveReader/waveReaderV1.js";
 
-export const CHAT = Object.freeze({mostChars: 1500, mostADay: 80, usdADay: 5, waiting: 3, shown: 60, before: 16, adviceDays: 3, adviceMost: 12, answerChars: 4000});
+export const CHAT = Object.freeze({mostChars: 1500, mostADay: 80, usdADay: 5, cutOffMs: 6 * 60000, waiting: 3, shown: 60, before: 16, adviceDays: 3, adviceMost: 12, answerChars: 4000});
 export const WHO = Object.freeze({BRIAN: "Brian", MANAGER: "the Engine 22 Manager"});
 /** One file a day, so no page ever reads more than the last days. */
 export const chatFile = (dir, ms) => path.join(dir, "chat", `${azDate(ms)}.jsonl`);
@@ -41,7 +41,7 @@ export function chatToday(dir, nowMs) {
 /** Questions nobody is answering any more: the server started again in between. */
 export function leftOpen(dir, nowMs) {
   const list = readChat(dir, nowMs, 2), done = new Set(list.map(m => m.replyTo).filter(Boolean));
-  return list.filter(m => m.from !== "BOT" && !done.has(m.id));
+  return list.filter(m => m.from !== "BOT" && !done.has(m.id) && nowMs - m.atMs > CHAT.cutOffMs * CHAT.waiting); // the server before this one may still be answering
 }
 /** null, or why this message is not taken. */
 export function refuse({from, text}, {today, waiting}) {
@@ -81,7 +81,7 @@ export function chatText({page, records, history, message, note = null}) {
   const part = (t, l) => [`== ${t} ==`, ...(l.length ? l : ["- none"]), ""];
   return [page, "", ...(note ? [`Note: ${note}`, ""] : []), ...part("WHAT YOU CHANGED OR TRIED LATELY, IN YOUR OWN WORDS THEN", myChanges(records)),
     ...part("THE CHAT SO FAR", history.slice(-CHAT.before).map(m => `- ${azText(m.atMs).slice(5)} ${m.from === "BOT" ? "You" : WHO[m.from]}: ${oneLine(m.text).slice(0, 1500)}`)),
-    `== THE MESSAGE NOW, from ${WHO[message.from]} ==`, ...message.text.trim().split("\n").map(l => `> ${l}`), "", "Answer in plain words, no JSON."].join("\n");
+    `== THE MESSAGE NOW, from ${WHO[message.from]} ==`, ...message.text.trim().split(/[\r\n\u2028\u2029]+/).map(l => `> ${l}`), "", "Answer in plain words, no JSON."].join("\n");
 }
 /** His words, with trade advice taken out and never endless. */
 export function cleanAnswer(text) {
