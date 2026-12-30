@@ -9,9 +9,10 @@ Old rules (v1 to v8.8): `ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`, archive only. 
 
 | ES Master, 30-minute | Who trades |
 |---|---|
-| **Yellow** | Strategy 1 (this page) |
-| **Red or green** | Strategy 2. Strategy 1 takes no new trade |
+| **Yellow** | Strategy 1 = **Engine 23** (this page) |
+| **Red or green** | Strategy 2 = **Engine 24**. Strategy 1 takes no new trade |
 
+- Names (Brian, Dec 30 14:54): "Engine 23 strategy one Engine 24 strategy 2".
 - Colours are Brian's of Dec 30: red under 48 until it is back to 50, green over 61 until it drops under 59, yellow in between (Engine 19's sheet).
 - Judged on the last finished 30-minute candle. No reading for that candle yet = no new trade until it arrives.
 - One place: `logic/strategy1/esMasterLine.js`.

@@ -1783,5 +1783,6 @@ Newest at the bottom. One short entry per work session.
 - Touches Engine 8 (stop from the fill, also with the size switch off), Engine 26B (planned stop), Engine 9 (line exit in v1 AND v2: v1 is the live manager, proven from the exit ids), Engine 20 (tester on 5m steps), the Trader View card, the watching bot. Engine 6's code is unchanged; it reads `activeMoveMaxAgeMin` from Engine 3's config, so that number stays there.
 - Deleted: the never-used draft bot teaching (`ai/next`), which taught the old rules.
 - Backtest Oct 20 – Dec 30, before costs: 9 trades, 5 won, 4 lost, +421 pts, +$2,105. Without the line exit: +810.5 pts, +$4,052.50. Without the kept stay-outs: the same 9 trades. Too few to judge. Weak points: before Dec 18 the wave is the hindsight MINUTE, not live Submicro; Dec 18–30 is from the bot's notes; no FOMC/CPI blackout. The line was yellow about 28% of the time.
-- Not built: Strategy 2. Nothing trades on red or green until it is.
+- Brian 14:54: Engine 23 = Strategy 1, Engine 24 = Strategy 2.
+- Not built: Strategy 2 (Engine 24). Nothing trades on red or green until it is.
 - Waits on Brian: independent review yes/no, then his merge word (price outside zones, no open trade). Old Engine 3 code (v5–v7) is a separate clean-up.
