@@ -1623,10 +1623,17 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(roadmap?.schema==="engine22.ownerWaveRoadmap.v1"){
       const model=roadmap.intermediate;
       const oldModel=oldRoadmap?.schema===roadmap.schema?oldRoadmap.intermediate:null;
-      const levels=a8Ladder({name:"intermediate",model,anchors:interAnchors(model),
+      const off=Number.isFinite(model?.barsOffset)?model.barsOffset:0,move=(m,by)=>off&&m?{...m,levels:(m.levels||[]).map(l=>({...l,price:l.price+by}))}:m;
+      let levels=a8Ladder({name:"intermediate",model:move(model,-off),anchors:interAnchors(model),
         side:"RESISTANCE",startMs:Date.parse(model.originStartUtc??"2026-11-20T19:00:00Z"), // owner 12/16: origin = the Primary 4 end candidate bar // owner-marked 6899/6900 low, 11/20 12:00 AZ (Minor History row 20)
-        oldModel,oldAnchors:interAnchors(oldModel),disk,updates,currentPrice,
+        oldModel:move(oldModel,-off),oldAnchors:interAnchors(oldModel),disk,updates,currentPrice,closedOnly:off!==0,
         previousPrice:previousWavelength?.currentPrice,bars10m,now});
+      // A count with its own offset (12/30): boxes back in the card's prices, and the touches from before the candle window.
+      if(levels&&off){
+        const seen=new Map(model.recordedTouches||[]);
+        levels=levels.map(l=>{const at=seen.get(l.key),x={...l,price:l.price+off};return at&&x.status!=="TOUCHED"&&Date.parse(at)<=now?{...x,status:"TOUCHED",touchEvidenceAvailable:true,
+          touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchedAt:at,touchEvidence:{verified:true,evidenceClass:"COMPLETED_CANDLE",rule:"BAR_HIGH_AT_OR_ABOVE_LEVEL"}}:x;});
+      }
       if(levels)assign.push([model,levels]);
     }
     // Commit only after every ladder succeeded.

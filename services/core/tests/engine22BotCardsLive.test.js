@@ -194,3 +194,32 @@ test("on: a count put on by hand that he never got wins on both cards, also over
   assert.match(s.botCards.reason, /by hand/);
   assert.equal(cards(s).micro.callBy, cards(run(b, {on: false})).micro.callBy);
 });
+
+// ---- Minute from Brian's own count (12/30) ----
+const MINUTE4 = {...all.counts.find(c => c.id === "minute-20261230"), publishFromUtc: new Date(nowOf(candles) - 60000).toISOString()};
+const withMinute = (b, c = MINUTE4) => { const r = openTrial({paths: b.paths, live: {...seed, counts: [...seed.counts, c]}, nowMs: nowOf(candles) - 30000}); assert.equal(r.error, undefined); return b; };
+test("Minute: the saved count is Brian's, 1 up 2 down 3 up done at 7499.75, 4 down, with its boxes and both lines", () => {
+  const m = cards(run(withMinute(start(fresh())))).minute;
+  assert.deepEqual([m.activeWave, m.direction, m.madeBy, m.settled, m.callBy], ["W4", "DOWN", "owner", true, "BRIAN"]);
+  assert.deepEqual(m.waves.filter(w => w.to).map(w => [w.wave, w.to.displayPrice]), [["1", 7276.75], ["2", 7218.5], ["3", 7499.75]]);
+  assert.deepEqual(m.levels.map(l => l.displayPrice), [7433.5, 7392.25, 7359.25, 7326, 7278.75, 7218.5]);
+  assert.match(m.invalidation.rule, /above 7436\.00/); assert.match(m.hardLimit.rule, /below 7213\.00/); // the old cards are in ESZ6 until the roll layer
+  assert.match(m.headline, /MINUTE WAVE 4 DOWN/);
+});
+test("Minute: nothing else changes, and the trade gate says the same as before", () => {
+  const before = run(start(fresh())), after = run(withMinute(start(fresh())));
+  for (const d of ["minor", "micro", "submicro"]) assert.deepEqual([cards(after)[d]?.headline, cards(after)[d]?.direction], [cards(before)[d]?.headline, cards(before)[d]?.direction], d);
+  assert.deepEqual([after.countGate.status, after.countGate.reasons], [before.countGate.status, before.countGate.reasons]);
+  assert.deepEqual(e3(after, nowOf(candles)).direction, e3(before, nowOf(candles)).direction);
+});
+test("Minute: with no newer count of Brian's, or a bot's Minute count, the old card stays byte for byte", () => {
+  const off = JSON.stringify(cards(run(start(fresh()), {on: false})).minute);
+  assert.equal(JSON.stringify(cards(run(start(fresh()))).minute), off);
+  assert.equal(JSON.stringify(cards(run(withMinute(start(fresh()), {...MINUTE4, id: "x", madeBy: "bot"}))).minute), off);
+  assert.equal(JSON.stringify(cards(run(withMinute(start(fresh())), {on: false})).minute), off);
+});
+test("Minute: a close above 7499.75 breaks the count and the card says so; it adds no stop of its own", () => {
+  const b = withMinute(start(fresh())), bars = [...candles, ...[7502, 7503].map((c, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: c, high: c + 1, low: c - 1, close: c, volume: 1}))], s = run(b, {bars});
+  assert.equal(cards(s).minute.cardStatus, "BROKEN"); assert.match(cards(s).minute.headline, /BROKE/);
+  assert.ok(!(s.countGate.reasons ?? []).some(r => /minute/.test(r)), JSON.stringify(s.countGate.reasons));
+});

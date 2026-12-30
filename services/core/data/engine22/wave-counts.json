@@ -804,6 +804,27 @@
     "degree": "micro",
     "wave": "B"
    }
+  },
+  {
+   "id": "minute-20261230",
+   "degree": "minute",
+   "madeBy": "owner",
+   "words": "yes that is minute. ... Yes. Now mark off minute ends at 7,500.",
+   "saidAz": "2026-12-30 12:49",
+   "source": "Brian's 30-minute chart of 12/30 12:46 AZ (red (0) to (5)); 7499.75 is the exact high of the 10:20 candle for his 7,500; relayed by the Engine 22 Manager",
+   "publishFromUtc": "2026-12-30T20:10:00Z",
+   "pattern": "1-5",
+   "direction": "UP",
+   "points": [
+    {"price": 6922.25, "contract": "ESH7", "at": "2026-12-15 18:40"},
+    {"price": 7276.75, "contract": "ESH7", "at": "2026-12-17 14:00"},
+    {"price": 7218.5, "contract": "ESH7", "at": "2026-12-17 19:40"},
+    {"price": 7499.75, "contract": "ESH7", "at": "2026-12-24 10:20"}
+   ],
+   "parent": {
+    "degree": "minor",
+    "wave": "1"
+   }
   }
  ],
  "ideas": []
