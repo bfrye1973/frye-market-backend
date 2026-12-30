@@ -1777,3 +1777,10 @@ Newest at the bottom. One short entry per work session.
 - A7 (7470 edge = fight line both sides) got its 2nd day; A5 +1 (low 7438, 10 above 7428). No new auto lesson. No trades; zones file unchanged; Analyst trial suggestions are texts only, not graded.
 - Folded in the unmerged Dec 28 note + A7 (#1096, closed as superseded). Merged with Engine 26 at WAIT (location AWAY).
 - Still for the owner: review A1–A7 (A7 now 2 days — rule-3 nudge for 7470–7510 is his call); gap parking (rule 7, 5th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
+
+## 2026-12-30 12:00 AZ — Atlas (Engine 28): passover to a new Engine 28 Manager
+- Owner: new Engine 28 Manager runs Engine 28; Atlas moves above it as overall manager. Passover: project doc `claude/ENGINE28_MANAGER_PASSOVER_2026-12-30.md`.
+- Engine 28 code audit (read only): project doc `claude/ENGINE28_CODE_AUDIT_2026-12-30.md`. Nothing in Engine 28 trades. Stale: Pipeline Doctor and Micro timing shadow read old Engine 3 v5 / old Engine 4; What-If matches zones by the old 0.25% stop (trades since 12/21 UNAVAILABLE); GO limit backup is dead since Engine 6 v2 but still hooked into Engines 6/8; Watchdog text always says 2 contracts; ES Master red/green numbers differ in 4 places.
+- No Strategy 1 trades since 12/22: at each Engine 3 GO (12/23, 12/24, 12/28, 12/29, 12/30) Engine 6 stood down because Engine 4 had not confirmed. Question for the Engine 4 team: too strict?
+- Strategy 1 locked 12/30 (`claude/STRATEGY1_RULE_SHEET_LOCKED_2026-12-30.md`); Strategy 1 write-up for the Strategy 2 Engine corrected (Engine 4 1.3x outside 7:30-14:00 AZ).
+- Waits on owner: 5 decisions in the audit (delete GO limit backup, What-If rebuild/off, one ES Master colour set, overlays #388/#389/#392, close stale PRs); merge this docs PR when Engine 26 shows WAIT.
