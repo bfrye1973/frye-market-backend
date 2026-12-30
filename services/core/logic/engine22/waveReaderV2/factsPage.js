@@ -34,7 +34,7 @@ function lastRead({last, allowed}) {
   if (!last) return [];
   const a = last.answer, out = INTRADAY.map(d => `- ${DEGREE_NAMES[d]}: ${a[d].answer}. ${a[d].why}`), mark = d => allowed[d].mark;
   for (const d of INTRADAY) if (mark(d)) out.push(`- Your end mark: ${DEGREE_NAMES[d]} wave ${mark(d).wave} may have ended at ${money(mark(d).price)} (${day(mark(d).at)}), proven by ${lineText(mark(d).prove)}. ${mark(d).passed ? `Price went on to ${money(mark(d).passed.price)}, so the wave is still running.` : mark(d).provenBy ? `PROVEN: close ${money(mark(d).provenBy.close)} at ${az(mark(d).provenBy.t)}.` : "Not proven yet."}`);
-  for (const o of allowed.others) out.push(`- Your other idea "${o.name}": proven by ${lineText(o.prove)}, dead by ${lineText(o.kill)}. ${o.state === "OPEN" ? "Still open." : `${o.state} by a close at ${money(o.by)}.`}`);
+  for (const o of allowed.others) out.push(`- Your other idea "${o.name}": proven by ${lineText(o.prove)}, dead by ${lineText(o.kill)}. ${o.state === "OPEN" ? "Still open." : `${o.state} by a close at ${money(o.by)}.${o.state === "PROVEN" && o.blockedByHis ? " It would replace a count of Brian's that still holds, so Brian's count stays. Say what you see in \"disagree\"." : ""}`}`);
   for (const [k, name] of [["doubt", "Your doubt"], ["changeMyMind", "What would change your mind"], ["note", "Your note"]]) if (a[k]?.trim()) out.push(`- ${name}: ${a[k]}`);
   if (last.refusals?.length) out.push(`- What was refused then: ${last.refusals.flat().join("; ")}`);
   return out;

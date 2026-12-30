@@ -4,6 +4,8 @@
 //   a wave finished: he wrote "end possible" with a proof line before, and a close passed that line since -> WAVE_DONE
 //   price proved an other idea he had written down before        -> IDEA_PROVED
 // The rest of the time: KEEP, and a doubt is a note.
+// Brian's own count that still holds: KEEP or END_POSSIBLE, nothing else (brianCount.js). A proven other idea is then only a note.
+import {isBriansCard} from "../cards/brianCount.js";
 import {candleOf} from "../cards/countFile.js";
 import {CANDLE_MS} from "../cards/candles.js";
 import {closedPast} from "../cards/lines.js";
@@ -39,13 +41,17 @@ export function otherIdeas({records, pack, candles}) {
   });
 }
 
-/** {micro: {answers, mark, why}, submicro: {...}, others} */
-export function allowedNow({records, pack, candles}) {
-  const others = otherIdeas({records, pack, candles}), proven = d => others.some(o => o.state === "PROVEN" && o.change[d]);
+/** {micro: {answers, mark, why, his}, submicro: {...}, others}. onCard = the count on each of the two cards. An idea that would touch a count of
+ *  Brian's that holds is marked blockedByHis: also the part of it for the other card, because the two cards change together. */
+export function allowedNow({records, pack, candles, onCard}) {
+  const his = d => isBriansCard(pack.cards[d], onCard[d]);
+  const others = otherIdeas({records, pack, candles}).map(o => ({...o, blockedByHis: Object.keys(o.change).some(his)})), proven = d => others.some(o => o.state === "PROVEN" && !o.blockedByHis && o.change[d]);
   const out = Object.fromEntries(INTRADAY.map(d => {
     const card = pack.cards[d], mode = cardMode(card), mark = endMark(d, {records, pack, candles});
     if (mode === "WAIT") return [d, {answers: ["KEEP"], mark, why: "your ideas are open and price decides"}];
     if (mode === "IDEAS") return [d, {answers: ["NEW_IDEAS", "DONT_KNOW"], mark, why: card.ideas?.allDead ? "every idea is dead" : "the count broke"}];
+    if (his(d)) return [d, {answers: ["KEEP", ...(card.status === "RUNNING" ? ["END_POSSIBLE"] : [])], mark, his: true,
+      why: `this count is Brian's and it holds: only his own line or his word takes it off${card.status === "PROBLEM" ? ". The card has a problem; say so in doubt" : ""}`}];
     if (card.status === "NO_COUNT" || card.status === "PROBLEM") return [d, {answers: ["FIRST_COUNT", "DONT_KNOW"], mark, why: card.status === "PROBLEM" ? "the card has a problem" : "there is no count"}];
     const done = card.status === "DONE" || Boolean(mark?.provenBy);
     return [d, {answers: ["KEEP", ...(card.status === "RUNNING" ? ["END_POSSIBLE"] : []), ...(done ? ["WAVE_DONE"] : []), ...(proven(d) ? ["IDEA_PROVED"] : [])], mark,

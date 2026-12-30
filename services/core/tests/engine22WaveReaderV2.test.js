@@ -51,6 +51,8 @@ function candles(points = PATH, special = {"2026-12-23 06:20": {high: 7402.5, lo
 const BARS = candles(), upTo = (now, bars = BARS) => bars.filter(b => b.time * 1000 + M10 <= now), at = when => ms(when) + 61000;
 const GOOD = at("2026-12-22 20:40"), BROKE = at("2026-12-23 06:30");
 const liveAt = now => { const d = JSON.parse(fs.readFileSync(COUNT_FILE, "utf8")); return {...d, counts: d.counts.filter(c => Date.parse(c.publishFromUtc) <= now), ideas: []}; };
+/** The same Submicro count, its last wave added by the bot. On Brian's own count the bot may not call a wave done (his rule of 12/30, tests/engine22CountProtection.test.js). */
+const botsOwn = now => { const d = liveAt(now), last = d.counts.filter(c => c.degree === "submicro").at(-1), before = d.counts.filter(c => c.degree === "submicro").at(-2); return {...d, counts: d.counts.map(c => (c === last ? {...c, madeBy: "bot", brianPart: {points: c.points.length - 1, correction: null}, reason: "test", replaces: before?.id ?? null} : c))}; };
 const newDir = () => { forgetProcessMemory?.(); return fs.mkdtempSync(path.join(os.tmpdir(), "wr2-")); };
 const look = (now, o = {}) => ({dir: newDir(), live: liveAt(now), bars10m: upTo(now), barContract: "ESH7", nowMs: now, zonesText: "", triggers: ["TEN_MIN_CLOSE"], ...o});
 const base = {take: null, ideas: [], bigger: [], whyWrong: null, startOver: [], minuteIdeas: [], disagree: "", doubt: "", changeMyMind: "", note: ""};
@@ -338,12 +340,12 @@ test("a proof line counts only after it was written, ends where he said, and nev
   const roll = await prepareRead(look(GOOD, {dir, records: [{...first, contract: "ESZ6"}]})); assert.equal(roll.allowed.submicro.mark, null);
 });
 test("a wave is done only where he marked it, and a count that is no next step cannot go on the card", async () => {
-  const dir = newDir(), one = await readOnce({...look(GOOD, {dir}), ask: says(endOf({}))}), proven = {...one, ends: {submicro: {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")}}};
-  const s = await prepareRead(look(GOOD, {dir, records: [proven]})); assert.ok(s.allowed.submicro.answers.includes("WAVE_DONE"), s.allowed.submicro.why);
+  const dir = newDir(), one = await readOnce({...look(GOOD, {live: botsOwn(GOOD), dir}), ask: says(endOf({}))}), proven = {...one, ends: {submicro: {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")}}};
+  const s = await prepareRead(look(GOOD, {live: botsOwn(GOOD), dir, records: [proven]})); assert.ok(s.allowed.submicro.answers.includes("WAVE_DONE"), s.allowed.submicro.why);
   const other = s.list.counts.find(c => c.how === "OTHER"), next = s.list.counts.find(c => c.how === "GOES_ON" && c.degrees.includes("submicro")), done = take => ({...KEEP, submicro: {answer: "WAVE_DONE", why: "x"}, take});
-  if (other) assert.match((await refusedFor(done(other.id), {dir, records: [proven]})).why, /not the next step|answer for Micro is KEEP/);
+  if (other) assert.match((await refusedFor(done(other.id), {live: botsOwn(GOOD), dir, records: [proven]})).why, /not the next step|answer for Micro is KEEP/);
   assert.ok(next, "there is a next step on the list");
-  const moved = {...proven, ends: {submicro: {...proven.ends.submicro, price: 7354, at: "2026-12-22 19:20"}}}, bad = await refusedFor(done(next.id), {dir, records: [moved]}); assert.match(bad.why, /ends the wave somewhere else|not possible now/);
+  const moved = {...proven, ends: {submicro: {...proven.ends.submicro, price: 7354, at: "2026-12-22 19:20"}}}, bad = await refusedFor(done(next.id), {live: botsOwn(GOOD), dir, records: [moved]}); assert.match(bad.why, /ends the wave somewhere else|not possible now/);
 });
 test("Brian's new count is taken over; an unreadable or lost memory, or counts that cannot be read, stop him without a cost", async () => {
   const dir = newDir(); await readOnce({...look(GOOD, {dir}), ask: says(KEEP)});
@@ -407,8 +409,8 @@ test("the Card Builder's door refuses a move whose five smaller waves break a lo
   assert.equal(r.accepted, false); assert.match(r.reasons.join("; "), /wave 4 closed inside wave 1/);
 });
 test("the plan itself refuses: another end than his mark, no next step, a side idea on a made-up line, and a mark price went past", async () => {
-  const dir = newDir(), one = await readOnce({...look(GOOD, {dir}), ask: says(endOf({}))}), mark = {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")};
-  const s = await prepareRead(look(GOOD, {dir, records: [{...one, ends: {submicro: mark}}]})), next = s.list.counts.find(c => c.how === "GOES_ON"), done = {...KEEP, submicro: {answer: "WAVE_DONE", why: "x"}, take: "C1"}, why = (a, o = {}) => (planAnswer(a, {...s, ...o}).reasons ?? []).join(" | ");
+  const dir = newDir(), one = await readOnce({...look(GOOD, {live: botsOwn(GOOD), dir}), ask: says(endOf({}))}), mark = {...one.ends.submicro, prove: {price: 7356, side: "ABOVE", contract: "ESH7"}, writtenMs: ms("2026-12-22 19:41")};
+  const s = await prepareRead(look(GOOD, {live: botsOwn(GOOD), dir, records: [{...one, ends: {submicro: mark}}]})), next = s.list.counts.find(c => c.how === "GOES_ON"), done = {...KEEP, submicro: {answer: "WAVE_DONE", why: "x"}, take: "C1"}, why = (a, o = {}) => (planAnswer(a, {...s, ...o}).reasons ?? []).join(" | ");
   const micro = next.change.micro, sub = structuredClone(next.change.submicro), list = c => ({list: {...s.list, counts: [{...next, id: "C1", change: c}]}});
   const moved = structuredClone(sub), k = moved.points.findIndex(p => p.price === 7353.75); assert.ok(k >= 0); moved.points[k] = {...moved.points[k], price: 7355.75, at: "2026-12-22 19:20"};
   assert.match(why(done, list({...(micro ? {micro} : {}), submicro: moved})), /ends the wave somewhere else/);
