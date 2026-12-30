@@ -7,14 +7,13 @@ import { fileURLToPath } from "node:url";
 import { readMicroCard, microLines } from "../logic/engine3/v8/ai/microCard.js";
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
 import { buildUserText } from "../logic/engine3/v8/ai/prompt.js";
-import { nextUserText } from "../logic/engine3/v8/ai/next/prompt.js";
 
 const NOW = Date.UTC(2026, 11, 22, 15, 0), PUB = "2026-12-22T14:00:00Z";
 const card = (degree, over = {}) => ({ degree, activeWave: "A", direction: "DOWN", publishFromUtc: PUB, readerInvalidation: { price: 1000, type: "CLOSE_ABOVE", label: "x" },
   levels: [{ key: "r236", ratio: 0.236, price: 950, status: "WATCH" }, { key: "r382", ratio: 0.382, price: 900, status: "WATCH" }, { key: "r1000", ratio: 1, price: 700, status: "WATCH", displayOnly: true }], ...over });
 const strat = (micro, submicro = card("submicro", { levels: [{ key: "a", ratio: 1, price: 960, status: "WATCH" }] })) => ({ currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", micro, submicro } } });
 const read = (micro, now = NOW, bars10m = []) => readMicroCard({ engine22WaveStrategy: strat(micro), now, bars10m });
-const rec = (micro, sub = { wave: "A", direction: "DOWN", levels: [] }, price = 975) => ({ asOf: "t", zone: { low: 960, high: 1000, midline: 980 }, allowedCalls: ["WAIT"], cage: { locks: [], aiExceptionCalls: [] }, facts: { price, engine22: { countKilled: false, submicro: sub, micro } } });
+const rec = (micro, sub = { wave: "A", direction: "DOWN", levels: [] }, price = 975) => ({ asOf: "t", zone: { low: 960, high: 1000, midline: 980 }, allowedCalls: ["WAIT"], cage: { locks: [] }, facts: { price, engine22: { countKilled: false, submicro: sub, micro } } });
 
 test("the Micro card is read through the shared reader: levels, touches, the wrong line; the hard-limit row is not a target", () => {
   const m = read(card("micro", { levels: [{ key: "r236", ratio: 0.236, price: 950, status: "TOUCHED", touchedAt: "2026-12-22T14:30:00Z" }, { key: "r382", ratio: 0.382, price: 900, status: "WATCH" }, { key: "r1000", ratio: 1, price: 700, status: "WATCH", displayOnly: true }] }));
@@ -86,9 +85,9 @@ test("same way or against: said the right way round, both directions", () => {
   assert.match(microLines(rec(up, { wave: "A", direction: "UP" })).join(" "), /Next Micro level: 990\.00, 15\.00 pts above price\. Submicro A UP goes the SAME way/);
 });
 
-test("both teachings show Micro before Submicro, and the lesson carries Brian's words", () => {
+test("the bot's text show Micro before Submicro, and the lesson carries Brian's words", () => {
   const r = rec(read(card("micro")));
-  for (const t of [buildUserText({ record: r }), nextUserText({ record: r })]) {
+  for (const t of [buildUserText({ record: r })]) {
     assert.ok(t.indexOf("MICRO (the bigger picture)") > 0 && t.indexOf("MICRO (the bigger picture)") < t.indexOf("SUBMICRO (the smaller legs"));
     assert.doesNotMatch(t, /undefined|NaN/);
   }

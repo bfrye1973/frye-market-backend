@@ -5,16 +5,14 @@ import { buildReactionV8, showEngine3V8 } from "../logic/traderView/engine3V8Car
 
 const section = (o) => ({ ...o.extra, ...o, authority: "DISPLAY_ONLY" });
 const NOW = Date.UTC(2026, 11, 18, 21, 0);
-const rec = (over = {}) => ({ schema: "engine3.v8.record.v1", shadow: true, healthy: true, asOf: new Date(NOW).toISOString(), call: "WAIT",
-  reasons: ["NO_SIDE_HAS_TAKEN_THE_MIDLINE"], zone: { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38 }, allowedCalls: ["WAIT"],
+const lockOf = (name, pass, side = null, detail = "") => ({ name, pass, detail, ...(side ? { side } : {}) });
+const rec = (over = {}) => ({ schema: "engine3.v8.record.v1", healthy: true, asOf: new Date(NOW).toISOString(), call: "WAIT",
+  reasons: ["no LONG yet", "RIGHT_SIDE_OF_10M_EMA: 10m close 7366.5, needs to be above the 10 EMA 7369"], zone: { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38 }, allowedCalls: ["WAIT"],
   identity: { contract: "ESH7", visitId: "E26V-1" }, lastCompleted10mCloseUtc: new Date(NOW).toISOString(), go: { active: false, lastEnded: null },
-  cage: { aiExceptionCalls: ["LONG_HOLDING_ABOVE_ZONE"], engine22: { state: "OK" }, locks: [
-    { name: "ENGINE22_COUNT_OK", pass: true, detail: "ok" }, { name: "AT_THE_ZONE", pass: true, detail: "" }, { name: "FRESH_DATA", pass: true, detail: "" },
-    { name: "NOT_AGAINST_1H_EMA", side: "LONG", pass: true, detail: "UP RUNNING" }, { name: "NOT_AGAINST_1H_EMA", side: "SHORT", pass: false, detail: "UP RUNNING" },
-    { name: "LOCATION", side: "LONG", pass: false, detail: "" }, { name: "LOCATION", side: "SHORT", pass: false, detail: "" }] },
-  facts: { price: 7366.5, engine22: { submicro: { wave: "W5", direction: "UP", nextLevel: { price: 7400 }, invalidation: { price: 7300 } } },
-    activeMove: { value: "UP", phase: "RUNNING" }, trend: { ok: true, len: 10, ema: 7349, last1hClose: 7366, side: "ABOVE" },
-    zoneRead: { owner: null, negotiating: false, visitStartMs: NOW - 3600e3 }, events: [] }, ...over });
+  cage: { engine22: { state: "OK" }, locks: [lockOf("ES_MASTER_YELLOW", true), lockOf("ENGINE22_COUNT_OK", true), lockOf("AT_THE_ZONE", true, "LONG"), lockOf("AT_THE_ZONE", true, "SHORT"),
+    lockOf("RIGHT_SIDE_OF_MIDLINE", true, "LONG"), lockOf("RIGHT_SIDE_OF_MIDLINE", false, "SHORT"), lockOf("RIGHT_SIDE_OF_10M_EMA", false, "LONG"), lockOf("RIGHT_SIDE_OF_10M_EMA", false, "SHORT")] },
+  facts: { price: 7366.5, esMasterLine: { ok: true, color: "YELLOW", reading: 55.2 }, engine22: { submicro: { wave: "W5", direction: "UP", nextLevel: { price: 7400 }, invalidation: { price: 7300 } } },
+    trend: { ok: true, len: 10, ema: 7349, last1hClose: 7366, side: "ABOVE" }, half: "ABOVE_MIDLINE", negotiating: false, afterTrade: { state: "NORMAL" } }, ...over });
 const node = (r) => ({ confluence: { context: { reaction: { engine3V8: r } } } });
 
 test("switch: TRADER_VIEW_ENGINE3=v8 or ?engine3=v8", () => {
@@ -23,27 +21,28 @@ test("switch: TRADER_VIEW_ENGINE3=v8 or ?engine3=v8", () => {
   assert.equal(showEngine3V8({ env: {}, query: { engine3: "v8" } }), true);
 });
 
-test("WAIT card: call + why in one line, Engine 22 first, zone, cage checklist with blocked sides, AI vs code", () => {
-  const ai = { schema: "engine3.v8.aiCall.v1", asOfMs: NOW, aiCall: "LONG", aiException: "LONG_HOLDING_ABOVE_ZONE", codeCall: "WAIT", agree: false, read: { confidence: "MEDIUM", reason: "buyers holding" } };
-  const c = buildReactionV8({ node: node(rec()), section, nowMs: NOW, aiCall: ai });
+test("WAIT card: the call and why in plain words, the line, Engine 22, the zone, each rule with the side it blocks, AI vs code", () => {
+  const ai = { schema: "engine3.v8.aiCall.v1", asOfMs: NOW, aiCall: "LONG", codeCall: "WAIT", agree: false, read: { confidence: "MEDIUM", reason: "buyers holding" } };
+  const c = buildReactionV8({ node: node(rec()), section, nowMs: NOW, aiCall: ai }), fact = (l) => c.facts.find((f) => f.label === l).value;
   assert.equal(c.sourceEngine, "Engine 3 (v8)");
-  assert.ok(c.plainEnglish.startsWith("WAIT — nobody has taken the midline yet"));
-  assert.equal(c.facts[1].label, "Engine 22");
-  assert.ok(c.facts[1].value.includes("Submicro W5 up"));
-  assert.ok(c.facts.find((f) => f.label === "AI vs code").value.includes("DISAGREE"));
-  const move = c.cage.find((x) => x.lock === "Not against the 1h EMA10 run");
-  assert.equal(move.blocks, "blocks SHORT");
-  assert.equal(c.cage.find((x) => x.lock === "Inside the zone, with room").blocks, "blocks LONG + SHORT");
+  assert.match(c.plainEnglish, /^WAIT — 10m close 7366\.5, needs to be above the 10 EMA 7369\. Price 12\.25 pts above the midline 7354\.25\.$/);
+  assert.equal(fact("ES Master line (30m)"), "YELLOW (55.20) — Strategy 1");
+  assert.match(fact("Engine 22"), /Submicro W5 up/); assert.match(fact("Zone"), /longs only/); assert.match(fact("AI vs code"), /DISAGREE/);
+  const blocks = (l) => c.cage.find((x) => x.lock.startsWith(l)).blocks;
+  assert.equal(blocks("Right side of the midline"), "blocks SHORT"); assert.equal(blocks("Right side of the 10-minute 10 EMA"), "blocks LONG + SHORT"); assert.equal(blocks("Inside the zone"), "ok");
+  assert.doesNotMatch(JSON.stringify(c), /undefined|NaN|_[A-Z]+_/);
 });
 
-test("GO card shows side, how, start, age and the entry area; missing record = blocked", () => {
-  const r = rec({ call: "LONG", entryOk: true, go: { active: true, side: "LONG", how: "CONFIRMATION_10M_EMA", startMs: NOW - 600000, startPrice: 7356, ageMin: 10 }, entryArea: { low: 7335.25, high: 7363.75 } });
-  const c = buildReactionV8({ node: node(r), section, nowMs: NOW });
+test("red or green: the card says it is Strategy 2's turn", () => {
+  const c = buildReactionV8({ node: node(rec({ facts: { ...rec().facts, esMasterLine: { ok: true, color: "RED", reading: 39 } } })), section, nowMs: NOW });
+  assert.equal(c.chipText, "Strategy 2's turn"); assert.match(c.plainEnglish, /line is red, so it is Strategy 2's turn/); assert.match(c.waitingFor, /turn yellow/);
+});
+
+test("GO card shows side, start, age, stop and the entry area; missing record = blocked", () => {
+  const c = buildReactionV8({ node: node(rec({ call: "LONG", entryOk: true, go: { active: true, side: "LONG", startMs: NOW - 600000, startPrice: 7356, ageMin: 10, stopShown: 7316 }, entryArea: { low: 7354.5, high: 7373.25 } })), section, nowMs: NOW });
   assert.equal(c.status, "READY");
-  assert.ok(c.facts.find((f) => f.label === "GO").value.includes("entry area 7335.25–7363.75"));
-  assert.ok(c.plainEnglish.includes("10m turn past the 10 EMA"));
-  const w = buildReactionV8({ node: node(rec({ facts: { ...rec().facts, zoneRead: { owner: "SHORT", negotiating: false, lastChecks: { waiting5m: true } } } })), section, nowMs: NOW });
-  assert.equal(w.waitingFor, "The next 5m candle to follow through.");
+  const go = c.facts.find((f) => f.label === "GO").value;
+  for (const x of ["LONG", "10 of 60 min", "stop 7316.00", "entry area 7354.50–7373.25"]) assert.ok(go.includes(x), go);
   assert.equal(buildReactionV8({ node: node(null), section, nowMs: NOW }).status, "BLOCKED");
 });
 

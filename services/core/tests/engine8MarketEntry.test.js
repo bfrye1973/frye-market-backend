@@ -122,8 +122,8 @@ test("executor: stale market price -> no order, no fill, no ledger entry; fresh 
     assert.equal(filled.marketEntry.orderType, "MARKET");
     assert.equal(filled.marketEntry.requestedOrderType, "LIMIT");
     assert.equal(filled.marketEntry.entryDeviationPoints, -15.25);
-    assert.equal(filled.marketEntry.stopDistancePointsFromFill, 35.25, "stop level 7380 kept; distance from the real fill");
-    assert.equal(filled.marketEntry.riskDollarsAtFill, 528.75, "35.25 x $5 x 3");
+    assert.equal(filled.marketEntry.stopDistancePointsFromFill, 40, "the stop is 40 points from the real fill, not the planned 7380");
+    assert.equal(filled.marketEntry.riskDollarsAtFill, 600, "40 x $5 x 3");
     assert.ok(urls.every((u) => /fastSignalProbe=1/.test(u) && /debug=1/.test(u)), "bounded probe + debug shape: " + urls.join(" "));
     // S1: a futures NEW_ENTRY on the admin route (no intent/direction) is also a MARKET entry.
     const adminEntry = await paper.executeTradeTicket({ idempotencyKey: "ADMIN-1", symbol: "ES", strategyId: "manual",

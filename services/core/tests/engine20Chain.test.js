@@ -18,7 +18,7 @@ function scenario({ runTo = 1125, afterRun = [] } = {}) {
   for (let i = 0; i < 14 * 288; i++) push(960 + (i % 2 ? 0.5 : -0.5));
   for (let k = 1; k <= 20; k++) push(960 + k * 2, 60);             // ramp to 1000
   for (const c of [1004, 1006, 1008, 1010, 1012, 1014]) push(c, 60); // in the zone, below the midline
-  for (const c of [1018, 1024, 1025, 1026]) push(c, 400);            // buyers take (1024) and hold (1026) with volume
+  for (const c of [1018, 1024, 1025, 1026]) push(c, 400);            // 1024 = the first 10m close above the midline, with volume
   for (let c = 1027; c <= runTo; c += 3) push(c, 150);                 // the run to the next zone
   for (const c of afterRun) push(c, 150);
   for (let i = 0; i < 40; i++) push(closes.at(-1), 80);
@@ -43,6 +43,7 @@ function series({ closes, vols }) {
   return { b5, b10, b1 };
 }
 
+const yellow = (b10, master = () => 55) => b10.map((b) => ({ time: b.closeTimeMs / 1000, master: master(b.closeTimeMs) }));
 function run(sc, opts = {}) {
   const { b5, b10, b1 } = series(sc);
   const hist = b5.map((b) => ({ time: b.time, volume: b.volume }));
@@ -54,26 +55,34 @@ function run(sc, opts = {}) {
       mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: opts.fiveMinuteOnly ? Infinity : fromMs }],
     zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
     e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
+    esMasterRows: opts.rows ?? yellow(b10), lineExit: opts.lineExit ?? true,
     todTableAt, aiAt: opts.aiAt ?? (() => null), tradeRule: opts.tradeRule ?? "CODE",
   });
 }
 
-test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% rule), C2 + C3 at P2", () => {
+test("the real chain takes the LONG at the first 10m close above the midline, stop 40 points from the fill, 3 contracts, P1 (80% rule), P2", () => {
   const out = run(scenario());
   assert.equal(out.trades.length, 1, JSON.stringify(out.visits.map((v) => v.saidNo), null, 1));
   const t = out.trades[0];
-  assert.equal(t.side, "LONG");
-  assert.equal(t.entryPrice, 1026, "fill = last closed 1m close at the GO's 10m close");
-  assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
-  assert.equal(t.contracts, 3);
+  assert.deepEqual([t.side, t.entryPrice, t.stop, t.riskPoints, t.contracts], ["LONG", 1024, 984, 40, 3]);
   assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
   assert.equal(t.p2, 1120);
   assert.deepEqual(t.exits.map((x) => [x.qty, x.price, x.reason]), [[1, 1084, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"], [1, 1120, "TARGET_EXIT"]]);
-  assert.equal(t.points, 58 + 2 * 94);
-  assert.equal(t.dollars, (58 + 2 * 94) * 5);
-  assert.equal(t.status, "CLOSED");
-  assert.equal(t.mgmtBars, "1m");
-  assert.equal(t.engine4Side, "BUYERS");
+  assert.equal(t.points, 60 + 2 * 96);
+  assert.equal(t.dollars, (60 + 2 * 96) * 5);
+  assert.deepEqual([t.status, t.mgmtBars, t.engine4Side], ["CLOSED", "1m", "BUYERS"]);
+});
+
+test("the ES Master line in the chain: red or green = no trade; it turns against the open trade = out; our way = stay in", () => {
+  const sc = scenario(), { b10 } = series(sc), entry = Date.parse(run(sc).trades[0].entryTimeUtc);
+  for (const m of [40, 70]) assert.equal(run(sc, { rows: yellow(b10, () => m) }).trades.length, 0, String(m));
+  assert.equal(run(sc, { rows: [] }).trades.length, 0, "no line = no trade");
+  const turns = (m) => yellow(b10, (t) => (t > entry + 20 * MIN ? m : 55));
+  const red = run(sc, { rows: turns(40) }).trades[0];
+  assert.deepEqual(red.exits.map((x) => [x.qty, x.reason]), [[3, "LINE_TURNED_EXIT"]]);
+  assert.ok(Date.parse(red.exits[0].timeUtc) >= entry + 30 * MIN && Date.parse(red.exits[0].timeUtc) <= entry + 65 * MIN, red.exits[0].timeUtc);
+  assert.deepEqual(run(sc, { rows: turns(70) }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120]);
+  assert.deepEqual(run(sc, { rows: turns(40), lineExit: false }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120], "the comparison run without the rule");
 });
 
 test("after P1 the stop locks 50% of the best profit: a drop back stops C2 + C3 at the lock, not at entry", () => {
@@ -196,7 +205,7 @@ test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", asyn
   const base = { segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
       mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
     zonesAt: () => ({ zones: ZONES, sha: "s" }), e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
-    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3) };
+    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3), esMasterRows: yellow(b10) };
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const goDay = day(run(sc).trades[0].entryTimeUtc ? Date.parse(run(sc).trades[0].entryTimeUtc) : 0);
   const out = runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: goDay, event: "CPI" }], day) });

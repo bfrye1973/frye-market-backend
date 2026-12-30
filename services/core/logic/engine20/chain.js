@@ -11,20 +11,22 @@
 //   Engine 8      replayPaperFill              (logic/trading/engine8ReplayFill)  fill price + Engine 7 size (3 or 1)
 //
 // Point in time: Engine 3 sees completed 10m bars up to the step, Engine 4 completed 5m bars, Engine 8 / 9 completed
-// 1m (or 5m) bars. The chain is evaluated on every completed 10m close (Engine 3's candle), Engine 4 is stepped through
-// every 5m close in between. Labelled approximation: live runs every ~3 min, so a live fill can come up to ~7 min
-// earlier than here (CHAIN_ON_10M_CLOSES).
-import { replayEngine3V8Step } from "../engine3/v8/replay.js";
-import { nextZone, strategy1Stop, entryArea } from "../engine3/v8/decide.js";
+// 1m (or 5m) bars. The chain is evaluated on every completed 5m close. Labelled approximation: live runs every ~3 min
+// (CHAIN_ON_5M_CLOSES). The ES Master reading of a 30m close is used 5 minutes after it, as live gets it.
+import { replayEngine3V8Step, lineForReplay } from "../engine3/v8/replay.js";
+import { nextZone, entryArea } from "../engine3/v8/rules.js";
+import { lastTradeFrom } from "../engine3/v8/afterClose.js";
+import { strategy1StopPrice } from "../strategy1/strategy1Stop.js";
+import { lineAgainstTrade } from "../strategy1/esMasterLine.js";
 import { engine4V8ReplayStep } from "../engine4/v8/replay.js";
-import { decideEngine6V2, engine6V2Permission } from "../engine6/v2/engine6V2.js";
+import { decideEngine6V2, engine6V2Permission, ENGINE4_V8_RECORD_SCHEMA } from "../engine6/v2/engine6V2.js";
 import { evaluateStrategy1Geometry } from "../engine26/strategy1/evaluateStrategy1Geometry.js";
 import { buildEngine9PlanV2 } from "../engine9/v2/buildPlan.js";
 import { advanceManagement } from "../engine9/v2/advanceManagement.js";
 import { readPolicy } from "../engine9/v2/rules.js";
 import { replayPaperFill } from "../trading/engine8ReplayFill.js";
 
-export const ENGINE20_CHAIN_VERSION = "engine20.chain.v1";
+export const ENGINE20_CHAIN_VERSION = "engine20.chain.v2";
 export const TRADE_RULES = Object.freeze(["CODE", "AI", "BOTH"]);
 const MIN = 60000, FIVE = 5 * MIN, TEN = 10 * MIN;
 const MES_DOLLARS_PER_POINT = 5;
@@ -35,6 +37,7 @@ const sgn = (side) => (side === "SHORT" ? -1 : 1);
 /** The switches the backtest models (today's live settings). Recorded with every run. */
 export const BACKTEST_SWITCHES = Object.freeze({
   STRATEGY1_RISK40_SIZING_ENABLED: "1",
+  ENGINE6_E4_MEMORY: "ON (60 minutes, as live)",
   ENGINE6_V2_LIVE_ENABLED: "1",
   ENGINE6_GO_LIMIT_BACKUP_ENABLED: "1", // engine6V2Permission approves nothing without it; limits are not modelled (market only)
   ENGINE8_KILL_SWITCH: "0",
@@ -61,7 +64,7 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
   const s = step?.nextState ?? {};
   const confirmed = step?.side === "BUYERS" || step?.side === "SELLERS";
   return {
-    ok: true, health: { ok: true }, visitActive: Boolean(visit?.active), evaluatedAt: new Date(nowMs).toISOString(),
+    ok: true, schema: ENGINE4_V8_RECORD_SCHEMA, health: { ok: true }, visitActive: Boolean(visit?.active), evaluatedAt: new Date(nowMs).toISOString(),
     side: step?.side ?? null, read: step?.read ?? null, state: step?.state ?? null,
     candidateId: ids.candidateId, zoneId: ids.zoneId, visitId: ids.visitId,
     visitStartedAt: visit?.startedAtMs ? new Date(visit.startedAtMs).toISOString() : null,
@@ -111,24 +114,27 @@ function excursions(side, entry, bars) {
  * @param segments   [{ contract, fromMs, toMs, bars10m:[{startMs,closeTimeMs,o,h,l,c,volume}], bars5m:[same], mgmtBars1m:[{time(sec),...}],
  *                     mgmtBars5m:[{time(sec),...}], oneMinuteFromMs }]  — raw prices of that contract, sorted
  * @param zonesAt    (ms) => { zones:[{low,high}], sha }        zones as drawn that day
+ * @param esMasterRows ES Master history rows [{ time, master }] (the 30-minute line: yellow = Strategy 1's turn). None = no trade.
+ * @param lineExit   true (live rule): an open trade gets out when the line turns against it; false only to compare
  * @param e22At      (ms, contract) => hindsight line or null    (#997, prices on this contract)
  * @param todTableAt (ms) => Engine 4 time-of-day table built from sessions before that day
  * @param aiAt       (ms, zone) => { aiSide } | null              saved Engine 3 AI answers (never called here)
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
-export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, aiAt = () => null, tradeRule = "CODE",
+export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, esMasterRows = [], lineExit = true, aiAt = () => null, tradeRule = "CODE",
   switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
   const built = { blockers: [], countGate: { status: "OK" }, strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } } };
   const visits = [], trades = [], counters = { cycles: 0, aiMissing: 0 };
   const filledKeys = new Set();
+  const journal = []; // the replay's own trades in the journal's shape (Engine 3: after a closed trade; Engine 6: one entry per GO)
   let open = null; // { trade, state, mgmt, barMs, row }
 
   const finish = (row, status, extra = {}) => Object.assign(row, { status, ...extra });
 
   // Engine 9 + the journal: process management bars up to nowMs; book exits as Engine 10 would.
-  const manage = (nowMs) => {
+  const manage = (nowMs, line = null) => {
     if (!open) return;
     const { trade, mgmt, barMs } = open;
     const entryMs = Date.parse(trade.entry.time);
@@ -136,8 +142,9 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
     const hi = lastClosedIndex(mgmt, nowMs, barMs, tSec);
     if (hi < 0) return;
     const bars = mgmt.slice(lo, hi + 1);
+    const lineAgainst = lineExit && lineAgainstTrade(line, { direction: trade.direction, entryMs }) ? { color: line.color, atMs: line.atMs } : null;
     for (let guard = 0; guard < 10; guard++) {
-      const step = advanceManagement({ state: open.state, trade, feed: { bars, contractOk: true }, nowMs, policy, isExpectedGap, barMs });
+      const step = advanceManagement({ state: open.state, trade, feed: { bars, contractOk: true }, nowMs, policy, isExpectedGap, barMs, lineAgainst });
       open.state = step.state;
       for (const a of step.alerts ?? []) open.row.flags.push(a.type);
       if (step.status === "CLOSED_IN_JOURNAL") break;
@@ -175,6 +182,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
     });
     row.flags = [...new Set(row.flags)];
     trades.push(row);
+    Object.assign(journal.at(-1), { status: "CLOSED", summary: { openTime: row.entryTimeUtc, closeTime: row.exitTimeUtc }, events: row.exits.map((x) => ({ qtyClosed: x.qty, ts: x.timeUtc, price: x.price })) });
     open = null;
   };
 
@@ -183,16 +191,18 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
     let e3State = null, visit = null, e4Prior = null, e4LastMs = null, visitRow = null;
     const endVisit = (endMs) => { if (visitRow) { visitRow.endUtc = new Date(endMs).toISOString(); visits.push(visitRow); } visit = null; visitRow = null; e4Prior = null; e4LastMs = null; };
 
-    for (let i = 0; i < bars10m.length; i++) {
-      const now = bars10m[i].closeTimeMs;
+    for (let q = 0; q < bars5m.length; q++) {
+      const now = bars5m[q].startMs + FIVE, i = lastClosedIndex(bars10m, now, TEN, t10);
+      if (i < 0) continue;
       if (now < seg.fromMs || now > seg.toMs) continue;
       counters.cycles++;
-      manage(now);
+      const ten = bars10m.slice(Math.max(0, i - 299), i + 1), line = lineForReplay(esMasterRows, ten, now);
+      manage(now, line);
 
       const zv = zonesAt(now);
       const zones = (zv?.zones ?? []).map((z) => ({ low: z.low, high: z.high, id: `Z${z.low}-${z.high}` }));
-      const { record, nextState } = replayEngine3V8Step({ state: e3State, bars10m: bars10m.slice(Math.max(0, i - 399), i + 1), zones,
-        engine22Line: e22At(now, contract), engine29Row: null, contract, nowMs: now });
+      const { record, nextState } = replayEngine3V8Step({ state: e3State, bars10m: ten, bars5m: bars5m.slice(Math.max(0, q - 599), q + 1), zones,
+        engine22Line: e22At(now, contract), line, lastTrade: lastTradeFrom(journal, now), contract, nowMs: now });
       e3State = nextState;
 
       // ---- the visit (Engine 26's role) ----
@@ -231,12 +241,13 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       else if (tradeRule === "BOTH") callGo = go && ai?.aiSide === go.side ? go : null;
       else if (ai?.aiSide === "LONG" || ai?.aiSide === "SHORT") {
         // AI run: the AI's side at this 10m moment acts as the GO for this cycle only (labelled AI_GO_THIS_CYCLE).
-        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}|AI`, startMs: now, stopShown: strategy1Stop(ai.aiSide, z), how: "AI_GO_THIS_CYCLE" };
+        callGo = { active: true, side: ai.aiSide, key: `${ids.zoneId}|${ai.aiSide}|${now}|AI`, startMs: now, stopShown: strategy1StopPrice(ai.aiSide, bars10m[i].close), how: "AI_GO_THIS_CYCLE" };
       }
       const say = (engine, reasons) => { visitRow.saidNo = { engine, reasons: [].concat(reasons).filter(Boolean).slice(0, 6), atUtc: new Date(now).toISOString() }; };
       if (open) { say("ONE_TRADE_AT_A_TIME", [callGo ? "GO_WHILE_A_TRADE_WAS_OPEN" : "A_TRADE_WAS_OPEN"]); continue; }
       const eventDay = eventDayAt(now); // owner Dec 20: no new trades on FOMC / CPI days (backtest rule)
       if (callGo && eventDay) { say("EVENT_DAY", [`NO_TRADE_ON_${eventDay.event}_DAY`, eventDay.sessionDate]); continue; }
+      if (!callGo && ["E6", "E8", "E9", "EVENT_DAY"].includes(visitRow.saidNo?.engine)) continue; // a refused GO stays the visit's answer
       if (!callGo) { say(tradeRule === "CODE" ? "E3" : tradeRule === "AI" ? "E3_AI" : "E3+AI", [`call ${record.call ?? "WAIT"}`, ...(record.reasons ?? [])].map(String)); continue; }
       if (filledKeys.has(callGo.key)) { say("E8", ["GO_ALREADY_FILLED_ONCE"]); continue; }
 
@@ -248,17 +259,17 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       const livePrice = li >= 0 && now - (tSec(mgmt[li]) + barMs) <= barMs ? mgmt[li].close : null;
       const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: now });
       const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: true };
-      const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
-        openTradeDirection: null, killSwitch: false, nowMs: now });
+      const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, strategyTrades: journal,
+        openTradeDirection: null, killSwitch: false, nowMs: now, e4Memory: true });
       if (d6.action === "LIMIT_ALLOW") { say("E6", ["LIMIT_NOT_MODELLED_MARKET_ONLY", `price ${livePrice} past entry area`]); continue; }
       if (d6.action !== "MARKET_ALLOW") { say("E6", d6.reasons); continue; }
-      const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate });
+      const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate, engine3V8: e3For6, nowMs: now });
       if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); continue; }
 
       // ---- Engine 26B + Engine 9 plan ----
       const target = nextZone(callGo.side, z, zones);
       if (!target) { say("E26B", ["NO_NEXT_ZONE_IN_DIRECTION"]); continue; }
-      const stop = callGo.stopShown ?? strategy1Stop(callGo.side, z);
+      const stop = callGo.stopShown; // the planned stop; Engine 8 sets the real one from the fill
       const { geometry, plan } = buildTradePlan({ side: callGo.side, zone: z, targetZone: target, stop, ids, nowMs: now });
       if (!geometry?.geometryReady) { say("E26B", [geometry?.status ?? "NO_GEOMETRY"]); continue; }
       if (!plan?.managementReady) { say("E9", [plan?.planStatus, ...(plan?.blockers ?? [])]); continue; }
@@ -274,15 +285,16 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       const row = {
         tradeId, tradeRule, contract, side: callGo.side, goKey: callGo.key, goHow: callGo.how ?? null, visitId: ids.visitId,
         zone: { low: z.low, high: z.high, midline: z.midline }, targetZone: { low: target.low, high: target.high },
-        entryTimeUtc: fill.time, entryPrice: fill.price, stop, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
+        entryTimeUtc: fill.time, entryPrice: fill.price, stop: fill.ticket.stop.price, contracts: fill.contracts, riskPoints: fill.engine7ActualSizing.riskPoints,
         p1: geometry.target1Price, p2: geometry.target2Price, p1Rule: geometry.target1Rule ?? null,
         engine4Side: e4?.side ?? null, engine22: record.facts?.engine22?.submicro?.wave ?? null, aiSide: ai?.aiSide ?? null,
         aiAtCodeGo: visitRow.engine3Gos.find((g) => g.key === callGo.key)?.aiAtGo ?? null,
-        mgmtBars: barMs === MIN ? "1m" : "5m", approximations: [...fill.approximations, "CHAIN_ON_10M_CLOSES", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
+        mgmtBars: barMs === MIN ? "1m" : "5m", approximations: [...fill.approximations, "CHAIN_ON_5M_CLOSES", ...(barMs === FIVE ? ["5M_MANAGEMENT"] : [])],
         reasons: { engine6: d6.reasons, engine8: fill.reasons }, exits: [], flags: [],
       };
       visitRow.traded = true; visitRow.tradeId = tradeId; visitRow.saidNo = null;
       open = { trade, state: null, mgmt, barMs, row };
+      journal.push({ tradeId, direction: callGo.side, status: "OPEN", openedAt: fill.time, entry: { time: fill.time }, events: [] });
     }
     endVisit(seg.toMs);
     // A trade still open at the end of the contract (the roll, or the window end) is marked at the last close.

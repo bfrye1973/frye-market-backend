@@ -1,4 +1,4 @@
-// Engine 3 v8 — the AI CALLER (docs/engines/ENGINE3.md §00 Layer 2; owner Dec 18 13:12 AZ: "i agree with a lets do that").
+// Engine 3 — the watching AI bot (docs/engines/ENGINE3.md §5; owner Dec 18 13:12 AZ: "i agree with a lets do that").
 // At each 10m picture moment, when Engine 3 v8 says price is at a zone, the AI makes the full call (LONG / SHORT / WAIT) from
 // v8's facts + the chart pictures, choosing only from what the cage allows. SHADOW: saved and shown next to the code's call;
 // it changes nothing in trading. Cost approved by Brian Dec 18 (~$0.04 a read, ~$1–3 a day); caps stop a runaway.
@@ -21,6 +21,7 @@ import { readV8FromSnapshot } from "./engine3V8.js";
 import { callClaude, costUsd } from "./engine3ChartReader.js";
 import { renderPng } from "../logic/engine3/picture/renderPng.js";
 import { esMasterFacts } from "../logic/engine3/v8/ai/esMaster.js";
+import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 
 const ON = new Set(["yes", "true", "on", "1"]);
 export const engine3V8AiEnabled = (env = process.env) => ON.has(String(env?.ENGINE3_V8_AI_ENABLED ?? "").trim().toLowerCase());
@@ -28,17 +29,6 @@ const DOCS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN = 60000;
 const hhmmAz = (ms) => new Date(ms - 7 * 3600e3).toISOString().slice(11, 16).replace(":", "");
-
-/** ES Master readings of the last ~6 days from our own history route. A slow or failed read never stops the call: the bot is told "not read". */
-export async function readEsMasterRows({ env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = 8000 } = {}) {
-  const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 8080}`).replace(/\/+$/, "");
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
-  try {
-    const res = await fetchImpl(`${base}/api/v1/futures/es-master-history?from=${new Date(nowMs - 6 * 86400e3).toISOString()}`, { headers: { accept: "application/json" }, signal: ac.signal });
-    const j = res.ok ? await res.json() : null;
-    return Array.isArray(j?.rows) ? j.rows : [];
-  } catch { return []; } finally { clearTimeout(t); }
-}
 
 /** Is this v8 record one the AI should call on? (at the zone, healthy, fresh for this picture moment) */
 export function shouldCall(record, pictureAsOfMs) {
@@ -94,13 +84,13 @@ export function makeEngine3V8AiCaller({ env = process.env, fetchImpl = globalThi
       const usd = costUsd(model, r.usage);
       st.callsToday += 1; st.usdToday += usd; st.calls += 1; st.lastMs = Date.now() - started; st.lastError = null;
       const check = String(r.text || "").trim() ? checkCall(r.text, choices)
-        : { ok: false, status: "REJECTED", call: "WAIT", side: null, exception: null, read: null, reasons: [r.stopReason === "max_tokens" ? "NO_ANSWER_RAN_OUT_OF_TOKENS" : "NO_ANSWER"] };
+        : { ok: false, status: "REJECTED", call: "WAIT", side: null, read: null, reasons: [r.stopReason === "max_tokens" ? "NO_ANSWER_RAN_OUT_OF_TOKENS" : "NO_ANSWER"] };
       if (!check.ok) st.invalid += 1;
       const codeCall = record.call ?? "WAIT";
       const rec = {
         schema: AI_CALL_SCHEMA, version: AI_CALLER_VERSION, shadow: true, changesTrading: false,
         asOfMs: record.asOfMs, asOf: record.asOf, pictureAsOfMs: pAsOf || null, zone: record.zone, identity: record.identity ?? null, price: record.facts?.price ?? null,
-        esMaster, choices, aiCall: check.call, aiSide: check.side, aiException: check.exception, status: check.status, reasons: check.reasons, read: check.read,
+        esMaster, choices, aiCall: check.call, aiSide: check.side, status: check.status, reasons: check.reasons, read: check.read,
         codeCall, agree: check.call === codeCall, model: r.model, usage: r.usage, usd: Math.round(usd * 10000) / 10000,
         raw: check.ok ? undefined : String(r.text || "").slice(0, 4000),
       };
@@ -135,7 +125,7 @@ export function makeEngine3V8AiRouter({ env = process.env, caller: callerOrGette
     const files = fs.existsSync(dir) ? (await fsp.readdir(dir)).filter((f) => /^\d{4}\.json$/.test(f)).sort() : [];
     const calls = [];
     for (const f of files) { try { calls.push(JSON.parse(await fsp.readFile(path.join(dir, f), "utf8"))); } catch { /* skip a bad file */ } }
-    const slim = calls.map((c) => ({ hhmm: hhmmAz(c.asOfMs), zone: c.zone ? `${c.zone.low}-${c.zone.high}` : null, price: c.price, ai: c.aiCall, exception: c.aiException,
+    const slim = calls.map((c) => ({ hhmm: hhmmAz(c.asOfMs), zone: c.zone ? `${c.zone.low}-${c.zone.high}` : null, price: c.price, ai: c.aiCall,
       code: c.codeCall, agree: c.agree, status: c.status, confidence: c.read?.confidence ?? null, reason: c.read?.reason ?? null }));
     return res.json({ ok: true, date, shadow: true, calls: slim.length, disagree: slim.filter((c) => !c.agree).length, rows: slim });
   });

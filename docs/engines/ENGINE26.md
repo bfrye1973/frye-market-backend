@@ -45,13 +45,10 @@ Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and En
 - OFF: everything as before; the midline view is published as `engine26Location.midlineShadow` and the geometry fields (`midline`, `tradeZone`, `readBand`, `nextZoneUp/Down`) ride on every zone and on `locationAlarm` for Engine 3 to compare.
 - Week replay (Dec 2-7, today's zones): buffer 24 visits / 14 shut-offs; midline bar-end 75 visits / 1 shut-off. With zones every ~60-80 pts the alarm is on ~100% of the time.
 
-## Strategy 1 stop — 11 points past the far edge (owner Dec 21 2026 11:29–11:33)
-
-- **Rule:** stop = **11 points past the FAR drawn edge** of the entry zone (below the low for LONG, above the high for SHORT), rounded outward to the 0.25 tick, never closer than one tick.
-- **Why:** six months of pokes outside the owner's zones — 11 pts survives ~90%. The old 0.25% (~18 pts at ES 7,200) pushed almost every trade to 1 contract under the 40-point rule.
-- **One rule, one place:** `services/core/logic/strategy1/strategy1Stop.js`. Engine 26B (planned stop) and Engine 3 v8 (`go.stopShown`) both call it, so they can't disagree. A test checks they match.
-- **Retired:** the 0.25% rule (Nov 28 #428, re-locked Dec 7 §12) is deleted from the live path. A backtest that compares distances passes its own number.
-- Targets unchanged (P1 = next zone's near drawn edge with the >80-pt rule; P2/P3 = its midline).
+## Strategy 1 stop — 40 points from the entry (Brian Dec 30 2026 14:05)
+- **Rule:** stop = 40 points from the price we got in at. One function: `logic/strategy1/strategy1Stop.js`.
+- **26B plans it** from the planned entry (the entry zone's midline). **Engine 8 sets the real one** from the fill price, on every copy of the plan on the ticket.
+- The zone no longer sets the stop. Replaces 11 points past the far edge (Dec 21) and 0.25% (Nov 28).
 
 ## Visit continuity v2 (`ENGINE26_VISIT_CONTINUITY_V2`, default OFF) — issue #771, Dec 11 2026
 

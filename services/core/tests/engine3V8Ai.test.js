@@ -4,43 +4,45 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { choicesOf, buildUserText } from "../logic/engine3/v8/ai/prompt.js";
+import { choicesOf, buildUserText, SYSTEM_PROMPT } from "../logic/engine3/v8/ai/prompt.js";
 import { checkCall } from "../logic/engine3/v8/ai/parseCall.js";
 import { esMasterFacts, esMasterLines } from "../logic/engine3/v8/ai/esMaster.js";
-import { makeEngine3V8AiCaller, shouldCall, readEsMasterRows } from "../routes/engine3V8Ai.js";
+import { makeEngine3V8AiCaller, shouldCall } from "../routes/engine3V8Ai.js";
+import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 
 const NOW = Date.UTC(2026, 11, 18, 20, 0);
 const RECORD = {
-  schema: "engine3.v8.record.v1", asOfMs: NOW, asOf: new Date(NOW).toISOString(), healthy: true, call: "WAIT", reasons: ["NO_SIDE_HAS_TAKEN_THE_MIDLINE"],
-  zone: { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38, id: "z" }, allowedCalls: ["WAIT"], identity: { zoneId: "z" },
-  cage: { aiExceptionCalls: ["LONG_HOLDING_ABOVE_ZONE"], locks: [{ name: "AT_THE_ZONE", pass: true }, { name: "LOCATION", side: "SHORT", pass: false }] },
-  facts: { price: 7374, engine22: { submicro: { wave: "W3", direction: "UP", status: "DEVELOPING", levels: [{ ratio: 1.618, price: 7400 }] } },
-    activeMove: { value: "UP", phase: "RUNNING", state: "RUNNING_UP" }, trend: { len: 10, ema: 7349, last1hClose: 7374, side: "ABOVE" },
-    zoneRead: { owner: null, negotiating: false, half: "TOP", priceVsMidline: 19.75, arrivedFrom: "BELOW_MIDLINE" },
-    last10m: [{ start: "2026-12-18T19:50:00.000Z", open: 7370, high: 7376, low: 7369, close: 7374 }], events: [] },
+  schema: "engine3.v8.record.v1", asOfMs: NOW, asOf: new Date(NOW).toISOString(), healthy: true, call: "WAIT", reasons: ["no LONG yet"],
+  zone: { low: 7335.25, high: 7373.25, midline: 7354.25, width: 38, id: "z" }, allowedCalls: ["WAIT", "LONG"], identity: { zoneId: "z" },
+  cage: { locks: [{ rule: 1, name: "AT_THE_ZONE", side: "LONG", pass: true }, { rule: 2, name: "RIGHT_SIDE_OF_MIDLINE", side: "SHORT", pass: false }] },
+  facts: { price: 7366, esMasterLine: { ok: true, color: "YELLOW", reading: 55 }, ema10m: 7360, engine22: { submicro: { wave: "W3", direction: "UP", status: "DEVELOPING", levels: [{ ratio: 1.618, price: 7400 }] } },
+    trend: { len: 10, ema: 7349, last1hClose: 7366, side: "ABOVE", blocks: null }, negotiating: false, half: "ABOVE_MIDLINE", priceVsMidline: 11.75, afterTrade: { detail: "no closed trade" },
+    last10m: [{ start: "2026-12-18T19:50:00.000Z", open: 7360, high: 7367, low: 7359, close: 7366 }] },
 };
 
-test("choices = the cage's allowed calls + its exception calls (WAIT always)", () => {
-  assert.deepEqual(choicesOf(RECORD), ["WAIT", "LONG_HOLDING_ABOVE_ZONE"]);
+test("choices = exactly the sides the rules allow, and WAIT", () => {
+  assert.deepEqual(choicesOf(RECORD), ["WAIT", "LONG"]);
   assert.deepEqual(choicesOf({}), ["WAIT"]);
 });
 
-test("facts text: Engine 22 first, then the zone, then the candles; shows the choices and the code's call", () => {
-  const t = buildUserText({ record: RECORD, examples: "Case 003 …" });
-  assert.ok(t.indexOf("1) ENGINE 22 SUBMICRO") < t.indexOf("2) THE ZONE"));
-  assert.ok(t.indexOf("2) THE ZONE") < t.indexOf("3) LAST COMPLETED 10m CANDLES"));
-  assert.ok(t.includes("CHOICES: WAIT, LONG_HOLDING_ABOVE_ZONE"));
-  assert.ok(t.includes("THE CODE CALLER SAYS: WAIT"));
-  assert.ok(t.includes("Case 003"));
+test("facts text: the line first, then Engine 22, the zone, the candles; shows the choices and what the rules say", () => {
+  const t = buildUserText({ record: RECORD, examples: "Case 003 …" }), at = (x) => { assert.ok(t.includes(x), x); return t.indexOf(x); };
+  assert.ok(at("0) ES MASTER LINE, 30-minute: YELLOW (55)") < at("1) ENGINE 22") && at("1) ENGINE 22") < at("2) THE ZONE") && at("2) THE ZONE") < at("3) LAST COMPLETED 10m CANDLES"));
+  at("CHOICES: WAIT, LONG"); at("THE RULES SAY: WAIT. Not met: SHORT RIGHT_SIDE_OF_MIDLINE"); at("Case 003"); at("11.75 pts above the midline");
+  assert.doesNotMatch(t, /undefined|NaN/);
 });
 
-test("check: a call outside the choices becomes WAIT (the AI can never break the cage)", () => {
-  const ok = checkCall('{"call":"LONG_HOLDING_ABOVE_ZONE","reason":"buyers holding","confidence":"HIGH"}', choicesOf(RECORD));
-  assert.equal(ok.status, "OK"); assert.equal(ok.call, "LONG"); assert.equal(ok.exception, "LONG_HOLDING_ABOVE_ZONE");
-  const bad = checkCall('{"call":"SHORT","reason":"top of zone"}', choicesOf(RECORD));
-  assert.equal(bad.status, "INVALID_CHOICE"); assert.equal(bad.call, "WAIT");
+test("the instructions carry Brian's rules and none of the removed ones", () => {
+  for (const x of [/YELLOW/, /SHORT only when it closed below the midline/, /10 EMA/, /Submicro is going/]) assert.match(SYSTEM_PROMPT, x);
+  assert.doesNotMatch(SYSTEM_PROMPT, /HOLDING_(ABOVE|BELOW)_ZONE|next 5m|full body|11 points|room/i);
+});
+
+test("check: a call outside the choices becomes WAIT (the bot can never break the rules)", () => {
+  const ok = checkCall('{"call":"LONG","reason":"buyers holding","confidence":"HIGH"}', choicesOf(RECORD));
+  assert.deepEqual([ok.status, ok.call, ok.side], ["OK", "LONG", "LONG"]);
+  for (const c of ["SHORT", "LONG_HOLDING_ABOVE_ZONE"]) { const bad = checkCall(`{"call":"${c}","reason":"x"}`, choicesOf(RECORD)); assert.deepEqual([bad.status, bad.call], ["INVALID_CHOICE", "WAIT"]); }
   const junk = checkCall("I think we should buy", choicesOf(RECORD));
-  assert.equal(junk.status, "REJECTED"); assert.equal(junk.call, "WAIT");
+  assert.deepEqual([junk.status, junk.call], ["REJECTED", "WAIT"]);
 });
 
 test("shouldCall: only at a zone, healthy, and for this picture moment", () => {
@@ -56,12 +58,11 @@ test("caller: off by default; with a fake API it saves the AI call next to the c
   const off = makeEngine3V8AiCaller({ env: {}, readRecord: () => RECORD });
   assert.equal(await off.onPicture({ pics: { asOfMs: NOW, views: {} } }), null);
   let calls = 0;
-  const fetchImpl = async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: '{"call":"LONG_HOLDING_ABOVE_ZONE","reason":"Submicro W3 up, buyers hold above the zone top","confidence":"MEDIUM"}' }], usage: { input_tokens: 8000, output_tokens: 1500 }, model: "claude-sonnet-5-5" }) }; };
+  const fetchImpl = async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: '{"call":"LONG","reason":"Submicro W3 up, buyers hold above the midline","confidence":"MEDIUM"}' }], usage: { input_tokens: 8000, output_tokens: 1500 }, model: "claude-sonnet-5-5" }) }; };
   const env = { ENGINE3_V8_AI_ENABLED: "yes", ENGINE3_V8_ENABLED: "yes", ANTHROPIC_API_KEY: "test", ENGINE3_V8_DIR: dir, ENGINE3_V8_AI_MAX_PER_DAY: "1" };
   const c = makeEngine3V8AiCaller({ env, fetchImpl, readRecord: () => RECORD, readDocs: () => ({ examples: "", lessons: "" }), log: () => {}, readEsMaster: async () => [], esMasterRetryMs: 1 });
   const r = await c.onPicture({ pics: { asOfMs: NOW, views: {} } });
   assert.equal(r.aiCall, "LONG");
-  assert.equal(r.aiException, "LONG_HOLDING_ABOVE_ZONE");
   assert.equal(r.codeCall, "WAIT");
   assert.equal(r.agree, false);
   assert.equal(r.shadow, true);

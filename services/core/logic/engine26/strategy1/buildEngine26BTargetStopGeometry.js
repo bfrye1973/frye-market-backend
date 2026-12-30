@@ -1,14 +1,14 @@
 import {
   strategy1StopPrice,
-  STRATEGY1_STOP_POINTS_PAST_EDGE,
+  STRATEGY1_STOP_POINTS,
   STRATEGY1_STOP_RULE,
 } from "../../strategy1/strategy1Stop.js";
 
 const DEFAULT_TICK_SIZE = 0.25;
 
 // Strategy 1 protective stop: the shared rule in logic/strategy1/strategy1Stop.js
-// (owner Dec 21 2026: 11 points past the far drawn edge, rounded outward to the tick).
-// Engine 3 v8 shows the same stop with every GO. The 0.25% rule (Nov 28) is retired.
+// (Brian Dec 30 2026: 40 points from the entry). Here it is the PLANNED stop, from the planned entry
+// (the zone's midline). Engine 8 sets the real one from the fill price.
 
 function toNum(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -141,7 +141,7 @@ export function buildEngine26BTargetStopGeometry({
     };
   }
 
-  const locationInvalidationBoundary = strategy1StopPrice(dir, entry, {
+  const locationInvalidationBoundary = strategy1StopPrice(dir, roundToTick(entry.midline, tickSize), {
     tick: toNum(tickSize) ?? DEFAULT_TICK_SIZE,
   });
 
@@ -179,7 +179,7 @@ export function buildEngine26BTargetStopGeometry({
     target2Price,
     target3Price: target2Price,
     tickSize,
-    stopPointsPastEdge: STRATEGY1_STOP_POINTS_PAST_EDGE,
+    stopPointsFromEntry: STRATEGY1_STOP_POINTS,
     targetSelectionRule:
       dir === "LONG"
         ? "NEAREST_APPROVED_NEGOTIATED_ZONE_COMPLETELY_ABOVE_ENTRY"

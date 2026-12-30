@@ -15,8 +15,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { replayEngine3V8Step } from "../logic/engine3/v8/replay.js";
-import { strategy1Stop, nextZone } from "../logic/engine3/v8/decide.js";
+import { replayEngine3V8Step, lineForReplay } from "../logic/engine3/v8/replay.js";
+import { nextZone } from "../logic/engine3/v8/rules.js";
+import { strategy1StopPrice } from "../logic/strategy1/strategy1Stop.js";
+import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 import { buildHindsightHistoryV1 } from "../logic/engine22/backtest/buildHindsightHistoryV1.js";
 import { SYSTEM_PROMPT, buildUserText, choicesOf, trimDoc, AI_CALLER_VERSION } from "../logic/engine3/v8/ai/prompt.js";
 import { checkCall } from "../logic/engine3/v8/ai/parseCall.js";
@@ -111,9 +113,8 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
   const examples = trimDoc(rd("EXAMPLES.md")), lessons = trimDoc(rd("LESSONS.md"));
 
   // pass 1: the code, every 10m close in the window
-  // A GO now forms at the 5m close after a 10m close (owner Dec 21, §00 4c). This job steps at 10m closes without 5m candles, so it
-  // would report zero GOs. It stops instead of publishing that. Engine 20's harness is the one to move to 5m steps.
-  if (!argv.includes("--allow-10m-steps")) throw new Error("ENGINE3_V8_BACKTEST_NEEDS_5M_STEPS: no GO can form at 10m closes since v8.5");
+  const rows = await readEsMasterRows({ env, fromMs: FROM - 6 * 86400e3, timeoutMs: 60000 });
+  if (!rows.length) throw new Error("ES_MASTER_HISTORY_NOT_READ: without the line no call can form");
   const cycles = [];
   for (const contract of ["ESZ6", "ESH7"]) {
     const s = S[contract]; let state = null;
@@ -124,7 +125,7 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
       const zv = zonesAt(now);
       const shift = contract === "ESZ6" && h7Close.has(now) ? r2(h7Close.get(now) - s.b10[i].close) : 0;
       const line = shiftRead(e22At(now), shift);
-      const { record, nextState } = replayEngine3V8Step({ state, bars10m: s.b10.slice(Math.max(0, i - 399), i + 1), zones: zv.zones, engine22Line: line, contract, nowMs: now });
+      const { record, nextState } = replayEngine3V8Step({ state, bars10m: s.b10.slice(Math.max(0, i - 399), i + 1), zones: zv.zones, engine22Line: line, line: lineForReplay(rows, s.b10.slice(Math.max(0, i - 299), i + 1), now, 0), contract, nowMs: now });
       state = nextState;
       if (record) cycles.push({ contract, i, now, record, zones: zv.zones, zonesVersion: zv.sha, shift });
     }
@@ -168,8 +169,8 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
             catch (e) { const m = String(e?.message || e); if (attempt >= 3 || !/HTTP_(429|5\d\d)|abort/i.test(m)) throw e; await new Promise((ok) => setTimeout(ok, 15000 * (attempt + 1))); }
           }
           const cost = costUsd(model, r.usage); usd += cost; calls++;
-          const chk = String(r.text || "").trim() ? checkCall(r.text, choices) : { ok: false, call: "WAIT", side: null, exception: null, read: null, reasons: ["NO_ANSWER"] };
-          c.ai = { version: AI_CALLER_VERSION, model: r.model, choices, aiCall: chk.call, aiSide: chk.side, aiException: chk.exception, ok: chk.ok, reasons: chk.reasons,
+          const chk = String(r.text || "").trim() ? checkCall(r.text, choices) : { ok: false, call: "WAIT", side: null, read: null, reasons: ["NO_ANSWER"] };
+          c.ai = { version: AI_CALLER_VERSION, model: r.model, choices, aiCall: chk.call, aiSide: chk.side, ok: chk.ok, reasons: chk.reasons,
             confidence: chk.read?.confidence ?? null, reason: chk.read?.reason ?? null, usd: Math.round(cost * 10000) / 10000 };
           fs.writeFileSync(f, JSON.stringify(c.ai));
         } catch (e) {
@@ -192,7 +193,7 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
     const out = []; let busyUntil = 0;
     for (const c of cycles) {
       const side = pick(c); if (!side || c.now < busyUntil) continue;
-      const s = S[c.contract], z = c.record.zone, stop = strategy1Stop(side, z), nz = nextZone(side, z, c.zones);
+      const s = S[c.contract], z = c.record.zone, stop = strategy1StopPrice(side, s.b10[c.i].close), nz = nextZone(side, z, c.zones);
       const p1 = nz ? (side === "LONG" ? nz.low : nz.high) : null, entry = s.b10[c.i].close;
       const ft = firstTouch(s.b10, c.i, side, stop, p1);
       busyUntil = ft.atMs ?? Infinity;

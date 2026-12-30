@@ -14,7 +14,7 @@ Coordination thread: #986. Project docs: `claude/ENGINE20_BACKTESTING_PASSOVER_2
 6. **Print the limits** with every result (list below).
 
 ## The chain (`services/core/logic/engine20/chain.js`)
-The chain is evaluated on every completed 10m close. Engine 4 is stepped through every 5m close in between.
+The chain is evaluated on every completed 5m close, with the 30-minute ES Master line (no history = no trade), the replay's own trades and Engine 4's 60-minute memory, as live (Dec 30).
 
 | Step | Engine function | What the harness supplies (Engine 26 / journal / clock roles) |
 |---|---|---|
@@ -42,7 +42,7 @@ The chain is evaluated on every completed 10m close. Engine 4 is stepped through
 - **AI answers:** read from `/var/data/replay/engine3/v8/backtest/ai-cache/`, made once by `jobs/engine3V8Backtest.js --ai --max-usd <owner cap>`. Engine 20 never calls the AI.
 
 ## Limits printed with every run
-- The chain runs on 10m closes. Live runs every ~3 min, so a live fill can come up to ~7 min earlier.
+- The chain runs on 5m closes. Live runs every ~3 min.
 - Market orders only: price past the entry area means no order (limits are not modelled).
 - Ironbeam and owner manual exits are not simulated.
 - A bar touching both the stop and a target counts as stop first.

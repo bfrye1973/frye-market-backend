@@ -25,7 +25,7 @@ const ticket = (k, stop, extra = {}) => ({
   entry: { price: 990 }, stop: { price: stop }, engine7: { dollarsPerPoint: 5, finalContracts: 3, estimatedTotalRiskDollars: 600 },
   engine7FinalContracts: 3, estimatedTotalRiskDollars: 600,
   officialTargets: targets3(), threeBlockManagement: { enabled: true, totalContracts: 3, blocks: blocks3() }, blocks: blocks3(),
-  engine9OfficialManagementPlan: { planId: "E9P-X", officialTargets: targets3(), threeBlockManagement: { enabled: true, totalContracts: 3, blocks: blocks3() } },
+  engine9OfficialManagementPlan: { planId: "E9P-X", officialStopPrice: stop, officialTargets: targets3(), threeBlockManagement: { enabled: true, totalContracts: 3, blocks: blocks3() } },
   ...extra,
 });
 
@@ -71,43 +71,18 @@ test("real entry: risk exactly 40.00 from the market fill -> 3 contracts, 3 bloc
   });
 });
 
-test("real entry: risk 40.25 from the market fill -> 1 contract with a P1-only plan (planned midline risk was only 30.25)", async () => {
+test("the stop is set from the real fill: a plan with another stop still gets 40.00 points and 3 contracts, everywhere it is written", async () => {
   await withPaper(true, async ({ paper, orders, ledger, journal }) => {
-    const r = await paper.executeTradeTicket(ticket("R40-B", 1040.25));
-    assert.equal(r.ok, true, JSON.stringify(r));
-    const o = orders().find((x) => x.idempotencyKey === "R40-B") ?? orders().at(-1);
-    assert.equal(qtyOf(o), 1);
-    const e = ledger()["R40-B"];
-    assert.equal(e.filledQty, 1);
-    assert.equal(e.blocks.length, 1);
-    assert.equal(e.blocks[0].targetId, "T1");
-    assert.equal(e.blocks[0].afterExitAction, "CLOSE_REMAINDER");
-    assert.equal(e.marketEntry.stopDistancePointsFromFill, 40.25);
-    // the journal trade (what the trade manager manages) has 1 contract and a P1-only plan
-    const trade = journal().find((x) => x?.entry?.price === 1000 && Number(x?.qty?.originalQty) === 1);
-    assert.ok(trade, "journal trade with 1 contract");
-    assert.equal(trade.openingPlan.threeBlockManagement.blocks.length, 1);
-    assert.equal(trade.openingPlan.threeBlockManagement.blocks[0].targetId, "T1");
-    // Engine 10 risk basis = Engine 7's ACTUAL risk at the real entry (#987), not planned risk rescaled.
-    // 40.25 pts x $5 = $201.25 gross; + $2.50 est. slippage + $1.50 commission = $205.25 estimated.
-    // (Before #987 this test expected 200 = the planned 600 / 3, which understated the real risk.)
-    const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
-    const frozen = rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars;
-    assert.equal(frozen, 205.25, "actual 1-contract risk at the fill: " + JSON.stringify(rb));
-    assert.equal(rb.rawRiskPerContract, 201.25);
-    assert.equal(rb.engine7FinalContracts, 1);
-    // The persisted ACTUAL record on the saved order (the ledger's delivery copy is cleared once the
-    // journal completes, by design), plus the journal's risk basis checked above (#987 finding 3).
-    for (const a of [o.engine7ActualSizing]) {
-      assert.ok(a, "persisted engine7ActualSizing");
-      assert.equal(a.basis, "ACTUAL");
-      assert.equal(a.rule, "RISK40");
-      assert.equal(a.entryPrice, 1000);
-      assert.equal(a.stopPrice, 1040.25);
-      assert.equal(a.riskPoints, 40.25);
-      assert.equal(a.contracts, 1);
-      assert.equal(a.totalRiskGross, 201.25);
-      assert.equal(a.totalRiskEstimated, 205.25);
+    for (const [key, planned] of [["R40-B", 1040.25], ["R40-B2", 1021], ["R40-B3", 990]]) {
+      const r = await paper.executeTradeTicket(ticket(key, planned));
+      assert.equal(r.ok, true, JSON.stringify(r));
+      const o = orders().find((x) => x.idempotencyKey === key), e = ledger()[key], a = o.engine7ActualSizing;
+      assert.equal(qtyOf(o), 3); assert.equal(e.filledQty, 3);
+      assert.deepEqual([a.basis, a.entryPrice, a.stopPrice, a.riskPoints, a.contracts, a.totalRiskGross], ["ACTUAL", 1000, 1040, 40, 3, 600]);
+      const trade = journal().find((x) => JSON.stringify(x).includes(`"${key}"`));
+      assert.ok(trade, "journal trade");
+      assert.equal(trade.openingPlan.officialStopPrice, 1040, "what Engine 9 manages");
+      assert.equal(trade.openingPlan.threeBlockManagement.blocks.length, 3);
     }
   });
 });
@@ -126,13 +101,13 @@ test("limit order: risk is measured from the limit price, not the market", async
   delete process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED;
 });
 
-test("a ticket without Engine 9's plan and risk > 40 is refused (never 1 contract on a 3-block plan)", async () => {
+test("a ticket without Engine 9's plan is refused", async () => {
   await withPaper(true, async ({ paper }) => {
     const t = ticket("R40-N", 1045);
     delete t.threeBlockManagement; delete t.blocks; delete t.engine9OfficialManagementPlan;
     const r = await paper.executeTradeTicket(t);
     assert.equal(r.ok, false);
-    assert.equal(r.reason, "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN");
+    assert.equal(r.reason, "RISK40_NEEDS_ENGINE9_PLAN");
   });
 });
 
@@ -178,23 +153,15 @@ const longTicket = (k, stop, extra = {}) => ticket(k, stop, {
   ...extra,
 });
 
-test("LONG market entry: 40.00 -> 3, 40.25 -> 1 with P1-only plan; ACTUAL record persisted", async () => {
+test("LONG market entry: stop 40 points below the fill, 3 contracts, whatever was planned", async () => {
   await withPaper(true, async ({ paper, orders }) => {
-    const r3 = await paper.executeTradeTicket(longTicket("R40-LONG3", 960));
-    assert.equal(r3.ok, true, JSON.stringify(r3));
-    const o3 = orders().find((x) => x.idempotencyKey === "R40-LONG3");
-    assert.equal(qtyOf(o3), 3);
-    assert.equal(o3.engine7ActualSizing.riskPoints, 40);
-    assert.equal(o3.engine7ActualSizing.direction, "LONG");
-
-    const r1 = await paper.executeTradeTicket(longTicket("R40-LONG1", 959.75));
-    assert.equal(r1.ok, true, JSON.stringify(r1));
-    const o1 = orders().find((x) => x.idempotencyKey === "R40-LONG1");
-    assert.equal(qtyOf(o1), 1);
-    assert.equal(o1.blocks.length, 1);
-    assert.equal(o1.blocks[0].targetId, "T1");
-    assert.equal(o1.engine7ActualSizing.contracts, 1);
-    assert.equal(o1.engine7ActualSizing.totalRiskGross, 201.25);
+    for (const [key, planned] of [["R40-LONG3", 960], ["R40-LONG1", 959.75]]) {
+      const r = await paper.executeTradeTicket(longTicket(key, planned));
+      assert.equal(r.ok, true, JSON.stringify(r));
+      const o = orders().find((x) => x.idempotencyKey === key), a = o.engine7ActualSizing;
+      assert.equal(qtyOf(o), 3);
+      assert.deepEqual([a.direction, a.stopPrice, a.riskPoints], ["LONG", 960, 40]);
+    }
   });
 });
 
@@ -212,19 +179,11 @@ test("LONG limit entry: risk measured from the limit price (995 -> stop 955 = 40
   delete process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED;
 });
 
-test("no valid stop at the real entry (stop on the wrong side of the fill) -> no fill", async () => {
-  await withPaper(true, async ({ paper }) => {
-    const r = await paper.executeTradeTicket(ticket("R40-C", 990));
-    assert.equal(r.ok, false);
-    assert.equal(r.reason, "RISK40_NO_VALID_STOP_AT_ENTRY");
-  });
-});
-
-test("switch OFF: unchanged — 3 contracts even at 60 pts real risk", async () => {
-  await withPaper(false, async ({ paper, orders }) => {
+test("size switch OFF: 3 contracts, and the stop is still 40 points from the fill", async () => {
+  await withPaper(false, async ({ paper, orders, journal }) => {
     const r = await paper.executeTradeTicket(ticket("R40-D", 1060));
     assert.equal(r.ok, true, JSON.stringify(r));
-    const o = orders().find((x) => x.idempotencyKey === "R40-D") ?? orders().at(-1);
-    assert.equal(qtyOf(o), 3);
+    assert.equal(qtyOf(orders().find((x) => x.idempotencyKey === "R40-D")), 3);
+    assert.equal(journal().find((x) => JSON.stringify(x).includes('"R40-D"')).openingPlan.officialStopPrice, 1040);
   });
 });

@@ -1,6 +1,6 @@
 // Engine 3 v8 routes (read only). GET /api/v1/engine3/v8/latest — the latest record from the strategy snapshot;
 // GET /api/v1/engine3/v8/day?date=YYYY-MM-DD — that day's change log; GET /api/v1/engine3/v8/ledger — the GO ledger.
-// Shadow: nothing here changes trading.
+// Read only: nothing here changes trading. The record itself is what Engine 6 trades PAPER from.
 import express from "express";
 import fs from "node:fs";
 import { DEFAULT_SNAPSHOT_FILE } from "./traderView.js";
@@ -20,7 +20,7 @@ export function readV8FromSnapshot(file = DEFAULT_SNAPSHOT_FILE) {
 
 export function makeEngine3V8Router({ env = process.env, snapshotFile = DEFAULT_SNAPSHOT_FILE } = {}) {
   const router = express.Router();
-  const sw = () => ({ enabled: engine3V8Enabled(env), shadow: true });
+  const sw = () => ({ enabled: engine3V8Enabled(env), mode: "PAPER_VIA_ENGINE6" });
   router.get("/engine3/v8/latest", (req, res) => {
     if (!engine3V8Enabled(env)) return res.json({ ok: true, ...sw(), note: "Engine 3 v8 is off (ENGINE3_V8_ENABLED)." });
     return res.json({ ...readV8FromSnapshot(snapshotFile), ...sw() });

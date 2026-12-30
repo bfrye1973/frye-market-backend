@@ -74,9 +74,10 @@ export function oneBlock(p1) {
  * @param {function} [o.onLifecycle]  (body) => reply for the Engine 8 lifecycle route (default ok)
  * @param {object} [o.paperFiles]    { "engine9/x.json": object } seeded under ENGINE8_PAPER_DATA_DIR
  * @param {string} [o.feedContract]  the contract the mock route serves for ES (default ESH99)
+ * @param {object[]} [o.esMasterRows] ES Master history rows [{ time (sec), master }] (default none = the line is not known)
  * @returns {{code:number, parsed:object|null, out:string, err:string, posts:object[], paperFiles:object}}
  */
-export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {}, job = JOB, onLifecycle = null, feedContract = "ESH99", preloadExtra = "" }) {
+export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {}, job = JOB, onLifecycle = null, feedContract = "ESH99", preloadExtra = "", esMasterRows = [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e9-life-"));
   const paperDir = path.join(dir, "paper");
   for (const [rel, value] of Object.entries(paperFiles)) {
@@ -114,6 +115,7 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
         const reply = onLifecycle ? onLifecycle(b) : null;
         return res.end(JSON.stringify(reply ?? { ok: true, remainingQty: b.remainingQuantity, journalRemainingQty: b.remainingQuantity }));
       }
+      if (req.url.startsWith("/api/v1/futures/es-master-history")) return res.end(JSON.stringify({ ok: true, rows: esMasterRows }));
       res.statusCode = 404;
       res.end("{}");
     });

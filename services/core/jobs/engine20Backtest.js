@@ -27,6 +27,7 @@ import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
 import { sessionDateAz } from "../logic/barArchive/esBarArchive.js";
 import { isExpectedGap } from "./engine9ManageTradesV2.js";
 import { V8_VERSION } from "../logic/engine3/v8/config.js";
+import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
 import { ENGINE4_V8_VERSION } from "../logic/engine4/v8/engine4V8Config.js";
 import { ENGINE6_V2_VERSION } from "../logic/engine6/v2/engine6V2.js";
 import { REPLAY_FILL_VERSION } from "../logic/trading/engine8ReplayFill.js";
@@ -44,7 +45,7 @@ const asSec = (b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, cl
 
 export const ENGINE20_RUN_SCHEMA = "engine20.backtest.run.v1";
 export const LIMITS = Object.freeze([
-  "Replay, not live: the chain runs on completed 10m closes (live runs every ~3 min), so a live fill can come up to ~7 min earlier.",
+  "Replay, not live: the chain runs on completed 5m closes; live runs every ~3 min.",
   "Engine 22 = hindsight wave labels (owner wave points, #997); a point counts only after its confirmation close.",
   "Active Move rule is off (owner Dec 20); no Engine 29 input.",
   "Market orders only; a GO with price past the entry area places no order (no limits modelled).",
@@ -95,7 +96,7 @@ export function oneMinuteFrom(bars1m, fromMs, toMs) {
 
 function gitSha() { try { return process.env.RENDER_GIT_COMMIT || execSync("git rev-parse HEAD", { cwd: HERE, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return null; } }
 
-export async function runEngine20Backtest({ argv = process.argv.slice(2), log = console.log, load = loadBars } = {}) {
+export async function runEngine20Backtest({ argv = process.argv.slice(2), log = console.log, load = loadBars, loadRows = readEsMasterRows } = {}) {
   const fromAz = arg(argv, "--from", "2026-10-20"), toAz = arg(argv, "--to", "2026-12-18");
   const ruleArg = String(arg(argv, "--rule", "ALL")).toUpperCase();
   const rules = ruleArg === "ALL" ? [...TRADE_RULES] : [ruleArg];
@@ -131,7 +132,8 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const e22Raw = (ms) => { let lo = 0, hi = e22.length - 1, a = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (e22[m].ms <= ms) { a = e22[m].l; lo = m + 1; } else hi = m - 1; } return a; };
   const h7Close = new Map(to10(h10).map((b) => [b.closeTimeMs, b.close]));
   const z6Close = new Map(to10(z10).map((b) => [b.closeTimeMs, b.close]));
-  const e22At = (ms, contract) => contract === "ESZ6" && h7Close.has(ms) && z6Close.has(ms) ? shiftRead(e22Raw(ms), r2(h7Close.get(ms) - z6Close.get(ms))) : e22Raw(ms);
+  const e22At = (ms, contract) => { const t = Math.floor(ms / (10 * MIN)) * 10 * MIN; // the last 10m close (the chain steps at 5m closes)
+    return contract === "ESZ6" && h7Close.has(t) && z6Close.has(t) ? shiftRead(e22Raw(ms), r2(h7Close.get(t) - z6Close.get(t))) : e22Raw(ms); };
 
   // ---- zones as drawn that day ----
   const zh = JSON.parse(fs.readFileSync(path.join(HERE, "..", "data", "engine3", "backtest", "zones-history-20261220.json"), "utf8")).versions;
@@ -168,10 +170,14 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const skipEventDays = !argv.includes("--trade-event-days");
   const eventDayAt = skipEventDays ? eventDayLookup(eventDoc.days, (ms) => sessionDateAz(ms / 1000)) : () => null;
 
+  // ---- the 30-minute ES Master line (Brian Dec 30: Strategy 1 trades only while it is yellow) ----
+  const esMasterRows = await loadRows({ fromMs: FROM - 6 * 86400e3, timeoutMs: 60000 });
+  if (!esMasterRows.length) throw new Error("ES_MASTER_HISTORY_NOT_READ: without the line Strategy 1 takes no trade");
+
   const results = {};
   for (const rule of rules) {
     log(`[engine20] running trade rule ${rule}…`);
-    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, aiAt, tradeRule: rule, isExpectedGap, eventDayAt });
+    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, esMasterRows, aiAt, tradeRule: rule, isExpectedGap, eventDayAt });
     const testTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) < HOLD_OUT_FROM);
     const holdTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) >= HOLD_OUT_FROM);
     const testVisits = out.visits.filter((v) => Date.parse(v.startUtc) < HOLD_OUT_FROM);

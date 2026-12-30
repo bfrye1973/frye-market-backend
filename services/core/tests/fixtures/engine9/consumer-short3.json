@@ -690,11 +690,11 @@
       "source": "Paper journal (Engine 10)",
       "stop": {
         "floor": null,
-        "plainEnglish": "Initial stop 1,030.00. Moves to the 50% profit lock after P1.",
-        "price": 1030,
+        "plainEnglish": "Initial stop 1,040.00. Moves to the 50% profit lock after P1.",
+        "price": 1040,
         "rule": "INITIAL_STOP"
       },
-      "stopRiskPoints": 30,
+      "stopRiskPoints": 40,
       "targets": [
         {
           "id": "T1",
@@ -724,12 +724,12 @@
         "entryMs": "<volatile>",
         "entryPrice": 1000,
         "entrySec": "<volatile>",
-        "officialStop": 1030,
+        "officialStop": 1040,
         "openingPlan": {
           "engine9PlanStatus": "OFFICIAL_PLAN_READY",
           "officialEntryPrice": 1000,
-          "officialStopDistancePoints": 30,
-          "officialStopPrice": 1030,
+          "officialStopDistancePoints": 40,
+          "officialStopPrice": 1040,
           "officialTargets": [
             {
               "allocationPct": 33,
@@ -861,8 +861,8 @@
         "priceSource": "ES_1M_LAST_CLOSED_BAR_CLOSE",
         "requestedOrderType": "LIMIT",
         "riskDollarsAtFill": null,
-        "stopDistancePointsFromFill": 30,
-        "stopPrice": 1030
+        "stopDistancePointsFromFill": 40,
+        "stopPrice": 1040
       },
       "orderId": "<volatile>",
       "orderType": "MARKET",
@@ -922,8 +922,8 @@
     "openingPlan": {
       "engine9PlanStatus": "OFFICIAL_PLAN_READY",
       "officialEntryPrice": 1000,
-      "officialStopDistancePoints": 30,
-      "officialStopPrice": 1030,
+      "officialStopDistancePoints": 40,
+      "officialStopPrice": 1040,
       "officialTargets": [
         {
           "allocationPct": 33,
@@ -1056,7 +1056,7 @@
       "estimatedSlippageRiskPerContract": null,
       "estimatedTotalRiskDollars": null,
       "frozenOpeningRiskDollars": null,
-      "officialStopDistancePoints": 30,
+      "officialStopDistancePoints": 40,
       "permissionAdjustedRiskBudget": null,
       "rawRiskPerContract": null,
       "riskBudgetDollars": null

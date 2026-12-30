@@ -15,7 +15,8 @@ import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {readSubmicroLevels} from "../logic/engine29/v2/readSubmicroLevels.js";
 import {readMicroCard} from "../logic/engine3/v8/ai/microCard.js";
 import {applyCountGateV1} from "../logic/engine22/gate/countGateV1.js";
-import {cage, wave5AtTarget} from "../logic/engine3/v8/decide.js";
+import {cage} from "../logic/engine3/v8/decide.js";
+import {wave5AtTarget} from "../logic/engine3/v8/stayOut.js";
 import {engine22ForV8} from "../logic/engine3/v8/runEngine3V8.js";
 
 const A = loadOwnerAnchors(), K = 63.75, S = x => x - K;
@@ -190,13 +191,12 @@ test("Engine 3 v8 cage on the new cards: Submicro W3 (not W5) -> no end-of-wave-
   assert.deepEqual([e22.countKilled, e22.submicro.wave, e22.submicro.direction], [false, "W3", "UP"]);
   assert.equal(wave5AtTarget(e22).atTarget, false);
   const z = {low: 7480, high: 7500, midline: 7490, width: 20, id: "TEST"};
-  const run = eng => cage({z, price: 7488, atZone: true, healthy: true, activeMove: null, ema: 7480,
-    trend: {ok: true, side: "ABOVE", blocks: null, len: 10, ema: 7470, last1hClose: 7488}, engine22: eng, now: t});
+  const run = eng => cage({z, bar: {close: 7488}, ema: 7480, line: {ok: true, color: "YELLOW", reading: 55},
+    trend: {ok: true, side: "ABOVE", blocks: null, len: 10, ema: 7470, last1hClose: 7488}, engine22: eng});
   const lock = (res, name, side) => res.locks.find(l => l.name === name && l.side === side)?.pass;
   const out = run(e22);
   for (const side of ["LONG", "SHORT"]) {
     assert.equal(lock(out, "NOT_AT_END_OF_WAVE5", side), true, side);
-    assert.equal(lock(out, "WAVE5_NEEDS_1H_TURN", side), true, side);
   }
   // control: the real cage does lock when Submicro is W5 UP with its 1.0 box touched (the 11:50 count) -> the test can see a lock
   const w5 = {...e22, submicro: {...e22.submicro, wave: "W5", levels: [{ratio: 1, price: 7494.5, touched: true, touchedAt: "2026-12-24T15:40:00Z"}]}};

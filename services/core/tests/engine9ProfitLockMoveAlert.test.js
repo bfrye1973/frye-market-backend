@@ -76,6 +76,7 @@ test("lifecycle job after P1: profit lock tightens -> MOVE STOP alert line, no e
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       if (req.url.startsWith("/api/v1/futures/ohlc")) return res.end(JSON.stringify({ ok: true, bars }));
+      if (req.url.startsWith("/api/v1/futures/es-master-history")) return res.end(JSON.stringify({ ok: true, rows: [] }));
       posts.push(JSON.parse(b || "{}"));
       res.end(JSON.stringify({ ok: true }));
     });

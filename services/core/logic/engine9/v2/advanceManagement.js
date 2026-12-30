@@ -157,9 +157,11 @@ function addFlag(s, flag, alerts) {
  * @param {number} [o.barMs]          bar length: 60000 (live, default) or 300000 (backtest weeks without 1m bars)
  * @param {object} [o.seed]            first-time only, used only when the bars from entry are missing:
  *                                     { stop, halfwayArmedAtMs } from v1 / Ironbeam (tightest known)
+ * @param {object|null} [o.lineAgainst] { color, atMs } when the 30-minute ES Master line turned against this trade
+ *                                     (logic/strategy1/esMasterLine.js, Brian Dec 30 2026 14:21): get out, all contracts
  * @returns {{ state, effects, alerts, status, reasons }}
  */
-export function advanceManagement({ state, trade, feed, nowMs, policy, isExpectedGap = () => false, seed = {}, barMs = MIN }) {
+export function advanceManagement({ state, trade, feed, nowMs, policy, isExpectedGap = () => false, seed = {}, barMs = MIN, lineAgainst = null }) {
   const t = readTrade(trade);
   const alerts = [];
   const reasons = [];
@@ -346,6 +348,19 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
     }
     if (hit) { stopExit(bar, stop, "STOP_TOUCHED"); s.cursorMs = bar.timeMs; break; }
     afterBar(bar);
+  }
+
+  // R15: the line turned against us. Stops and targets the bars already show come first; whatever is left goes out at the last closed bar.
+  if (lineAgainst && status === "OK" && !s.closed && s.remaining > 0) {
+    const bar = bars[bars.length - 1];
+    effects.push({
+      lifecycleEventId: "E9V2_LINE_TURNED_EXIT", action: "EXIT", blockId: null, targetId: null,
+      fillQuantity: s.remaining, fillPrice: bar.close, remainingQuantity: 0, managementAction: "CLOSE_REMAINDER",
+      exitReason: "LINE_TURNED_EXIT", stopReason: null, fillBasis: "LAST_CLOSED_BAR", barTimeMs: bar.timeMs,
+    });
+    alerts.push({ type: "LINE_TURNED_EXIT", color: lineAgainst.color, atMs: lineAgainst.atMs, price: bar.close });
+    s.remaining = 0;
+    s.closed = true;
   }
 
   s.pending = effects.map((e) => ({ ...e }));

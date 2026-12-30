@@ -1,8 +1,7 @@
-// Engine 3 v8 — what is kept on the server disk (never the repo):
-//   ledger.json       the GO ledger: every GO that formed (LIVE), was born dead (BLOCKED) or ended (ENDED). This is how
-//                     "a GO counts only at the moment it forms" survives between snapshot cycles. Losing it is safe:
-//                     an earlier GO then reads "not seen live when it formed" and stays dead (never revived).
-//   day/YYYY-MM-DD.jsonl  one line per change (call, GO, entry OK, negotiation, cage verdict per side) for the daily review.
+// Engine 3 — what is kept on the server disk (never the repo):
+//   ledger.json       the GO list: every GO (LIVE, then ENDED with the reason) and the midline wait after the last closed trade.
+//                     It is how a GO keeps its start time and its 60 minutes through a restart.
+//   day/YYYY-MM-DD.jsonl  one line per change (call, GO, entry OK, back and forth, open sides) for the daily review.
 // Never throws into the caller.
 
 import fs from "node:fs";
@@ -69,8 +68,8 @@ export function ledgerForDecision(entries) {
 export function stateKey(record) {
   return JSON.stringify({
     zone: record?.zone?.id ?? null, call: record?.call ?? null, go: record?.go?.key ?? null, entryOk: record?.entryOk === true,
-    negotiating: record?.facts?.zoneRead?.negotiating === true, healthy: record?.healthy === true,
-    allowed: record?.allowedCalls ?? null, ai: record?.cage?.aiExceptionCalls ?? [],
+    negotiating: record?.facts?.negotiating === true, healthy: record?.healthy === true,
+    allowed: record?.allowedCalls ?? null,
   });
 }
 

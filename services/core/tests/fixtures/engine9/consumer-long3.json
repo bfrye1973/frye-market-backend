@@ -690,11 +690,11 @@
       "source": "Paper journal (Engine 10)",
       "stop": {
         "floor": null,
-        "plainEnglish": "Initial stop 970.00. Moves to the 50% profit lock after P1.",
-        "price": 970,
+        "plainEnglish": "Initial stop 960.00. Moves to the 50% profit lock after P1.",
+        "price": 960,
         "rule": "INITIAL_STOP"
       },
-      "stopRiskPoints": 30,
+      "stopRiskPoints": 40,
       "targets": [
         {
           "id": "T1",
@@ -724,12 +724,12 @@
         "entryMs": "<volatile>",
         "entryPrice": 1000,
         "entrySec": "<volatile>",
-        "officialStop": 970,
+        "officialStop": 960,
         "openingPlan": {
           "engine9PlanStatus": "OFFICIAL_PLAN_READY",
           "officialEntryPrice": 1000,
-          "officialStopDistancePoints": 30,
-          "officialStopPrice": 970,
+          "officialStopDistancePoints": 40,
+          "officialStopPrice": 960,
           "officialTargets": [
             {
               "allocationPct": 33,
@@ -861,8 +861,8 @@
         "priceSource": "ES_1M_LAST_CLOSED_BAR_CLOSE",
         "requestedOrderType": "LIMIT",
         "riskDollarsAtFill": null,
-        "stopDistancePointsFromFill": 30,
-        "stopPrice": 970
+        "stopDistancePointsFromFill": 40,
+        "stopPrice": 960
       },
       "orderId": "<volatile>",
       "orderType": "MARKET",
@@ -922,8 +922,8 @@
     "openingPlan": {
       "engine9PlanStatus": "OFFICIAL_PLAN_READY",
       "officialEntryPrice": 1000,
-      "officialStopDistancePoints": 30,
-      "officialStopPrice": 970,
+      "officialStopDistancePoints": 40,
+      "officialStopPrice": 960,
       "officialTargets": [
         {
           "allocationPct": 33,
@@ -1056,7 +1056,7 @@
       "estimatedSlippageRiskPerContract": null,
       "estimatedTotalRiskDollars": null,
       "frozenOpeningRiskDollars": null,
-      "officialStopDistancePoints": 30,
+      "officialStopDistancePoints": 40,
       "permissionAdjustedRiskBudget": null,
       "rawRiskPerContract": null,
       "riskBudgetDollars": null

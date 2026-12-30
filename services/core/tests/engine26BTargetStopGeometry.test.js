@@ -42,84 +42,29 @@ test("SHORT selects nearest approved negotiated zone completely below entry", ()
   assert.equal(target.zoneId, "LOWER_NEAR");
 });
 
-test("LONG stop is 11 points below entry-zone low (owner Dec 21, shared Strategy 1 rule)", () => {
-  const result = buildEngine26BTargetStopGeometry({
-    direction: "LONG",
-    entryZone,
-    approvedNegotiatedZones: zones,
-    tickSize: 0.25,
-  });
-
-  // 7687.25 - 11 = 7676.25
-  assert.equal(result.locationInvalidationBoundary, 7676.25);
-  assert.equal(result.stopRule, "FAR_EDGE_PLUS_11_POINTS");
-  assert.equal(result.stopPointsPastEdge, 11);
-  assert.equal(result.targetZone.zoneId, "UPPER_NEAR");
-  assert.equal(result.target1Price, 7720);
-  assert.equal(result.target2Price, 7730);
-  assert.equal(result.ready, true);
-});
-
-test("SHORT stop is 11 points above entry-zone high (owner Dec 21, shared Strategy 1 rule)", () => {
-  const result = buildEngine26BTargetStopGeometry({
-    direction: "SHORT",
-    entryZone,
-    approvedNegotiatedZones: zones,
-    tickSize: 0.25,
-  });
-
-  // 7705.5 + 11 = 7716.5
-  assert.equal(result.locationInvalidationBoundary, 7716.5);
-  assert.equal(result.stopRule, "FAR_EDGE_PLUS_11_POINTS");
-  assert.equal(result.targetZone.zoneId, "LOWER_NEAR");
-  assert.equal(result.target1Price, 7660);
-  assert.equal(result.target2Price, 7650);
-  assert.equal(result.ready, true);
-});
-
-test("missing directional target stays diagnostic without inventing a zone", () => {
-  const result = buildEngine26BTargetStopGeometry({
-    direction: "LONG",
-    entryZone,
-    approvedNegotiatedZones: [entryZone],
-  });
-
-  assert.equal(result.ready, false);
-  assert.equal(result.status, "TARGET_ZONE_UNAVAILABLE");
-  assert.equal(result.targetZone, null);
-  assert.equal(result.locationInvalidationBoundary, 7676.25);
-});
-
-test("Nov 25 08:01 regression: zone low 7002.75 gives stop 6991.75, below the 7001.5 wick", () => {
-  const result = buildEngine26BTargetStopGeometry({
-    direction: "LONG",
-    entryZone: { id: "E", zoneId: "E", low: 7002.75, high: 7040, midline: 7021.5 },
-    approvedNegotiatedZones: [
-      { id: "U", zoneId: "U", low: 7145, high: 7205, midline: 7175 },
-    ],
-  });
-  // 7002.75 - 11 = 6991.75
-  assert.equal(result.locationInvalidationBoundary, 6991.75);
-  assert.ok(result.locationInvalidationBoundary < 7001.5);
-  assert.equal(result.target1Price, 7145);
-  assert.equal(result.target2Price, 7175);
-});
-
-test("Engine 26B and Engine 3 v8 give the same stop for the same zone (one shared rule)", async () => {
-  const { strategy1Stop } = await import("../logic/engine3/v8/decide.js");
-  for (const side of ["LONG", "SHORT"]) {
-    const r = buildEngine26BTargetStopGeometry({ direction: side, entryZone, approvedNegotiatedZones: zones });
-    assert.equal(r.locationInvalidationBoundary, strategy1Stop(side, entryZone));
+test("the planned stop is 40 points from the planned entry, the zone's midline (Brian Dec 30 2026)", () => {
+  // midline 7696.5
+  for (const [direction, stop, zoneId, p1, p2] of [["LONG", 7656.5, "UPPER_NEAR", 7720, 7730], ["SHORT", 7736.5, "LOWER_NEAR", 7660, 7650]]) {
+    const r = buildEngine26BTargetStopGeometry({ direction, entryZone, approvedNegotiatedZones: zones, tickSize: 0.25 });
+    assert.equal(r.locationInvalidationBoundary, stop);
+    assert.equal(r.stopRule, "ENTRY_40_POINTS");
+    assert.equal(r.stopPointsFromEntry, 40);
+    assert.equal(r.stopPointsPastEdge, undefined, "the 11-points-past-the-zone rule is gone");
+    assert.equal(r.targetZone.zoneId, zoneId);
+    assert.deepEqual([r.target1Price, r.target2Price, r.ready], [p1, p2, true]);
   }
 });
 
-test("off-tick zone edges round outward, never closer than 11 points", () => {
-  const z = { id: "Z", zoneId: "Z", low: 7000.1, high: 7040.1, midline: 7020.1 };
-  const up = { id: "U", zoneId: "U", low: 7100, high: 7120, midline: 7110 };
-  const dn = { id: "D", zoneId: "D", low: 6900, high: 6920, midline: 6910 };
-  const L = buildEngine26BTargetStopGeometry({ direction: "LONG", entryZone: z, approvedNegotiatedZones: [z, up, dn] });
-  const S = buildEngine26BTargetStopGeometry({ direction: "SHORT", entryZone: z, approvedNegotiatedZones: [z, up, dn] });
-  assert.equal(L.locationInvalidationBoundary, 6989); // 6989.1 -> floor 6989.00
-  assert.equal(S.locationInvalidationBoundary, 7051.25); // 7051.1 -> ceil 7051.25
-  assert.ok(z.low - L.locationInvalidationBoundary >= 11 && S.locationInvalidationBoundary - z.high >= 11);
+test("missing directional target stays diagnostic without inventing a zone", () => {
+  const r = buildEngine26BTargetStopGeometry({ direction: "LONG", entryZone, approvedNegotiatedZones: [entryZone] });
+  assert.deepEqual([r.ready, r.status, r.targetZone, r.locationInvalidationBoundary], [false, "TARGET_ZONE_UNAVAILABLE", null, 7656.5]);
+});
+
+test("the zone's width no longer moves the stop, and it is never more than 40 points away", () => {
+  for (const half of [4, 19, 30]) {
+    const z = { id: "Z", zoneId: "Z", low: 7020.1 - half, high: 7020.1 + half, midline: 7020.1 };
+    const far = [z, { id: "U", zoneId: "U", low: 7100, high: 7120, midline: 7110 }, { id: "D", zoneId: "D", low: 6900, high: 6920, midline: 6910 }];
+    assert.equal(buildEngine26BTargetStopGeometry({ direction: "LONG", entryZone: z, approvedNegotiatedZones: far }).locationInvalidationBoundary, 6980);
+    assert.equal(buildEngine26BTargetStopGeometry({ direction: "SHORT", entryZone: z, approvedNegotiatedZones: far }).locationInvalidationBoundary, 7060);
+  }
 });

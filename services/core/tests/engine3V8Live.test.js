@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runEngine3V8Cycle, engine22ForV8, activeMoveForV8, zonesFromInventory } from "../logic/engine3/v8/runEngine3V8.js";
+import { runEngine3V8Cycle, engine22ForV8, zoneFromEngine26 } from "../logic/engine3/v8/runEngine3V8.js";
 import { readLedger, appendLedger, ledgerForDecision, logChange, readDay } from "../logic/engine3/v8/v8Store.js";
 import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 
@@ -19,8 +19,6 @@ const END = T0 + CLOSES.length * 5 * MIN + MIN;
 const CAND = { active: true, candidateId: "c1", zoneId: "z-7186", entryZone: { low: 7186, high: 7226, zoneId: "z-7186" } };
 const HAND = { candidateActive: true, authorizeEngine3Evaluation: true, terminalLifecycle: false, candidateId: "c1", zoneId: "z-7186" };
 const E26LOC = { zones: [{ id: "z-7186", lo: 7186, hi: 7226, visitId: "E26V-1", visitStartedAt: new Date(END - 60 * MIN).toISOString(), approachSide: "BELOW" }] };
-const CARD_OK = { latest: { contract: "ESH7", freshness: { status: "FRESH" }, activeMove: { value: "UP", phase: "RUNNING" } } };
-const INV = { negotiatedZones: [{ lo: 7186, hi: 7226, zoneId: "z-7186" }, { lo: 7268, hi: 7308 }, { lo: 7082, hi: 7130 }] };
 
 test("switch is OFF by default", () => {
   assert.equal(engine3V8Enabled({}), false);
@@ -29,7 +27,7 @@ test("switch is OFF by default", () => {
 
 test("cycle: no Engine 22 read -> the cage blocks (owner Dec 7); record carries identity and the Engine 26 visit", () => {
   const { record } = runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: B5,
-    currentPrice: 7211, evaluationTimeMs: END, engine29Feed: CARD_OK, zoneInventory: INV, contract: "ESH7", contractSource: "PRICE_FEED_ES_CONTRACT_OVERRIDE" });
+    currentPrice: 7211, evaluationTimeMs: END, contract: "ESH7", contractSource: "PRICE_FEED_ES_CONTRACT_OVERRIDE" });
   assert.equal(record.schema, "engine3.v8.record.v1");
   assert.equal(record.call, "WAIT");
   assert.deepEqual(record.allowedCalls, ["WAIT"]);
@@ -38,24 +36,22 @@ test("cycle: no Engine 22 read -> the cage blocks (owner Dec 7); record carries 
   assert.equal(record.identity.visitId, "E26V-1");
   assert.equal(record.identity.contract, "ESH7");
   assert.equal(record.identity.contractSource, "PRICE_FEED_ES_CONTRACT_OVERRIDE");
-  assert.equal(record.engine26.approachSide, "BELOW");
 });
 
 test("cycle: no zone from Engine 26 -> WAIT, never picks its own zone", () => {
-  const { record } = runEngine3V8Cycle({ bars5m: B5, evaluationTimeMs: END, engine29Feed: CARD_OK });
+  const { record } = runEngine3V8Cycle({ bars5m: B5, evaluationTimeMs: END });
   assert.equal(record.call, "WAIT");
   assert.ok(record.health.includes("NO_ZONE"));
 });
 
-test("adapters: Engine 22 card -> killed / OK / not read; Engine 29 feed -> Active Move with freshness; inventory -> zones", () => {
-  assert.deepEqual(engine22ForV8(null).countKilled, null);
+test("adapters: Engine 22 card -> killed / OK / not read; the zone and its ids are Engine 26's", () => {
+  assert.equal(engine22ForV8(null).countKilled, null);
   assert.equal(engine22ForV8({ read: true, wave: "W3", direction: "UP", expectation: { state: "ACTIVE" } }).countKilled, false);
   const k = engine22ForV8({ read: true, wave: "W2", direction: "DOWN", expectation: { state: "CANCELLED", reason: "INVALIDATION_BROKEN_10M_CLOSE" } });
-  assert.equal(k.countKilled, true);
-  assert.equal(k.reason, "INVALIDATION_BROKEN_10M_CLOSE");
-  assert.equal(activeMoveForV8(null).value, "UNKNOWN");
-  assert.equal(activeMoveForV8({ latest: { freshness: { status: "STALE" }, activeMove: { value: "UP", phase: "RUNNING" } } }).feedStatus, "STALE");
-  assert.equal(zonesFromInventory(INV).length, 3);
+  assert.deepEqual([k.countKilled, k.reason], [true, "INVALIDATION_BROKEN_10M_CLOSE"]);
+  const at = zoneFromEngine26({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC });
+  assert.deepEqual([at.zone.low, at.zone.high, at.zoneId, at.candidateId, at.visitId], [7186, 7226, "z-7186", "c1", "E26V-1"]);
+  assert.equal(zoneFromEngine26({}).zone, null);
 });
 
 test("ledger store: append, latest entry per key wins, 7-day window, day log only on change", () => {
@@ -68,34 +64,28 @@ test("ledger store: append, latest entry per key wins, 7-day window, day log onl
   const d = ledgerForDecision(readLedger(dir, now));
   assert.equal(d.length, 1);
   assert.equal(d[0].status, "ENDED");
-  const rec = { call: "WAIT", zone: { id: "z" }, healthy: true, allowedCalls: ["WAIT"], facts: { zoneRead: {} }, cage: { aiExceptionCalls: [] } };
+  const rec = { call: "WAIT", zone: { id: "z" }, healthy: true, allowedCalls: ["WAIT"], facts: {}, cage: { locks: [] } };
   assert.equal(logChange(dir, rec, now), true);
   assert.equal(logChange(dir, rec, now + MIN), false, "same state: no new line");
   assert.equal(logChange(dir, { ...rec, call: "LONG" }, now + 2 * MIN), true);
   assert.equal(readDay(dir, "2026-12-18").length, 2);
 });
 
-test("contract comes from the PRICE FEED, never Engine 29; an Engine 29 reading for another contract = Active Move unknown", () => {
-  const { record } = runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: B5,
-    currentPrice: 7211, evaluationTimeMs: END, engine29Feed: CARD_OK, zoneInventory: INV });
-  assert.equal(record.identity.contract, null, "price feed did not name it -> null, not Engine 29's ESH7");
-  assert.equal(record.identity.contractSource, "PRICE_FEED_DID_NOT_NAME_IT");
-  const am = activeMoveForV8({ latest: { contract: "ESZ6", activeMove: { value: "UP", phase: "RUNNING" } } }, "ESH7");
-  assert.equal(am.value, "UNKNOWN");
-  assert.equal(am.reason, "ENGINE29_CONTRACT_ESZ6_NOT_PRICE_FEED_ESH7");
-  assert.equal(activeMoveForV8({ latest: { contract: "ESH7", activeMove: { value: "UP", phase: "RUNNING" } } }, "ESH7").value, "UP");
+test("the contract comes from the price feed or stays empty", () => {
+  const { record } = runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: B5, evaluationTimeMs: END });
+  assert.deepEqual([record.identity.contract, record.identity.contractSource], [null, "PRICE_FEED_DID_NOT_NAME_IT"]);
 });
 
-test("cycle: the 5m candle after the 10m close reaches the decision -> GO at the 5m close, not before (owner Dec 21 14:27)", () => {
-  // ~40 h swinging above the zone, then down through it: 10m closes 7215, 7205; next 5m 7203
-  const swing = []; for (let k = 0; k < 20; k++) swing.push(...path5(k % 2 ? [7252, 7244] : [7244, 7252], 23));
-  const closes = [...swing, ...(swing.length % 2 ? [7244] : []), 7240, 7234, 7224, 7215, 7210, 7205, 7203];
-  const b = bars5(closes), endMs = T0 + closes.length * 5 * MIN;
-  const run = (n, now) => runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: b.slice(0, n), currentPrice: 7204,
-    evaluationTimeMs: now, engine29Feed: CARD_OK, zoneInventory: INV, engine22WaveStrategy: null });
-  const before = run(b.length - 1, endMs - 4 * MIN).record, after = run(b.length, endMs + MIN).record;
-  assert.equal(before.facts.zoneRead.lastChecks.waiting5m, true, before.reasons.join(" | "));
-  assert.equal(after.facts.zoneRead.lastChecks.side, "SHORT");
-  assert.ok(after.facts.zoneRead.lastChecks.checks.every((c) => c.pass));
-  assert.ok(after.ledgerUpdates.some((e) => e.side === "SHORT" && /ENGINE22_COUNT_OK/.test(e.reason)), "no Engine 22 read here: the confirmation is seen and the cage blocks it");
+test("cycle: 5m candles, the ES Master rows and Engine 22's card reach the decision -> GO at the 10m close, only on a yellow line", () => {
+  const swing = Array.from({ length: 300 }, (_, i) => Math.round((7248 + 4 * Math.sin(i / 19)) * 4) / 4), closes = [...swing, 7240, 7234, 7224, 7215, 7210, 7203], b = bars5(closes), endMs = T0 + closes.length * 5 * MIN;
+  const rows = (master) => Array.from({ length: 200 }, (_, i) => ({ time: (T0 + i * 10 * MIN) / 1000, master }));
+  const strat = { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro: { degree: "submicro", activeWave: "C", direction: "DOWN", publishFromUtc: new Date(T0).toISOString(),
+    readerInvalidation: { price: 7400, type: "CLOSE_ABOVE", label: "x" }, levels: [{ key: "a", ratio: 1, price: 7000, status: "WATCH" }] } } } };
+  const run = (x = {}, now = endMs + MIN) => runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: b, evaluationTimeMs: now, engine22WaveStrategy: strat, esMasterRows: rows(55), ...x }).record;
+  const r = run();
+  assert.equal(r.call, "SHORT", r.reasons.join(" | ")); assert.equal(r.go.startMs, endMs); assert.equal(r.go.stopShown, 7243);
+  assert.equal(run({}, endMs - MIN).call, "WAIT", "the 10-minute candle has not closed");
+  assert.match(run({ esMasterRows: rows(40) }).reasons.join(" "), /Strategy 2's turn/);
+  assert.match(run({ esMasterRows: [] }).reasons.join(" "), /not known yet/);
+  assert.equal(run({ engine22WaveStrategy: null }).call, "WAIT");
 });

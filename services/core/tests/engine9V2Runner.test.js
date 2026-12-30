@@ -160,3 +160,18 @@ test("the new Engine 9 crashes -> the old Engine 9 manages every open trade that
   assert.match(r.out, /V2_FAILED_V1_MANAGES_ALL/);
   assert.notEqual(r.code, 0);
 });
+
+// ---- Brian Dec 30 2026 14:21: the 30-minute ES Master line turned against the open trade -> get out. In BOTH managers: v1 is the one live. ----
+const flat = () => { const o = []; for (let t = ENTRY_MS + MIN; t <= NOW - MIN; t += MIN) o.push(bar(t, 1000, 1001, 999, 1000.5)); return o; };
+const lineRows = (last) => [55, 55, 55, last].map((master, i) => ({ time: (NOW - (3 - i) * 10 * MIN) / 1000, master }));
+for (const [mode, id] of [["LEGACY_ONLY", "AUTO_LINE_TURNED_EXIT"], ["V2_PAPER_ACTIVE", "E9V2_LINE_TURNED_EXIT"]]) {
+  test(`${mode}: long + red and short + green get out, all 3 at the last closed price; our way, yellow, or not known = stay in`, async () => {
+    const go = async (direction, rows, entryMs = ENTRY_MS) => (await runLifecycle({ job: STEP, nowMs: NOW, bars: flat(), env: { ENGINE9_MANAGEMENT_MODE: mode }, esMasterRows: rows,
+      trades: [makeTrade({ direction, entryMs, entryPrice: 1000, stop: direction === "LONG" ? 960 : 1040, blocks: direction === "LONG" ? threeBlocks(1030, 1060) : threeBlocks(970, 940) })] })).posts;
+    for (const [d, m] of [["LONG", 40], ["SHORT", 70]]) {
+      const p = await go(d, lineRows(m));
+      assert.deepEqual(p.map((x) => [x.lifecycleEventId, x.action, x.fillQuantity, x.fillPrice, x.remainingQuantity, x.exitReason]), [[id, "EXIT", 3, 1000.5, 0, "LINE_TURNED_EXIT"]]);
+    }
+    for (const [d, rows] of [["LONG", lineRows(70)], ["SHORT", lineRows(40)], ["LONG", lineRows(55)], ["LONG", []]]) assert.equal((await go(d, rows)).length, 0, `${d} ${JSON.stringify(rows.at(-1))}`);
+  });
+}
