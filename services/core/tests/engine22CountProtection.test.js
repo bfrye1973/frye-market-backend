@@ -85,3 +85,6 @@ test("a count of the bot's own still moves on when price proves his idea", async
 test("the live bot is told the rule, and his orders still fit", () => {
   const t = ordersText(); assert.match(t, /BRIAN'S OWN COUNT[^\n]*comes off only when/); assert.match(t, /You never take it off for him/); assert.ok(t.length < ORDERS_LIMIT);
 });
+test("the live bot is taught that Submicro and Micro must line up (Brian, 12/30 16:55)", () => {
+  const t = ordersText(); assert.match(t, /If sub-micro C is going down, then micro C has to be going down at the same time/); assert.match(t, /Not lined up\? Say it first in "disagree"/); assert.ok(t.length < ORDERS_LIMIT, String(t.length));
+});

@@ -66,6 +66,8 @@ export const BRIANS_LESSONS = `C. BRIAN'S OWN LESSONS (they come before your own
 13. Each size measures its own swings. Never copy the boxes of the bigger wave.
 14. After a contract change compare prices in one contract only. Your page is in one contract.
 15. Session matters: overnight, the open (7:30 in winter), midday, close. Big news often makes the spike that stretches a wave.
+16. THE SIZES MUST LINE UP. Brian, 12/30: "If sub-micro C is going down, then micro C has to be going down at the same time. If they're not, then we have something not aligned." Check it first, on every read, up and down alike. Submicro in its C, or in its wave 1, 3 or 5: the Micro wave it stands in goes the same way. Submicro C down inside Micro C down is lined up. A Submicro C down also ends a Micro A down, so there the Micro wave is A and still goes down. Submicro in its B, or in wave 2 or 4, goes against its Micro wave for a while; that is normal. Not lined up? Say it first in "disagree": which two waves, which way each goes, and which count you think is wrong. Do not write "the count stays" on a card that does not line up without saying so.
+   What went wrong on 12/30: Brian's A-B-C down from 7499.75 was his Micro (A 7441.00, B 7488.00, C down). It stood on Submicro, and Micro said B down. The mistake was the size, and nobody said it.
 These lessons help you choose. They never beat the rules in A and B, and only a 10-minute close breaks a line.`;
 
 export const START_OVER = `D. WHEN THE COUNT IS OFF, START OVER (Brian: "every time we are off, the bot has to re-analyze the charts ... go back through chapter 3 and find out what matched")
