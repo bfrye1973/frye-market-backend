@@ -6,6 +6,6 @@ import {chatToday} from "./chat.js";
 
 /** {usd, reads, limitUsd, limitReads, stop, oldUsd, newUsd} of this Arizona day. */
 export function spending({dir, nowMs, env = process.env, extraUsd = 0}) {
-  const s = waveReaderSettings(env), old = spentToday(waveReaderDir(env), nowMs), mine = spentToday(dir, nowMs), chat = chatToday(dir, nowMs).usd, usd = old.usd + mine.usd + chat + extraUsd, reads = old.reads + mine.reads;
-  return {day: azDate(nowMs), usd, reads, oldUsd: old.usd, newUsd: mine.usd + chat + extraUsd, chatUsd: chat, limitUsd: s.maxUsdPerDay, limitReads: s.maxPerDay, stop: usd >= s.maxUsdPerDay || reads >= s.maxPerDay};
+  const s = waveReaderSettings(env), old = spentToday(waveReaderDir(env), nowMs), mine = spentToday(dir, nowMs), usd = old.usd + mine.usd + extraUsd, reads = old.reads + mine.reads;
+  return {day: azDate(nowMs), usd, reads, oldUsd: old.usd, newUsd: mine.usd + extraUsd, chatUsd: chatToday(dir, nowMs).usd, limitUsd: s.maxUsdPerDay, limitReads: s.maxPerDay, stop: usd >= s.maxUsdPerDay || reads >= s.maxPerDay};
 }

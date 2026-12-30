@@ -21,7 +21,7 @@ import {azDate, offHoursReadDueV1, pictureNumbers, picturePngs, regularSessionAz
 import {sendPushover} from "../../alerts/pushover.js";
 import {makeAsk} from "./ask.js";
 import {addCandles} from "./candleStore.js";
-import {addLine, CHAT, CHAT_ORDERS, chatText, chatToday, cleanAnswer, onCopy, readChat, refuse} from "./chat.js";
+import {addLine, CHAT, CHAT_ORDERS, chatText, chatToday, cleanAnswer, leftOpen, onCopy, readChat, refuse} from "./chat.js";
 import {readDiary, updateDiary} from "./diary.js";
 import {oldShape, scorecard} from "./grade.js";
 import {contractAt} from "../cards/priceFrame.js";
@@ -132,7 +132,7 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
       if (pending) { const p = pending; pending = null; Promise.resolve().then(() => run(p.triggers, p.m ?? getLatestPicture())); }
     }
   }
-  // ---- the chat (chat.js): one question at a time, on a copy of his files. It changes nothing but chat.jsonl. ----
+  // ---- the chat (chat.js): one question at a time, on a copy of his files. It changes nothing but the chat's own files. ----
   const waiting = []; let talking = false, lastId = 0;
   /** His page of this moment, made on the copy. Outside market hours it is the page of the last candle. {page, note}; it never throws. */
   async function chatPage(nowMs) {
@@ -151,29 +151,31 @@ export function makeWaveReaderV2({env = process.env, now = () => Date.now(), log
     const message = waiting[0], line = o => ({id: `${message.id}-a`, atMs: now(), from: "BOT", replyTo: message.id, ...o});
     let out;
     try {
-      const nowMs = now(), {page, note} = await chatPage(nowMs), history = readChat(dir).filter(m => m.id !== message.id);
+      const nowMs = now(), {page, note} = await chatPage(nowMs), history = readChat(dir, nowMs).filter(m => m.id !== message.id);
       const r = await call({system: `${ORDERS}\n\n${rulebook({examples: false})}\n\n${CHAT_ORDERS}`, text: chatText({page, note, records: readRecords(dir, nowMs), history, message})}), text = cleanAnswer(r.text);
       out = line({text: text || "I have no answer to that.", usd: r.usd ?? 0, model: r.model ?? null});
     } catch (err) { out = line({text: "I could not answer. Please ask me again.", failed: true, error: short(err), usd: err?.usd ?? 0}); log(`[wave-reader-v2 chat] ${short(err)}`); }
-    try { addLine(dir, out); } catch (err) { addUnsaved(now(), out.usd); st.lastError = `chat not saved: ${short(err)}`; }
+    try { addLine(dir, out); } catch (err) { st.lastError = `chat not saved: ${short(err)}`; }
     waiting.shift(); talking = false;
     answerNext();
   }
   /** {ok, id} at once; the answer comes in chatLog(). */
   function say({from, text} = {}) {
     if (!on) return {ok: false, why: "he is switched off"};
-    const nowMs = now(), why = refuse({from, text}, {today: chatToday(dir, nowMs), waiting: waiting.length, stop: spent(nowMs).stop});
+    const nowMs = now(), why = refuse({from, text}, {today: chatToday(dir, nowMs), waiting: waiting.length});
     if (why) return {ok: false, why};
     const m = {id: `${nowMs}-${++lastId}`, atMs: nowMs, from, text: text.trim()};
     try { addLine(dir, m); } catch { return {ok: false, why: "the message could not be saved"}; }
     waiting.push(m); answerNext();
     return {ok: true, id: m.id};
   }
-  const chatLog = () => ({messages: readChat(dir).slice(-CHAT.shown).map(({id, atMs, from, text, replyTo, failed}) => ({id, atMs, from, text, ...(replyTo ? {replyTo} : {}), ...(failed ? {failed} : {})})), thinking: waiting.length > 0, today: {...chatToday(dir, now()), limitUsd: CHAT.usdADay, limitQuestions: CHAT.mostADay}});
+  /** After a restart: a question that was cut off is told, and counts for what it may have cost. */
+  const closeOpen = () => { try { for (const m of leftOpen(dir, now())) addLine(dir, {id: `${m.id}-a`, atMs: now(), from: "BOT", replyTo: m.id, text: "I was restarted before I could answer. Please ask me again.", failed: true, usd: CUT_OFF_USD}); } catch (err) { log(`[wave-reader-v2 chat] ${short(err)}`); } };
+  const chatLog = () => ({messages: readChat(dir, now()).slice(-CHAT.shown).map(({id, atMs, from, text, replyTo, failed}) => ({id, atMs, from, text, ...(replyTo ? {replyTo} : {}), ...(failed ? {failed} : {})})), thinking: waiting.length > 0, today: {...chatToday(dir, now()), limitUsd: CHAT.usdADay, limitQuestions: CHAT.mostADay}});
   /** His own clock: 150 seconds after a close, when nobody called him for that candle. */
   const tick = () => (now() % CANDLE_MS >= 150000 && lastBar !== Math.floor(now() / CANDLE_MS) && !running ? run(["TEN_MIN_CLOSE"], getLatestPicture()) : null);
   return {
-    start() { if (on && !timer) { timer = setInterval(() => { tick(); }, 60000); timer.unref?.(); } }, stop() { clearInterval(timer); timer = null; }, tick,
+    start() { if (on && !timer) { closeOpen(); timer = setInterval(() => { tick(); }, 60000); timer.unref?.(); } }, stop() { clearInterval(timer); timer = null; }, tick,
     dir, onPicture: m => run([m?.wake ? ALWAYS[0] : "TEN_MIN_CLOSE"], m), wake: (m = null) => run(ALWAYS, m ?? getLatestPicture()),
     /** Engine 3's four wave charts: its job calls this with {info, png: {wave4h, wave1h, wave15m, wave10m}}. */
     onCharts: ({info, png} = {}) => { const atMs = Date.parse(info?.asOf ?? "") || Number(info?.asOfMs) || null; if (png && atMs) charts = {atMs, png}; },

@@ -108,7 +108,9 @@ export async function prepareRead(input) {
     ? `The Minute count is ${minute.broken ? "broken" : "missing"}${left !== null ? `, and the market opens in ${left} minutes` : ""}. Give up to 3 Minute ideas in "minuteIdeas", each with a line that proves it and one that kills it. They are suggestions; Brian picks.` : null;
   const more = {diary: input.diary ?? readDiary(input.dir), boxes: boxesDid({pack, candles}), broke: afterBreak({pack, candles, standing}), hours: hourSwings({candles: finishedCandles(bars10m, nowMs).candles.filter(c => c.t >= switched), nowMs}), over: mayBeOver({pack, swings, candles: pageCandles}), levels18: input.levels18 ?? null, advice: input.advice ?? adviceLines(input.dir, nowMs), minuteAsk, charts: input.charts ?? []};
   const state = {...base, ...more, bars10m, barContract, nowMs, triggers, story, tv: tv.filter(s => Date.parse(s.receivedAtUtc) >= fromMs && Date.parse(s.receivedAtUtc) <= nowMs), zonesText, records, contract, onCard, swings, forming, candles, look, standing, trial, list, allowed, modes, candleNote: pack.candles?.note ?? null};
-  return {...state, page: factsPage(state)};
+  // Prices he may use: his page without the chat. A price that only somebody typed is no price from the chart.
+  const page = factsPage(state);
+  return {...state, page, pricePage: more.advice.length ? factsPage({...state, advice: []}) : page};
 }
 
 /** One read. ask({system, text, images}) -> {text, usd, model, usage}; it may throw. Returns the record, which is saved too. Never throws for a bad answer. */
@@ -131,7 +133,7 @@ export async function readOnce({ask, images = [], pictures = [], mayAskAgain = (
       continue; // one failed call must not cost him the candle: he is asked again, once
     }
     record.usd = Math.round((record.usd + (reply.usd ?? 0)) * 10000) / 10000; record.model = reply.model ?? null; record.usage = reply.usage ?? null; delete record.error;
-    const read = readAnswer(reply.text, {page: state.page, pictures}), plan = read.ok ? planAnswer(read.answer, state) : read, sent = plan.ok ? sendPlan(plan, state, {paths: state.paths}) : plan;
+    const read = readAnswer(reply.text, {page: state.pricePage, pictures}), plan = read.ok ? planAnswer(read.answer, state) : read, sent = plan.ok ? sendPlan(plan, state, {paths: state.paths}) : plan;
     if (sent.ok) { best = {answer: read.answer, flags: read.flags, leftOut: read.leftOut ?? [], plan, sent}; break; }
     record.refusals.push(sent.reasons); record.refusedAnswer = read.answer ?? String(reply.text ?? "").slice(0, 4000);
     text = `${state.page}\n\n== YOUR ANSWER WAS REFUSED ==\n${sent.reasons.map(r => `- ${r}`).join("\n")}\nYour answer was:\n${JSON.stringify(read.answer ?? String(reply.text ?? "").slice(0, 4000))}\nNothing changed on the cards. This is your second and last try. KEEP or DONT_KNOW is fine when it is on your list of possible answers.`;

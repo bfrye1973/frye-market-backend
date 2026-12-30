@@ -32,9 +32,9 @@ test("a question gets an answer from his real page, and nothing of his is change
   assert.equal(b.r.say({from: "BRIAN", text: "why did you change submicro?"}).ok, true); assert.equal(b.r.chatLog().thinking, true);
   await until(() => !b.r.chatLog().thinking);
   assert.equal(last(b).from, "BOT"); assert.match(last(b).text, /kept your count/);
-  assert.deepEqual(fs.readdirSync(b.dir), ["chat.jsonl"], "the chat writes one file");
+  assert.deepEqual(fs.readdirSync(b.dir), ["chat"], "the chat writes its own folder only");
   const {system, text} = b.calls[0]; assert.match(system, /YOU ARE IN A CHAT NOW/); assert.doesNotMatch(system, /One JSON object and nothing else/);
-  assert.match(text, /THE SIX CARDS/); assert.match(text, /THE MESSAGE NOW, from Brian ==\nwhy did you change submicro\?/);
+  assert.match(text, /THE SIX CARDS/); assert.match(text, /THE MESSAGE NOW, from Brian ==\n> why did you change submicro\?/);
 });
 test("the market is closed, or the candles are gone: he still answers and is told so", async () => {
   const shut = bot({more: {session: () => ({open: false})}}); shut.r.say({from: "MANAGER", text: "where are we?"}); await until(() => !shut.r.chatLog().thinking); assert.match(shut.calls[0].text, /The market is closed/); assert.match(shut.calls[0].text, /THE SIX CARDS/);
@@ -47,20 +47,35 @@ test("a failed call is said out loud, and the next question still works", async 
 });
 test("limits: who, length, too many at once, and money", () => {
   const b = bot({ask: () => new Promise(() => {})}), no = m => b.r.say(m).why;
-  assert.match(no({from: "BOT", text: "x"}), /who/); assert.match(no({from: "constructor", text: "x"}), /who/); assert.match(no({from: "BRIAN", text: " "}), /no message/); assert.match(no({from: "BRIAN", text: "x".repeat(CHAT.mostChars + 1)}), /longer/); assert.match(no({from: "BRIAN", text: {a: 1}}), /no message/);
+  assert.match(no({from: "BOT", text: "x"}), /who/); assert.match(no({from: "constructor", text: "x"}), /who/); assert.match(no({from: ["BRIAN"], text: "x"}), /who/); assert.match(no({from: "BRIAN", text: " "}), /no message/); assert.match(no({from: "BRIAN", text: "x".repeat(CHAT.mostChars + 1)}), /longer/); assert.match(no({from: "BRIAN", text: {a: 1}}), /no message/);
   for (let i = 0; i < CHAT.waiting; i++) assert.equal(b.r.say({from: "BRIAN", text: "x"}).ok, true); assert.match(no({from: "BRIAN", text: "x"}), /still answering/);
-  const c = bot(); fs.writeFileSync(chatFile(c.dir), `${JSON.stringify({id: "a", atMs: NOW - 1000, from: "BOT", text: "x", usd: CHAT.usdADay})}\n{bad\n`); assert.match(c.r.say({from: "BRIAN", text: "x"}).why, /limit/); assert.equal(c.r.status().spending.chatUsd, CHAT.usdADay);
+  const c = bot(); fs.mkdirSync(path.join(c.dir, "chat")); fs.writeFileSync(chatFile(c.dir, NOW), `${JSON.stringify({id: "a", atMs: NOW - 1000, from: "BOT", text: "x", usd: CHAT.usdADay})}\n{bad\n`); assert.match(c.r.say({from: "BRIAN", text: "x"}).why, /limit/); assert.equal(c.r.status().spending.chatUsd, CHAT.usdADay); assert.equal(c.r.status().spending.usd, 0, "chat money is never taken from his chart reads");
 });
 test("what was said shows on his next read as advice, and changes nothing he may answer", async () => {
   const b = bot(); b.r.say({from: "BRIAN", text: "C is not done\nuntil the small abc is done"}); await until(() => !b.r.chatLog().thinking);
   const advice = adviceLines(b.dir, NOW + 1000); assert.deepEqual(advice, ['- 12-22 20:41, Brian: "C is not done until the small abc is done"']);
   const look = {live: b.live, bars10m: BARS.filter(x => x.time * 1000 + M10 <= NOW), barContract: "ESH7", nowMs: NOW, zonesText: ""}, one = await prepareRead({...look, dir: b.dir, advice: []}), two = await prepareRead({...look, dir: b.dir, advice});
-  assert.match(two.page, /SAID TO YOU IN THE CHAT LATELY/); assert.doesNotMatch(one.page, /SAID TO YOU/); assert.deepEqual(two.allowed.submicro.answers, one.allowed.submicro.answers);
+  assert.match(two.page, /SAID TO YOU IN THE CHAT LATELY/); assert.doesNotMatch(one.page, /SAID TO YOU/); for (const d of ["micro", "submicro"]) assert.deepEqual(two.allowed[d].answers, one.allowed[d].answers);
 });
 test("no trade advice comes out, and the route only talks", async () => {
   assert.doesNotMatch(cleanAnswer("C may be done. You should buy here at 7360."), /buy here/); assert.match(cleanAnswer("C may be done. You should buy here."), /C may be done/);
   const said = [], router = makeEngine22WaveReaderV2Router({reader: {status: () => ({enabled: true}), chatLog: () => ({messages: [], thinking: false}), say: m => { said.push(m); return m.text ? {ok: true, id: "1"} : {ok: false, why: "there is no message"}; }}});
   const go = (method, body) => new Promise(done => { const res = {code: 200, set() { return this; }, status(c) { this.code = c; return this; }, json(j) { done([this.code, j]); }}; router.handle({method, url: "/engine22/wave-reader-v2/chat", query: {}, headers: {}, body}, res, () => done(["next"])); });
   assert.equal((await go("GET"))[0], 200); assert.deepEqual(await go("POST", {from: "BRIAN", text: "hi", extra: 1}), [202, {ok: true, id: "1"}]); assert.deepEqual(said[0], {from: "BRIAN", text: "hi"}); assert.equal((await go("POST", {}))[0], 400); assert.equal((await go("POST", undefined))[0], 400);
-  assert.ok(readChat("/nowhere").length === 0);
+  assert.ok(readChat("/nowhere", NOW).length === 0);
+});
+test("a chat after and during a chart read leaves every file of his as it was, byte for byte", async () => {
+  const tree = d => Object.fromEntries(fs.readdirSync(d, {recursive: true}).filter(f => fs.statSync(path.join(d, f)).isFile() && !f.startsWith("chat")).sort().map(f => [f, fs.readFileSync(path.join(d, f), "utf8")]));
+  const KEEP = JSON.stringify({take: null, ideas: [], bigger: [], whyWrong: null, startOver: [], minuteIdeas: [], disagree: "", doubt: "", changeMyMind: "", note: "", micro: {answer: "KEEP", why: "x"}, submicro: {answer: "KEEP", why: "x"}});
+  const make = talk => { let b; const ask = async x => { if (/YOU ARE IN A CHAT/.test(x.system)) return {text: "fine", usd: 0.01}; if (talk) { b.r.say({from: "BRIAN", text: "now?"}); await new Promise(ok => setTimeout(ok, 300)); } return {text: KEEP, usd: 0.05, model: "s"}; }; return (b = bot({ask, more: {session: () => ({open: true, openedAtMs: NOW - 9 * 3600000})}})); };
+  const quiet = make(false), loud = make(true); await quiet.r.onPicture(null); await loud.r.onPicture(null); await until(() => !loud.r.chatLog().thinking);
+  const a = tree(loud.dir); assert.ok(Object.keys(a).length >= 3, Object.keys(a).join()); assert.deepEqual(a, tree(quiet.dir));
+  loud.r.say({from: "BRIAN", text: "and now?"}); await until(() => !loud.r.chatLog().thinking); assert.deepEqual(tree(loud.dir), a);
+});
+test("a restart in the middle of an answer is told and counted; old days are not read; a typed price is no price from the chart", async () => {
+  const b = bot({ask: () => new Promise(() => {})}); b.r.say({from: "BRIAN", text: "still there?"});
+  const again = makeWaveReaderV2({env: {ENGINE22_WAVE_READER_V2: "on"}, now: () => NOW, log: () => {}, ask: async () => ({text: "x"}), dir: b.dir, getCounts: () => b.live}); again.start(); again.stop();
+  const m = again.chatLog(); assert.match(m.messages.at(-1).text, /I was restarted/); assert.ok(m.today.usd > 0); again.start(); again.stop(); assert.equal(again.chatLog().messages.length, m.messages.length, "once");
+  fs.writeFileSync(chatFile(b.dir, NOW - 30 * 86400000), "x".repeat(1000)); assert.equal(readChat(b.dir, NOW).length, 2);
+  const s = await prepareRead({dir: bot().dir, live: b.live, bars10m: BARS.filter(x => x.time * 1000 + M10 <= NOW), barContract: "ESH7", nowMs: NOW, zonesText: "", advice: ['- 12-22 20:41, Brian: "what about 7123.25"']}); assert.match(s.page, /7123\.25/); assert.doesNotMatch(s.pricePage, /7123\.25/);
 });
