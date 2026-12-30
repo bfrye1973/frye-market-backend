@@ -1,5 +1,7 @@
 # The new Engine 3 — what Engine 28 needs to know
 
+> **History (Dec 30 2026).** This describes the Dec 11 Engine 3. Engine 3 v8 trades now: read `docs/engines/ENGINE3.md` §00 instead.
+
 Written by the Engine 3 Lead for Engine 28 (Atlas, Sentinel, Coach, Doctor, Watchdog, Backtester), owner request Dec 11 2026 08:04 AZ:
 "update engine 28 with all you new code we did last night so he understands all of engine 3 rules".
 
