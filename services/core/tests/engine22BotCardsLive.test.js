@@ -208,7 +208,7 @@ test("Minute: the saved count is Brian's, 1 up 2 down 3 up done at 7499.75, 4 do
 });
 test("Minute: nothing else changes, and the trade gate says the same as before", () => {
   const before = run(start(fresh())), after = run(withMinute(start(fresh())));
-  for (const d of ["minor", "micro", "submicro"]) assert.deepEqual([cards(after)[d]?.headline, cards(after)[d]?.direction], [cards(before)[d]?.headline, cards(before)[d]?.direction], d);
+  for (const d of ["micro", "submicro"]) assert.deepEqual([cards(after)[d]?.headline, cards(after)[d]?.direction], [cards(before)[d]?.headline, cards(before)[d]?.direction], d);
   assert.deepEqual([after.countGate.status, after.countGate.reasons], [before.countGate.status, before.countGate.reasons]);
   assert.deepEqual(e3(after, nowOf(candles)).direction, e3(before, nowOf(candles)).direction);
 });
@@ -222,4 +222,34 @@ test("Minute: a close above 7499.75 breaks the count and the card says so; it ad
   const b = withMinute(start(fresh())), bars = [...candles, ...[7502, 7503].map((c, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: c, high: c + 1, low: c - 1, close: c, volume: 1}))], s = run(b, {bars});
   assert.equal(cards(s).minute.cardStatus, "BROKEN"); assert.match(cards(s).minute.headline, /BROKE/);
   assert.ok(!(s.countGate.reasons ?? []).some(r => /minute/.test(r)), JSON.stringify(s.countGate.reasons));
+});
+
+// ---- Minor 1 while Brian's Minute waves make it (12/31) ----
+const MINUTE_1231 = {...all.counts.find(c => c.id === "minute-20261231"), publishFromUtc: MINUTE4.publishFromUtc};
+test("Minute 12/31: it starts at 6948.75; its boxes and its two lines are the same as before", () => {
+  const m = cards(run(withMinute(start(fresh()), MINUTE_1231))).minute, was = cards(run(withMinute(start(fresh())))).minute;
+  assert.equal(m.waves[0].from.displayPrice, 6948.75); assert.equal(m.activeWave, "W4");
+  assert.deepEqual(m.levels.map(l => l.displayPrice), was.levels.map(l => l.displayPrice));
+  assert.deepEqual([m.invalidation.price, m.hardLimit.price], [was.invalidation.price, was.hardLimit.price]);
+});
+test("Minor 1 up shows no fib boxes, starts where Minute 1 starts, and keeps its wrong-if and stop line", () => {
+  const old = cards(run(start(fresh()))).minor, s = run(withMinute(start(fresh()), MINUTE_1231)), m = cards(s).minor;
+  assert.ok(old.levels.length > 0); assert.deepEqual([m.levels, m.next.levels, m.next.rows], [[], [], []]);
+  assert.doesNotMatch(JSON.stringify(m), /7502|7438\.25|RETRACEMENT/i);
+  assert.deepEqual([m.activeWave, m.direction, m.start.displayPrice, m.start.dateAz, m.start.timeAz], ["W1", "UP", 6948.75, "2026-12-16", "09:10"]);
+  assert.match(m.headline, /MINOR 1 UP from/); assert.match(m.innerDegree.label, /Minute wave 4 down is running now/); assert.match(m.note, /done when Minute 5 is done/);
+  for (const k of ["killRule", "invalidation", "mustHold", "structuralReference"]) assert.deepEqual(m[k], old[k], k);
+});
+test("Minor 1: the old boxes do not come back when the Minute count breaks, above or below", () => {
+  for (const c of [7520, 7200]) {
+    const bars = [...candles, ...[c, c].map((x, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: x, high: x + 1, low: x - 1, close: x, volume: 1}))], k = cards(run(withMinute(start(fresh()), MINUTE_1231), {bars}));
+    assert.equal(k.minute.cardStatus, "BROKEN", String(c)); assert.deepEqual([k.minor.levels, k.minor.start.displayPrice], [[], 6948.75]);
+    assert.match(k.minor.innerDegree.label, /needs a new look/); assert.doesNotMatch(JSON.stringify(k.minor), /7502|7438\.25|RETRACEMENT/i);
+  }
+});
+test("Minor 1: with only a start the boxes stay off; under another Minor wave the old card stays", () => {
+  const one = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: MINUTE_1231.points.slice(0, 1)}))).minor;
+  assert.deepEqual([one.levels, one.start.displayPrice], [[], 6948.75]);
+  const old = cards(run(start(fresh()))).minor;
+  assert.deepEqual(cards(run(withMinute(start(fresh()), {...MINUTE_1231, parent: {degree: "minor", wave: "3"}}))).minor, old);
 });
