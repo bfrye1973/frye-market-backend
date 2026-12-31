@@ -240,3 +240,16 @@ test("Minor 1 up shows no fib boxes, starts where Minute 1 starts, and keeps its
   assert.match(m.headline, /MINOR 1 UP from/); assert.match(m.innerDegree.label, /Minute wave 4 down is running now/); assert.match(m.note, /done when Minute 5 is done/);
   for (const k of ["killRule", "invalidation", "mustHold", "structuralReference"]) assert.deepEqual(m[k], old[k], k);
 });
+test("Minor 1: the old boxes do not come back when the Minute count breaks, above or below", () => {
+  for (const c of [7520, 7200]) {
+    const bars = [...candles, ...[c, c].map((x, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: x, high: x + 1, low: x - 1, close: x, volume: 1}))], k = cards(run(withMinute(start(fresh()), MINUTE_1231), {bars}));
+    assert.equal(k.minute.cardStatus, "BROKEN", String(c)); assert.deepEqual([k.minor.levels, k.minor.start.displayPrice], [[], 6948.75]);
+    assert.match(k.minor.innerDegree.label, /needs a new look/); assert.doesNotMatch(JSON.stringify(k.minor), /7502|7438\.25|RETRACEMENT/i);
+  }
+});
+test("Minor 1: with only a start the boxes stay off; under another Minor wave the old card stays", () => {
+  const one = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: MINUTE_1231.points.slice(0, 1)}))).minor;
+  assert.deepEqual([one.levels, one.start.displayPrice], [[], 6948.75]);
+  const old = cards(run(start(fresh()))).minor;
+  assert.deepEqual(cards(run(withMinute(start(fresh()), {...MINUTE_1231, parent: {degree: "minor", wave: "3"}}))).minor, old);
+});

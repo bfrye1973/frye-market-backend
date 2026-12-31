@@ -78,12 +78,15 @@ function minuteCard(pack, old, good) {
 }
 /** The Minor card while Brian's Minute waves make its wave 1. Brian, 12/22 15:07: a running wave 1 shows no fib boxes, only where it started, its way and
  *  its wrong-if line. That line and the stop line stay exactly as they are on the old card. Null when his Minute count is not part of Minor wave 1. */
-function minorCard(pack, old) {
-  const c = pack.cards.minute, start = c?.waves?.[0]?.from, p = c?.parent;
+function minorCard(pack, old, document) {
+  const c = pack.cards.minute, from = Date.parse(c?.publishFromUtc ?? "");
+  // The start comes from his saved count: a broken card carries no waves, and the old boxes must not come back when a count breaks.
+  const saved = (document?.counts ?? []).filter(x => x?.degree === "minute" && x.madeBy === "owner" && Date.parse(x.publishFromUtc) === from).at(-1);
+  const start = saved?.points?.[0], p = saved?.parent;
   if (old?.activeWave !== "W1" || p?.degree !== "minor" || String(p.wave) !== "1" || !Number.isFinite(start?.price)) return null;
-  const now = c.status === "RUNNING" && c.running ? `Minute wave ${c.running.wave} ${c.running.direction.toLowerCase()} is running now` : "the Minute count needs a new look";
-  const az = Number.isFinite(start.ms) ? new Date(start.ms - 7 * 3600000).toISOString() : null; // Arizona is UTC-7 all year
-  const at = {price: start.price, ...(az ? {dateAz: az.slice(0, 10), timeAz: az.slice(11, 16)} : {})};
+  const now = c.status === "RUNNING" && c.running ? `Minute wave ${c.running.wave} ${String(c.running.direction).toLowerCase()} is running now`
+    : c.status !== "BROKEN" && c.status !== "PROBLEM" && saved.points.length === 6 ? "Minute wave 5 is marked done" : "the Minute count needs a new look";
+  const [dateAz, timeAz] = String(start.at ?? "").split(" "), at = {price: start.price, ...(dateAz && timeAz ? {dateAz, timeAz} : {})};
   return {start: at, waveStart: at, headline: `MINOR 1 UP from ${money(start.price)} (Brian's count)`, levels: [], fibMethod: null,
     waves: [{wave: 1, mark: "1", from: at, to: null, status: "DEVELOPING"}], innerDegree: {degree: "minute", label: `Minute 1 to 5; ${now}`},
     note: "Minor 1 is done when Minute 5 is done. Then Minor 2 down, with its pullback boxes", next: {status: "AFTER_W1", label: "Minor 2 down, after Minute 5 is done", rows: [], levels: []}};
@@ -110,7 +113,7 @@ export function applyBotCards({currentWavelength, env = process.env, dir, paths,
     for (const d of INTRADAY) { const {contractGuard: _g, ...card} = dress(pack.cards[d], legacyCard(pack.cards[d], good), d); cards[d] = move ? inContract(card, move) : card; }
     const minute = minuteCard(pack, old.minute, good);
     if (minute) { const {killRule, ...rest} = minute; cards.minute = {...(move ? inContract(rest, move) : rest), ...(killRule ? {killRule} : {})}; } // the old stop line is in the cards' contract already
-    const minor = minute ? minorCard(pack, old.minor) : null;
+    const minor = minute ? minorCard(pack, old.minor, counts.document) : null;
     if (minor) cards.minor = {...old.minor, ...(move ? inContract(minor, move) : minor)};
     return {currentWavelength: {...currentWavelength, ownerNov29LowerDegree: {...old, ...cards}},
       botCards: {status: "LIVE", revision: counts.revision ?? null, notUsable: INTRADAY.filter(d => pack.cards[d].settled !== true),
