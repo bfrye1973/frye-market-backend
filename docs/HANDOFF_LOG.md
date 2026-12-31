@@ -1783,3 +1783,9 @@ Newest at the bottom. One short entry per work session.
 - PAPER SHORT planned at 7354.25 filled market 7365.5, stopped 7384.25: −$281.25 (zone held from above). Notes for Coach / Engine 8 in the log.
 - A7 now 3 days, A6 +1; no new auto lesson. PR left OPEN, not merged: Engine 26 showed price in the 7390–7428 buffer (alarm true) at run time — next run folds it in, or the owner merges at WAIT.
 - Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 6th session); 7390–7428 bottom-edge count (mixed); lesson 7 vs file.
+
+## 2026-12-31 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 31 (down −71; 7272–7393.5). 7335.25–7373.25 from above: upper half then midline overnight (+10.7, +3.4), RTH open poked 2–4 under the bottom edge (−12.6), broke 15:30Z. 7268–7308 from above held on its midline (+5.7, −0.4), low 7272; 7300 capped from below. Day avg 6.6 (best since Dec 24); running 11.1 over 72 visits.
+- PAPER SHORT planned 7288 filled market 7281, stopped 7319: −$570 (zone held from above; 2nd day running). Notes for Coach / Engine 8 in the log.
+- No new auto lesson (A5 +1, A6 +1 mixed). Folded in the unmerged Dec 30 note (#1121, closed as superseded). Merged with Engine 26 at AWAY (alarm false, after the close).
+- Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 7th session); Analyst trial ended today — keep / edit mode / stop; lesson 7 vs file.
