@@ -5,6 +5,14 @@ Columns: time (AZ) · Submicro wave + direction · next fib level · nearest mid
 
 ## 2026-12-31 (trading day ends 16:00 CT Dec 31)
 
+### 09:35 AZ = 10:35 CT (regular session; data as of 16:35 UTC)
+- Submicro: wave C DOWN (running), measured on wave A 50.00 pts; wrong if a 10m close above 7408.25. All six levels still touched; the lowest, 1.618 = 7327.25, is now 7.7 pts above price. Nothing left below it on the card (nextRows empty). Note: Engine 3 Next's embedded card text shows different levels (0.618 7441.00 down to 1.618 7391.00, invalid above 7472.00) than the wave-read-inputs card I used here; looks like a stale or older count version, flagged for the Manager.
+- Nearest owner zone: 7268–7308, midline 7288, price 7300.25 (Engine 3 Next 16:35 UTC; 7295.50 on the 16:30 picture) = 12.25 above the midline. Price has been inside it since 09:10 AZ, coming from above. Buffer 6, approach side ABOVE = 7288–7294.
+- Engine 18 at the midline: size BIG, vote UNDEFENDED, status UNTESTED (no held tests yet). Top edge 7308: BIG, sellers held 3 of the last 5 tests. A BUY 7275.75 line (swept & held 1x) sits under the midline.
+- **Fib in buffer of the midline: NO.** The nearest Submicro level (1.618 = 7327.25) is 39.25 above the midline, all levels are above the zone.
+- Last hour vs Engine 22 expectation: previous midline (7354.25) = **BROKE_THROUGH (confirmed)** — price is now about 54 below it. New midline 7288 = **NO_TOUCH so far**. Last 60 min -42.50 (high 7340.50, low 7293.75), closed at 4% of that range, 1 green / 5 red 10m; two 7x / 3x sweep lines held by sellers, 7335.25 bottom edge broken and "TOP BROKEN UP / TOP SWEPT" tags at 7308 on the picture. Running C-down with no fib left is the same move Engine 22 described. Engine 3 Next (shadow): state GO_LONG, red 10m against it warning.
+- Watching: first 10m close or wick at the 7288 midline and 7275.75 buy line; whether the Recorder rolls the fibs with a new level near the 7288 / 7268 area, or the count is called finished.
+
 ### 08:35 AZ = 10:35 CT (regular session) — note: the entry below labelled "08:35 AZ" was written 08:35 CT = 07:35 AZ
 - Submicro: wave C DOWN (running), measured on wave A 50.00 pts; wrong if a 10m close above 7408.25. All six levels touched; last one 1.618 = 7327.25 (touched Dec 30 17:50 UTC). Nothing left below it on the card (nextRows empty). New Submicro pivots since 07:30 AZ: high 7377.50, low 7333.25, high 7362.25.
 - Nearest owner zone: 7335.25–7373.25, midline 7354.25. Price 7327.25 (Engine 3 Next 15:35 UTC) = 27.00 below the midline and 8.00 below the zone bottom (price is out of the zone, below it). Buffer 5.7, approach side ABOVE = 7354.25–7359.95.
