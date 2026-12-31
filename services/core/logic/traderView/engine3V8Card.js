@@ -11,7 +11,7 @@ const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString
 const LOCK_WORDS = {
   ES_MASTER_YELLOW: "ES Master line is yellow (30-minute)", AT_THE_ZONE: "Inside the zone", RIGHT_SIDE_OF_MIDLINE: "Right side of the midline (short below, long above)",
   RIGHT_SIDE_OF_10M_EMA: "Right side of the 10-minute 10 EMA", WITH_SUBMICRO: "Going the same way as Submicro", ENGINE22_COUNT_OK: "Engine 22 count is alive",
-  INDEXES_AGREE: "Enough indexes agree (5 of 8 by day, 3 of 5 at night)", NOT_AT_END_OF_WAVE5: "Wave 5 is not almost done", NOT_BACK_AND_FORTH: "Not going back and forth", NOT_AGAINST_FAST_1H_MOVE: "Not against a fast 1-hour move",
+  INDEXES_AGREE: "Enough indexes agree (5 of 8 by day, 3 of 5 at night)", NOT_AT_END_OF_WAVE_5_OR_C: "Wave 5 or wave C is not almost done", NOT_BACK_AND_FORTH: "Not going back and forth", NOT_AGAINST_FAST_1H_MOVE: "Not against a fast 1-hour move",
   MIDLINE_AFTER_CLOSED_TRADE: "After a closed trade: back near the midline first", FRESH_DATA: "Fresh data",
 };
 const HEALTH_WORDS = { NO_ZONE: "not at a zone", NO_10M_CANDLES: "no 10-minute candles yet", STALE_10M_CANDLES: "the 10-minute candles are late" };

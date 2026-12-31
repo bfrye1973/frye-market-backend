@@ -55,7 +55,7 @@ The line is yellow and rules 1 to 4 are all true at a 10-minute close = the GO, 
 | Lock | Rule | Brian |
 |---|---|---|
 | Dead count | Engine 22's count is dead or cannot be read: no trade, either side. An open GO ends | Dec 7, Dec 21 13:15 |
-| Wave 5 almost done | Submicro wave 5 reached its 1.0 target, or is complete: no trade with it. Against it: rule 4 already says no while the card still shows wave 5 the other way | Dec 21 07:44, 14:17, 18:42 |
+| Wave 5 or wave C almost done | Submicro **wave 5 or wave C** touched its 1.0 box or higher, or is complete: no trade with it (C down = no new shorts, C up = no new longs). It ends when Engine 22 starts the next wave. An open trade is not touched. Against it: rule 4 already says no while the card still shows that wave | Wave 5: Dec 21 07:44, 14:17, 18:42. Wave C: Dec 31 07:51 ("yes please"), after asking at 07:25 if Engine 3 stops looking for shorts once Submicro and Micro bottom |
 | Back and forth | The last three 10-minute closes switched sides of the midline each time. Over when two closes in a row hold one side, or a strong candle breaks out | Dec 18 11:27, Dec 21 12:37 |
 | Fast 1-hour move | 10 one-hour closes in a row on one side of the 1-hour 10 EMA, gapping away from it: no trade against it until a 1-hour close on the other side | Dec 21 18:42 to 18:48 |
 | After a closed trade | No call until price comes **within 10 points of the midline**, from either side. Then rules 1 to 4 again, either side. No time limit | Dec 22 09:36, changed Dec 30 17:59: "it needs to come within 10 points of midline" |

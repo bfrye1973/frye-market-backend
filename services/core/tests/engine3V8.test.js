@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { decideV8, cage, setupStart } from "../logic/engine3/v8/decide.js";
 import { completed, tenFromFive, zoneOf, emaOf, entryArea, submicroSide, nextZone } from "../logic/engine3/v8/rules.js";
-import { backAndForth, trendLine, wave5AtTarget } from "../logic/engine3/v8/stayOut.js";
+import { backAndForth, trendLine, lastWaveAtTarget } from "../logic/engine3/v8/stayOut.js";
 import { V8_CONFIG } from "../logic/engine3/v8/config.js";
 
 const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
@@ -100,13 +100,23 @@ test("rule 6 with blocking turned on: enough indexes on the trade's side; not kn
 });
 
 // ---- stay out ----
+test("stay out: wave C with its 1.0 box touched blocks its own side until the next wave starts; not before 1.0; the GO that already runs stays", () => {
+  const c = (direction, ratios, x = {}) => ({ countKilled: false, submicro: { wave: "C", direction, complete: false, levels: [0.618, 1, 1.618].map((ratio) => ({ ratio, touched: ratios.includes(ratio) })), ...x } });
+  assert.equal(open({ engine22: c("DOWN", [0.618]) }).SHORT, true, "0.618 is not the end");
+  for (const e of [c("DOWN", [0.618, 1]), c("DOWN", [1.618]), c("DOWN", [], { complete: true })]) assert.deepEqual(open({ engine22: e }), { LONG: false, SHORT: false });
+  assert.deepEqual([lastWaveAtTarget(c("UP", [1])).atTarget, lastWaveAtTarget(c("UP", [1])).side], [true, "LONG"], "C up: no new longs");
+  for (const wave of ["A", "B", "W1", "W2", "W3", "W4"]) assert.equal(lastWaveAtTarget(c("DOWN", [1], { wave })).atTarget, false, wave);
+  assert.equal(open({ engine22: c("DOWN", [1], { wave: "W1" }) }).SHORT, true, "the next wave started: open again");
+  const cut = T0 + (N + 5) * TEN + 5 * MIN, x = live([...BEFORE, ...DOWN, 7403, 7402], N, (t) => (t >= cut ? { engine22: c("DOWN", [1]) } : {})), r = x.all.find((q) => q.t === cut).r;
+  assert.deepEqual([r.call, r.entryOk], ["SHORT", false]);
+});
 test("stay out: wave 5 at its target or complete blocks its own side; a wave 3 never does", () => {
   const w5 = (x) => ({ countKilled: false, submicro: { wave: "W5", direction: "DOWN", complete: false, levels: [{ ratio: 0.618, touched: true }, { ratio: 1, touched: false }], ...x } });
   assert.equal(open({ engine22: w5() }).SHORT, true, "not at its target yet");
   assert.equal(open({ engine22: w5({ levels: [{ ratio: 1, touched: true, touchedAt: "2026-12-21T09:50:00Z" }] }) }).SHORT, false);
   assert.equal(open({ engine22: w5({ complete: true }) }).SHORT, false);
-  assert.equal(wave5AtTarget({ submicro: { wave: "W3", direction: "UP", levels: [{ ratio: 1, touched: true }] } }).atTarget, false);
-  assert.equal(wave5AtTarget(w5({ levels: [{ ratio: 1, touched: true, touchedAt: "2026-12-21T09:50:00Z" }] })).atTargetMs, Date.UTC(2026, 11, 21, 9, 50));
+  assert.equal(lastWaveAtTarget({ submicro: { wave: "W3", direction: "UP", levels: [{ ratio: 1, touched: true }] } }).atTarget, false);
+  assert.equal(lastWaveAtTarget(w5({ levels: [{ ratio: 1, touched: true, touchedAt: "2026-12-21T09:50:00Z" }] })).atTargetMs, Date.UTC(2026, 11, 21, 9, 50));
 });
 test("stay out: back and forth across the midline; two closes on one side or a strong candle end it", () => {
   const z = zoneOf(Z), is = (c) => backAndForth(completed(candles(c), Date.UTC(2027, 0, 1), 10), z);

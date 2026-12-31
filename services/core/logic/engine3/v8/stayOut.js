@@ -16,15 +16,17 @@ export function countLock(engine22) {
     detail: dead ? `Engine 22 count is dead${engine22.reason ? ` (${engine22.reason})` : ""}` : ok ? "Engine 22 count is alive" : `Engine 22 was not read${engine22?.reason ? ` (${engine22.reason})` : ""}` };
 }
 
-/** Submicro wave 5 at its end: complete, or its 1.0 (or higher) target touched (Dec 21 07:44). side = the wave's own side. */
-export function wave5AtTarget(engine22) {
+/** Submicro wave 5 (Dec 21 07:44) or wave C (Dec 31 07:51) at its end: complete, or its 1.0 (or higher) box touched. side = the wave's own side. */
+const LAST_WAVES = Object.freeze({ W5: "wave 5", C: "wave C" });
+export function lastWaveAtTarget(engine22) {
   const s = engine22?.submicro ?? null, dir = String(s?.direction ?? "").toUpperCase();
-  if (String(s?.wave ?? "").toUpperCase() !== "W5" || !["UP", "DOWN"].includes(dir)) return { atTarget: false, side: null, atTargetMs: null, detail: "not a wave 5" };
+  const name = LAST_WAVES[String(s?.wave ?? "").toUpperCase()] ?? null;
+  if (!name || !["UP", "DOWN"].includes(dir)) return { atTarget: false, side: null, atTargetMs: null, detail: "not a wave 5 or a wave C" };
   const hit = (Array.isArray(s.levels) ? s.levels : []).filter((l) => l?.touched === true && Number(l.ratio) >= 1);
   const times = hit.map((l) => Date.parse(l.touchedAt ?? "")).filter(fin);
   const atTarget = s.complete === true || hit.length > 0;
   return { atTarget, side: dir === "UP" ? "LONG" : "SHORT", atTargetMs: times.length ? Math.min(...times) : null,
-    detail: `wave 5 ${dir.toLowerCase()} ${s.complete === true ? "is complete" : hit.length ? "reached its target" : "has not reached its target"}` };
+    detail: `${name} ${dir.toLowerCase()} ${s.complete === true ? "is complete" : hit.length ? "reached its target" : "has not reached its target"}` };
 }
 
 /** Price going back and forth across the midline (Dec 18 11:27, Dec 21 12:37): the last three 10m closes switched sides each time.
@@ -63,7 +65,7 @@ export function trendLine(ten, cfg = V8_CONFIG) {
 
 /** Every stay-out lock at this moment (afterTrade = afterClose.js). */
 export function stayOut({ health = [], engine22, trend, negotiating, afterTrade, line }) {
-  const w5 = wave5AtTarget(engine22), { state, ...count } = countLock(engine22);
+  const end = lastWaveAtTarget(engine22), { state, ...count } = countLock(engine22);
   return [
     lineLock(line),
     count,
@@ -71,7 +73,7 @@ export function stayOut({ health = [], engine22, trend, negotiating, afterTrade,
     { name: "NOT_BACK_AND_FORTH", pass: !negotiating, detail: negotiating ? "price is going back and forth across the midline" : "not going back and forth" },
     { name: MIDLINE_FIRST, pass: afterTrade.open === true, detail: afterTrade.detail },
     ...SIDES.flatMap((side) => [
-      { name: "NOT_AT_END_OF_WAVE5", side, pass: !(w5.atTarget && w5.side === side), detail: w5.detail },
+      { name: "NOT_AT_END_OF_WAVE_5_OR_C", side, pass: !(end.atTarget && end.side === side), detail: end.detail },
       { name: "NOT_AGAINST_FAST_1H_MOVE", side, pass: trend.ok === true && trend.blocks !== side,
         detail: trend.ok ? `last 1h close ${trend.last1hClose}, 1h EMA10 ${trend.ema}, ${trend.runCloses} in a row ${String(trend.side).toLowerCase()}, ${trend.avgGapPts} pts away on average; ${trend.blocks ? `no ${trend.blocks}` : "no fast move"}` : "the 1h line is not ready" },
     ]),
