@@ -218,9 +218,9 @@ test("Minute: with no newer count of Brian's, or a bot's Minute count, the old c
   assert.equal(JSON.stringify(cards(run(withMinute(start(fresh()), {...MINUTE4, id: "x", madeBy: "bot"}))).minute), off);
   assert.equal(JSON.stringify(cards(run(withMinute(start(fresh())), {on: false})).minute), off);
 });
-test("Minute: a close above 7499.75 breaks the count and the card says so; it adds no stop of its own", () => {
+test("Minute: a close above 7499.75 is told on the card, which keeps its waves; it adds no stop of its own", () => {
   const b = withMinute(start(fresh())), bars = [...candles, ...[7502, 7503].map((c, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: c, high: c + 1, low: c - 1, close: c, volume: 1}))], s = run(b, {bars});
-  assert.equal(cards(s).minute.cardStatus, "BROKEN"); assert.match(cards(s).minute.headline, /BROKE/);
+  assert.equal(cards(s).minute.activeWave, "W4"); assert.match(cards(s).minute.headline, /MINUTE WAVE 4 DOWN.*LINE CROSSED/);
   assert.ok(!(s.countGate.reasons ?? []).some(r => /minute/.test(r)), JSON.stringify(s.countGate.reasons));
 });
 
@@ -268,11 +268,17 @@ test("chart: every card with a count gives its nodes and its fib lines, Minute a
   assert.deepEqual(d.minute.nodes.map(n => n.price).slice(0, 4), [6948.75, 7276.75, 7218.5, 7499.75]); assert.equal(d.minute.nodes.at(-1).running, true);
   assert.equal(d.minor.nodes[0].price, 6948.75);
 });
-test("Minor 1: the old boxes do not come back when the Minute count breaks, above or below", () => {
+test("a crossed line never wipes Minute or Minor: same waves and boxes, the line is told, a new low still moves the boxes, trades unchanged (Brian, 12/31 11:08)", () => {
+  const ok = run(withMinute(start(fresh()), MINUTE_1231)), was = cards(ok), row = (i, x, l = x - 1) => ({time: candles.at(-1).time + 600 * (i + 1), open: x, high: x + 1, low: l, close: x, volume: 1});
   for (const c of [7520, 7200]) {
-    const bars = [...candles, ...[c, c].map((x, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: x, high: x + 1, low: x - 1, close: x, volume: 1}))], k = cards(run(withMinute(start(fresh()), MINUTE_1231), {bars}));
-    assert.equal(k.minute.cardStatus, "BROKEN", String(c)); assert.deepEqual([k.minor.levels, k.minor.start.displayPrice], [[], 6948.75]);
-    assert.match(k.minor.innerDegree.label, /needs a new look/); assert.doesNotMatch(JSON.stringify(k.minor), /7502|7438\.25|RETRACEMENT/i);
+    const bars = [...candles, row(0, c), row(1, c)], s = run(withMinute(start(fresh()), MINUTE_1231), {bars}), k = cards(s);
+    assert.equal(k.minute.activeWave, "W4"); assert.equal(k.minute.settled, false); assert.match(k.minute.headline, /LINE CROSSED: 10m close/); assert.equal(k.minute.killRule?.ownerRemoved, was.minute.killRule?.ownerRemoved);
+    assert.deepEqual(k.minute.levels.map(l => l.displayPrice), was.minute.levels.map(l => l.displayPrice)); assert.deepEqual(k.minute.waves.slice(0, 3).map(w => w.to.displayPrice), [7276.75, 7218.5, 7499.75]);
+    assert.equal(k.minor.start.displayPrice, 6948.75); assert.equal(k.minor.levels.length, 5); assert.match(k.minor.innerDegree.label, /its line was crossed/);
+    assert.equal(k.minor.levels[2].displayPrice, q4(lowOf(k) + 328 * 0.618)); if (c === 7200) assert.equal(lowOf(k), 7199);
+    assert.doesNotMatch(JSON.stringify(k.minor), /7502[^.]|7438\.25|RETRACEMENT/i);
+    assert.deepEqual([s.countGate.status, s.countGate.reasons], [run(start(fresh()), {bars}).countGate.status, run(start(fresh()), {bars}).countGate.reasons]);
+    for (const d of ["minute", "minor"]) assert.ok(s.currentCardChart.degrees[d].nodes.length > 0 && s.currentCardChart.degrees[d].levels.length > 0, d);
   }
 });
 test("Minor 1: with only a start there are no boxes; under another Minor wave the old card stays", () => {

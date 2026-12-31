@@ -22,6 +22,7 @@ import {openMemory} from "./cardMemory.js";
 import {lostMemory, readCounts} from "./countStore.js";
 import {legacyCard} from "./legacyShapes.js";
 import {convertPrice} from "./priceFrame.js";
+import {renderCardText} from "./renderCardText.js";
 import {DEGREE_NAMES, INTRADAY, money} from "./waveNames.js";
 import {ZONE_FILE} from "./zones.js";
 
@@ -71,17 +72,27 @@ function dress(c, card, degree) {
 }
 const publishedMs = card => Math.max(...[card?.publishFromUtc, card?.publishedAtUtc, card?.ownerDecision?.fromUtc].map(x => Date.parse(x ?? "")).filter(Number.isFinite), -Infinity);
 
+/** What the live Minute and Minor cards show. A close past a line of Brian's own count does not take his waves and boxes off (Brian, 12/31 11:08: "doesn't
+ *  mean you need to delete them"). The card keeps them, says which line was crossed, and is not settled. The count itself stays broken for the bot,
+ *  and Brian decides what comes next. */
+function keepHis(c) {
+  if (c?.status !== "BROKEN" || !c.kept) return c;
+  const {kept, broken, ...rest} = c, card = {...rest, ...kept, broken: null, lineCrossed: broken};
+  return {...card, text: renderCardText(card)};
+}
 /** The Minute card from Brian's newest count, or null: the old card stays while it holds that count already, or when nothing newer is saved. */
 function minuteCard(pack, old, good) {
-  const c = pack.cards.minute, from = Date.parse(c?.publishFromUtc ?? "");
+  const c = pack.cards.minute, from = Date.parse(c?.publishFromUtc ?? ""), x = c?.lineCrossed ?? null;
   if (c?.madeBy !== "owner" || !(from > publishedMs(old))) return null;
-  const {contractGuard: _g, killRule: _k, ...card} = dress(c, legacyCard(c, good), "minute");
+  const {contractGuard: _g, killRule: _k, ...card} = dress(c, legacyCard(x ? {...c, settled: true} : c, good), "minute");
+  const crossed = l => (l && l.price === x.price ? {...l, status: "BROKEN"} : l);
+  if (x) Object.assign(card, {settled: false, lineCrossed: x, invalidation: crossed(card.invalidation), hardLimit: crossed(card.hardLimit), headline: `${card.headline}. LINE CROSSED: 10m close ${money(x.close)} ${String(x.side).toLowerCase()} ${money(x.price)}. Brian decides`});
   return {...card, ...(old?.killRule ? {killRule: old.killRule} : {})};
 }
 /** The Minor card while Brian's Minute waves make its wave 1. Minor 1 ends where Minute 5 ends, so its fibs (Brian, 12/31 07:34) are the length of Minute
  *  wave 1, times each ratio, from the end of Minute wave 4: the furthest price so far while wave 4 runs, so they move with a new low. When wave 3 is
  *  shorter than wave 1, wave 5 must stay shorter than wave 3: that price is the last box and nothing past it is shown. Before wave 4, after wave 5, or
- *  when the Minute count is not good: no boxes. The wrong-if line and the stop line stay exactly as they are on the old card.
+ *  when the Minute card is a problem: no boxes. A crossed line does not take them off. The wrong-if line and the stop line stay exactly as they are on the old card.
  *  Null when his Minute count is not part of Minor wave 1. All prices are in the contract of the candles. */
 const MINOR_1_FIBS = Object.freeze([0.382, 0.5, 0.618, 0.786]);
 const azOf = ms => (Number.isFinite(ms) ? (([d, t]) => ({dateAz: d, timeAz: t.slice(0, 5)}))(new Date(ms - 7 * 3600000).toISOString().split("T")) : {}); // Arizona is UTC-7 all year
@@ -107,7 +118,7 @@ function minorCard(pack, old, {document, contract, bars, nowMs}) {
   const saved = (document?.counts ?? []).filter(x => x?.degree === "minute" && x.madeBy === "owner" && Date.parse(x.publishFromUtc) === from).at(-1), p = saved?.parent;
   if (old?.activeWave !== "W1" || p?.degree !== "minor" || String(p.wave) !== "1" || !Number.isFinite(saved?.points?.[0]?.price)) return null;
   const pts = saved.points.map(x => (Number.isFinite(x?.price) ? {...x, price: convertPrice(x.price, x.contract ?? contract, contract, document.rolls ?? [])} : {}));
-  const now = c.status === "RUNNING" && c.running ? `Minute wave ${c.running.wave} ${String(c.running.direction).toLowerCase()} is running now`
+  const now = c.status === "RUNNING" && c.running ? `Minute wave ${c.running.wave} ${String(c.running.direction).toLowerCase()} is running now${c.lineCrossed ? ", but its line was crossed" : ""}`
     : c.status !== "BROKEN" && c.status !== "PROBLEM" && pts.length === 6 ? "Minute wave 5 is marked done" : "the Minute count needs a new look";
   const [dateAz, timeAz] = String(pts[0].at ?? "").split(" "), at = {price: pts[0].price, ...(dateAz && timeAz ? {dateAz, timeAz} : {})}, f = minorFibs(c, pts, bars, nowMs), levels = f?.levels ?? [];
   const label = f ? `MINOR 1 UP, WHERE MINUTE 5 CAN END: ${f.sure ? "FROM THE MINUTE 4 END" : "IF MINUTE 4 ENDED AT"} ${money(f.from)}, MINUTE WAVE 1 = ${money(f.one)} POINTS` : "Minor 2 down, after Minute 5 is done";
@@ -140,8 +151,9 @@ export function applyBotCards({currentWavelength, env = process.env, dir, paths,
     // Minute and Minor stand apart: a bad price or contract in his Minute count never touches Micro, Submicro or the gate.
     let minute = null;
     try {
-      minute = minuteCard(pack, old.minute, good);
-      const minor = minute ? minorCard(pack, old.minor, {document: counts.document, contract: guard.barContract, bars: allCandles(io, dir, guard.barContract, chartCandles10m), nowMs: evaluationTimeMs}) : null;
+      const his = {...pack, cards: {...pack.cards, minute: keepHis(pack.cards.minute)}};
+      minute = minuteCard(his, old.minute, good);
+      const minor = minute ? minorCard(his, old.minor, {document: counts.document, contract: guard.barContract, bars: allCandles(io, dir, guard.barContract, chartCandles10m), nowMs: evaluationTimeMs}) : null;
       const inOld = card => { const {killRule, ...rest} = card; return {...(move ? inContract(rest, move) : rest), ...(killRule ? {killRule} : {})}; }; // the old stop line is in the cards' contract already
       const shown = {...(minute ? {minute: inOld(minute)} : {}), ...(minor ? {minor: {...old.minor, ...(move ? inContract(minor, move) : minor)}} : {})};
       Object.assign(cards, shown);
