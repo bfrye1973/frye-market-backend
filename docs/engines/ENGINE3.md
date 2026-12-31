@@ -57,7 +57,7 @@ The line is yellow and rules 1 to 4 and 6 are all true at a 10-minute close = th
 | Wave 5 almost done | Submicro wave 5 reached its 1.0 target, or is complete: no trade with it. Against it: rule 4 already says no while the card still shows wave 5 the other way | Dec 21 07:44, 14:17, 18:42 |
 | Back and forth | The last three 10-minute closes switched sides of the midline each time. Over when two closes in a row hold one side, or a strong candle breaks out | Dec 18 11:27, Dec 21 12:37 |
 | Fast 1-hour move | 10 one-hour closes in a row on one side of the 1-hour 10 EMA, gapping away from it: no trade against it until a 1-hour close on the other side | Dec 21 18:42 to 18:48 |
-| After a closed trade | No call until price hits the midline. Then rules 1 to 4 again, either side. No time limit | Dec 22 09:36 |
+| After a closed trade | No call until price comes **within 10 points of the midline**, from either side. Then rules 1 to 4 again, either side. No time limit | Dec 22 09:36, changed Dec 30 17:59: "it needs to come within 10 points of midline" |
 | Old data | 10-minute candles or zone missing or late: no trade | Dec 18 10:10 |
 
 **Numbers in this table that are the Manager's guess for Brian's words, waiting for his number:** "strong candle" = body 60% of the candle, closing 15% of the zone past the midline. "Gapping away" = 20 points on average over the 10 closes.
@@ -87,7 +87,7 @@ Next 5-minute candle confirms Â· closing past the previous candle's low / high Â
 | `config.js` | every number |
 | `rules.js` | rules 1 to 4 |
 | `stayOut.js` | section 2 |
-| `afterClose.js` | the midline after a closed trade |
+| `afterClose.js` | within 10 points of the midline after a closed trade |
 | `decide.js` | puts them together: the GO, when it ends, the record |
 | `runEngine3V8.js` | reads the live inputs |
 | `v8Store.js` | the GO list on the server disk |

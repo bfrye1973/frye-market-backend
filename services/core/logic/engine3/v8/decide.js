@@ -3,7 +3,7 @@
 //   strategy1/esMasterLine.js  first of all: only while the 30-minute ES Master line is yellow
 //   rules.js      rules 1 to 4: in the zone · right side of the midline · right side of the 10m 10 EMA · with Submicro
 //   stayOut.js    his stay-out decisions: dead count, wave 5 at its end, back and forth, fast 1-hour move, old data
-//   afterClose.js after a closed trade: price hits the midline first
+//   afterClose.js after a closed trade: price comes within 10 points of the midline first
 //   strategy1Stop.js  rule 5: the stop, 40 points from the entry
 //   strategy1/indexAlignment.js  rule 6: 5 of 8 indexes agree in stock hours, 3 of 5 at night (new entries only; it never ends a GO)
 //
@@ -65,7 +65,7 @@ export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.no
   if (!bar) health.push("NO_10M_CANDLES"); else if (now - bar.closeTimeMs > cfg.maxBarAgeMin * MIN) health.push("STALE_10M_CANDLES");
   const healthy = health.length === 0;
 
-  const afterTrade = afterClose({ lastTrade, z, five, book, now });
+  const afterTrade = afterClose({ lastTrade, z, five, book, now }, cfg);
   const trend = trendLine(ten, cfg), negotiating = backAndForth(ten, z, cfg);
   const cg = cage({ z, bar, ema, engine22, trend, negotiating, afterTrade, health, line, indexes }, cfg);
 
@@ -91,7 +91,7 @@ export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.no
   if (!go && side) {
     const startMs = bar.closeTimeMs, setup = setupStart(side, ten, emas, z);
     const ended = mine(side).filter((e) => e.status === "ENDED");
-    if (fin(afterTrade.hitAtMs) && startMs < afterTrade.hitAtMs) wait = "price hit the midline: waiting for the next 10-minute close";
+    if (fin(afterTrade.hitAtMs) && startMs < afterTrade.hitAtMs) wait = "price came back near the midline: waiting for the next 10-minute close";
     else if (ended.some((e) => e.reason === "LASTED_60_MIN" && e.startMs >= setup)) wait = `the ${side} from this setup already had its 60 minutes: waiting for a new setup`;
     else if (ended.some((e) => e.startMs >= startMs || num(e.atMs) > startMs)) wait = `the last ${side} just ended: waiting for the next 10-minute close`;
     else { go = { key: goKey(z, side, startMs), side, startMs, startPrice: bar.close, status: "LIVE", reason: "ALL_RULES_TRUE", atMs: now }; save(go); }

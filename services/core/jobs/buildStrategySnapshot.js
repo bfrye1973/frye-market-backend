@@ -9221,7 +9221,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         esMasterRows, // the 30-minute line: yellow = Strategy 1's turn
         indexes, // 5 of 8 in stock hours, 3 of 5 at night
         ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
-        // The last Strategy 1 PAPER trade (read only): after it closes, price hits the midline before the next call.
+        // The last Strategy 1 PAPER trade (read only): after it closes, price comes within 10 points of the midline before the next call.
         lastTrade: readLastPaperTradeForEngine3V8(strategy1PaperJournalFile(), { symbol, strategyId: s.strategyId }),
         contract: esContract,
         contractSource: esContractSource,
