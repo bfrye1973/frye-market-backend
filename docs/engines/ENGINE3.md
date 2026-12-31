@@ -36,15 +36,16 @@ Old rules (v1 to v8.8): `ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`, archive only. 
 | 3 | It closed **below the 10-minute 10 EMA** | above the 10 EMA |
 | 4 | Engine 22's Submicro is going **down** | up |
 | 5 | Stop = the price we got in at **+ 40 points** | − 40 points |
-| 6 | Enough indexes are **bearish**: 5 of 8 in stock hours, 3 of 5 at night | bullish |
+| 6 | **Written down only, blocks nothing yet:** enough indexes are **bearish**: 5 of 8 in stock hours, 3 of 5 at night | bullish |
 
-The line is yellow and rules 1 to 4 and 6 are all true at a 10-minute close = the GO, at that close. Nothing else is needed to start it. A close exactly on the midline or the EMA is neither side.
+The line is yellow and rules 1 to 4 are all true at a 10-minute close = the GO, at that close. Nothing else is needed to start it. A close exactly on the midline or the EMA is neither side.
 
-**Rule 6, the indexes** (Brian 16:58: "i think u need to do the same same but maybe 5 out 8 because you are in yellow so all of them will not be linging up. it will give u more confirmation"; 17:06: "u only need 3 out 5 to go"; 17:23: "yes" to building it)
+**Rule 6, the indexes** (Brian 16:58: "i think u need to do the same same but maybe 5 out 8 because you are in yellow so all of them will not be linging up. it will give u more confirmation"; 17:06: "u only need 3 out 5 to go"; 17:23: "yes" to building it; **Dec 31 07:15: "index rule do not block trades yet"**)
+- **It never stops a trade today.** Every record and every GO keeps whether the indexes agreed (yes, no or not known), so Brian can compare results later. Blocking is one setting in `config.js` (`indexRuleBlocks`), turned on only on his word.
 - **Stock hours** (9:30 to 16:00 New York): ES, SPY, QQQ, IWM, DIA, NVDA, MDY and VIX in reverse. This is Engine 21's own 30-minute card.
 - **Every other hour:** ES, NQ, YM, RTY, EMD, read with Engine 21's functions on 30-minute candles.
-- An index without the latest finished candle does not count. Read failed = no new trade until it is back. On a stock holiday the day set has no data, so no trade in those hours.
-- It is checked for new entries only. It never ends a GO and never touches an open trade.
+- An index without the latest finished candle does not count. Read failed = "not known". On a stock holiday the day set has no data.
+- If blocking is turned on: new entries only, and "not known" also blocks. It would never end a GO or touch an open trade.
 - From Strategy 2's sheet, not said by Brian for Strategy 1: the 30-minute candles and the stock-hours split.
 - One place: `logic/strategy1/indexAlignment.js`.
 

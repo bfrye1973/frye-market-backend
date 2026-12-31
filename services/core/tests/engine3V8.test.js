@@ -83,14 +83,20 @@ test("nothing else is needed: no 5-minute candle, no full body, no close past th
   assert.equal(r.call, "SHORT", r.reasons.join(" | "));
 });
 
-test("rule 6: enough indexes on the trade's side; not known = neither side; losing them stops new entries but does not end the GO", () => {
+test("rule 6 only writes down whether the indexes agree: too few or not known blocks nothing, and the GO keeps the answer", () => {
   const ix = (bull, bear) => ({ ...ALL, bull, bear });
-  assert.equal(open({ indexes: ix(0, 5) }).SHORT, true); assert.equal(open({ indexes: ix(3, 4) }).SHORT, false); assert.equal(open({ indexes: ix(8, 0) }).SHORT, false);
-  assert.equal(open({ indexes: { ok: true, set: "NIGHT", need: 3, total: 5, bull: 1, bear: 3, noData: 0 } }).SHORT, true);
-  assert.equal(open({ indexes: null }).SHORT, false); assert.equal(open({ indexes: { ok: false } }).SHORT, false);
-  const cut = T0 + (N + 5) * TEN + 5 * MIN, x = live([...BEFORE, ...DOWN, 7403, 7402], N, (t) => (t === cut ? { indexes: ix(4, 4) } : {})), r = x.all.find((a) => a.t === cut).r;
-  assert.deepEqual([r.call, r.entryOk, x.r.entryOk], ["SHORT", false, true]);
-  assert.match(r.reasons.join(" "), /4 of 8 indexes are bearish, needs 5/);
+  for (const [x, agreed] of [[ix(0, 5), true], [ix(3, 4), false], [ix(8, 0), false], [null, null], [{ ok: false }, null]]) {
+    const { r } = live([...BEFORE, ...DOWN], N, () => ({ indexes: x }));
+    assert.deepEqual([r.call, r.entryOk, r.facts.indexRule.blocks, r.facts.indexRule.SHORT.agreed], ["SHORT", true, false, agreed]);
+    assert.equal(r.cage.locks.some((l) => l.name === "INDEXES_AGREE"), false);
+  }
+  const all = live([...BEFORE, ...DOWN], N, () => ({ indexes: ix(3, 4) })).all;
+  assert.equal(all.flatMap((a) => a.r.ledgerUpdates).find((u) => u.status === "LIVE").indexes.agreed, false);
+});
+test("rule 6 with blocking turned on: enough indexes on the trade's side; not known = neither side", () => {
+  const ix = (bull, bear) => ({ ...ALL, bull, bear }), bars = candles([...BEFORE, ...DOWN]), now = bars.at(-1).startMs + TEN + MIN;
+  const short = (indexes) => decideV8({ zone: Z, bars10m: bars, bars5m: [], now, engine22: e22(), line: YELLOW, indexes }, { ...V8_CONFIG, indexRuleBlocks: true }).cage.allowed.SHORT;
+  assert.deepEqual([ix(0, 5), ix(3, 4), ix(8, 0), null, { ok: false }, { ok: true, set: "NIGHT", need: 3, total: 5, bull: 1, bear: 3, noData: 0 }].map(short), [true, false, false, false, false, true]);
 });
 
 // ---- stay out ----

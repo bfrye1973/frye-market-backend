@@ -1,6 +1,7 @@
 // Strategy 1: do the indexes agree with the trade? (docs/engines/ENGINE3.md §1 rule 6; Brian, Dec 30 2026 16:58, 17:06, 17:23)
 // Stock hours: 5 of 8 on the trade's side (Engine 21's own 30-minute card: ES SPY QQQ IWM DIA NVDA MDY, VIX in reverse).
 // Every other hour: 3 of 5 futures indexes (ES NQ YM RTY EMD), read with Engine 21's own candle and EMA functions.
+// It only writes the answer down (Brian, Dec 31 2026 07:15: "index rule do not block trades yet"); engine3/v8/config.js indexRuleBlocks turns blocking on.
 // Finished 30-minute candles only. An index without the latest finished candle does not count. Pure except readIndexAlignment.
 import { FRAMES, latestFinishedCandle, readSymbol, summarize } from "../engine21AlignmentV1.js";
 import { segmentAt } from "../engine4/v8/marketClock.js";
@@ -30,7 +31,13 @@ export function indexLock(side, idx) {
     detail: ok ? `${n} of ${idx.total} ${INDEX_RULES[idx.set].words} are ${side === "LONG" ? "bullish" : "bearish"}, needs ${idx.need}${idx.noData ? ` (${idx.noData} without data)` : ""}` : `the indexes are not known yet${idx?.reason ? ` (${idx.reason})` : ""}` };
 }
 
-/** The live read. Anything missing or late = ok false = no new trade; the next cycle asks again. */
+/** The answer kept with every record and every GO: agreed true / false, null = not known. */
+export function indexCheck(side, idx) {
+  const { pass, detail } = indexLock(side, idx);
+  return { agreed: idx?.ok === true ? pass : null, detail };
+}
+
+/** The live read. Anything missing or late = ok false = not known; the next cycle asks again. */
 export async function readIndexAlignment({ env = process.env, fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = 20000 } = {}) {
   const set = indexSetAt(nowMs), closeMs = closeOf(nowMs), last = latestFinishedCandle(nowMs, FRAME);
   const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 8080}`).replace(/\/+$/, "");

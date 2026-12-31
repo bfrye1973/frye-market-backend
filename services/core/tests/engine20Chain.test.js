@@ -78,7 +78,7 @@ test("the ES Master line in the chain: red or green = no new trade; an open trad
   const sc = scenario(), { b10 } = series(sc), entry = Date.parse(run(sc).trades[0].entryTimeUtc);
   for (const m of [40, 70]) assert.equal(run(sc, { rows: yellow(b10, () => m) }).trades.length, 0, String(m));
   assert.equal(run(sc, { rows: [] }).trades.length, 0, "no line = no trade");
-  for (const ix of [null, { ...BOTH, bull: 4 }]) assert.equal(run(sc, { indexesAt: () => ix }).trades.length, 0, "not enough indexes = no trade");
+  for (const ix of [null, { ...BOTH, bull: 4 }]) assert.equal(run(sc, { indexesAt: () => ix }).trades.length, 1, "the index rule is written down only");
   for (const m of [40, 70]) assert.deepEqual(run(sc, { rows: yellow(b10, (t) => (t > entry + 20 * MIN ? m : 55)) }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120]);
 });
 

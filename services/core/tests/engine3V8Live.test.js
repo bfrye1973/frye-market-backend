@@ -88,5 +88,6 @@ test("cycle: 5m candles, the ES Master rows and Engine 22's card reach the decis
   assert.match(run({ esMasterRows: rows(40) }).reasons.join(" "), /Strategy 2's turn/);
   assert.match(run({ esMasterRows: [] }).reasons.join(" "), /not known yet/);
   assert.equal(run({ engine22WaveStrategy: null }).call, "WAIT");
-  assert.match(run({ indexes: null }).reasons.join(" "), /indexes are not known yet/);
+  const none = run({ indexes: null });
+  assert.deepEqual([none.call, none.entryOk, none.facts.indexRule.SHORT.agreed], ["SHORT", true, null], "indexes not known: written down, blocks nothing");
 });

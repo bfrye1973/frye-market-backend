@@ -94,7 +94,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const facts = [
     { label: "Call", value: go ? `GO ${go.side}` : "WAIT" },
     { label: "ES Master line (30m)", value: line?.ok ? `${line.color} (${pts(line.reading)}) — ${strategy2 ? "Strategy 2" : "Strategy 1"}` : "not known yet: no new trade" },
-    { label: "Indexes (30m)", value: f.indexes?.ok ? `${f.indexes.bull} bullish · ${f.indexes.bear} bearish of ${f.indexes.total} — needs ${f.indexes.need}` : "not known yet: no new trade" },
+    { label: "Indexes (30m)", value: f.indexes?.ok ? `${f.indexes.bull} bullish · ${f.indexes.bear} bearish of ${f.indexes.total} (${f.indexes.need} would agree; written down, does not block)` : "not known yet (does not block)" },
     { label: "Engine 22", value: killed ? `KILLED — ${e22Line}` : e22Line },
     { label: "Zone", value: zoneLine },
     vsMid && { label: "Price vs midline", value: vsMid },
@@ -106,7 +106,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const chipText = r.healthy !== true ? (noCandles ? "MARKET CLOSED" : null) : go ? `GO ${go.side} · ${r.entryOk ? "entry OK" : "entry not now"}` : strategy2 ? "Strategy 2's turn" : f.negotiating ? "Back and forth" : null;
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : "NEUTRAL",
-    label, plainEnglish: plain, waitingFor: go || r.healthy !== true ? null : strategy2 ? "The 30-minute ES Master line to turn yellow." : f.afterTrade?.state === "WAITING" ? "Price to come within 10 points of the midline (a trade just closed)." : "A 10-minute close on the right side of the midline and the 10 EMA, the way Submicro is going, with enough indexes agreeing.",
+    label, plainEnglish: plain, waitingFor: go || r.healthy !== true ? null : strategy2 ? "The 30-minute ES Master line to turn yellow." : f.afterTrade?.state === "WAITING" ? "Price to come within 10 points of the midline (a trade just closed)." : "A 10-minute close on the right side of the midline and the 10 EMA, the way Submicro is going.",
     facts, sourceTimestamp: r.asOf ?? null,
     details: {
       zone: z ? `${pts(z.low)}–${pts(z.high)}, midline ${pts(z.midline)}` : null,
