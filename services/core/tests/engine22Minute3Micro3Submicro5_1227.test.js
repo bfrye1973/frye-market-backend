@@ -191,7 +191,7 @@ test("Engine 3 v8 cage on the new cards: Submicro W3 (not W5) -> no end-of-wave-
   assert.deepEqual([e22.countKilled, e22.submicro.wave, e22.submicro.direction], [false, "W3", "UP"]);
   assert.equal(wave5AtTarget(e22).atTarget, false);
   const z = {low: 7480, high: 7500, midline: 7490, width: 20, id: "TEST"};
-  const run = eng => cage({z, bar: {close: 7488}, ema: 7480, line: {ok: true, color: "YELLOW", reading: 55},
+  const run = eng => cage({z, bar: {close: 7488}, ema: 7480, line: {ok: true, color: "YELLOW", reading: 55}, indexes: {ok: true, set: "DAY", need: 5, total: 8, bull: 8, bear: 8},
     trend: {ok: true, side: "ABOVE", blocks: null, len: 10, ema: 7470, last1hClose: 7488}, engine22: eng});
   const lock = (res, name, side) => res.locks.find(l => l.name === name && l.side === side)?.pass;
   const out = run(e22);

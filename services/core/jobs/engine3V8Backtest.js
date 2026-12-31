@@ -19,6 +19,7 @@ import { replayEngine3V8Step, lineForReplay } from "../logic/engine3/v8/replay.j
 import { nextZone } from "../logic/engine3/v8/rules.js";
 import { strategy1StopPrice } from "../logic/strategy1/strategy1Stop.js";
 import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
+import { loadIndexSides, indexesAtFrom, to30 } from "../logic/engine20/indexHistory.js";
 import { buildHindsightHistoryV1 } from "../logic/engine22/backtest/buildHindsightHistoryV1.js";
 import { SYSTEM_PROMPT, buildUserText, choicesOf, trimDoc, AI_CALLER_VERSION } from "../logic/engine3/v8/ai/prompt.js";
 import { checkCall } from "../logic/engine3/v8/ai/parseCall.js";
@@ -115,6 +116,7 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
   // pass 1: the code, every 10m close in the window
   const rows = await readEsMasterRows({ env, fromMs: FROM - 6 * 86400e3, timeoutMs: 60000 });
   if (!rows.length) throw new Error("ES_MASTER_HISTORY_NOT_READ: without the line no call can form");
+  const indexesAt = indexesAtFrom(await loadIndexSides({ base: env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 8080}`, es30: to30(h10.map((b) => ({ ...b, time: b.time > 1e11 ? b.time / 1000 : b.time }))) }));
   const cycles = [];
   for (const contract of ["ESZ6", "ESH7"]) {
     const s = S[contract]; let state = null;
@@ -125,7 +127,7 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
       const zv = zonesAt(now);
       const shift = contract === "ESZ6" && h7Close.has(now) ? r2(h7Close.get(now) - s.b10[i].close) : 0;
       const line = shiftRead(e22At(now), shift);
-      const { record, nextState } = replayEngine3V8Step({ state, bars10m: s.b10.slice(Math.max(0, i - 399), i + 1), zones: zv.zones, engine22Line: line, line: lineForReplay(rows, s.b10.slice(Math.max(0, i - 299), i + 1), now, 0), contract, nowMs: now });
+      const { record, nextState } = replayEngine3V8Step({ state, bars10m: s.b10.slice(Math.max(0, i - 399), i + 1), zones: zv.zones, engine22Line: line, line: lineForReplay(rows, s.b10.slice(Math.max(0, i - 299), i + 1), now, 0), indexes: indexesAt(now), contract, nowMs: now });
       state = nextState;
       if (record) cycles.push({ contract, i, now, record, zones: zv.zones, zonesVersion: zv.sha, shift });
     }

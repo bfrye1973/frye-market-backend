@@ -2,6 +2,7 @@
 // Each lock says pass / not and why. A lock with a side blocks that side only. "After a closed trade" is afterClose.js.
 import { V8_CONFIG } from "./config.js";
 import { SIDES, fin, r2, insideZone } from "./rules.js";
+import { indexLock } from "../../strategy1/indexAlignment.js";
 
 const HOUR = 3600e3;
 
@@ -62,7 +63,7 @@ export function trendLine(ten, cfg = V8_CONFIG) {
 }
 
 /** Every stay-out lock at this moment (afterTrade = afterClose.js). */
-export function stayOut({ health = [], engine22, trend, negotiating, afterTrade, line }) {
+export function stayOut({ health = [], engine22, trend, negotiating, afterTrade, line, indexes }) {
   const w5 = wave5AtTarget(engine22), { state, ...count } = countLock(engine22);
   return [
     lineLock(line),
@@ -71,6 +72,7 @@ export function stayOut({ health = [], engine22, trend, negotiating, afterTrade,
     { name: "NOT_BACK_AND_FORTH", pass: !negotiating, detail: negotiating ? "price is going back and forth across the midline" : "not going back and forth" },
     { name: MIDLINE_FIRST, pass: afterTrade.open === true, detail: afterTrade.detail },
     ...SIDES.flatMap((side) => [
+      indexLock(side, indexes),
       { name: "NOT_AT_END_OF_WAVE5", side, pass: !(w5.atTarget && w5.side === side), detail: w5.detail },
       { name: "NOT_AGAINST_FAST_1H_MOVE", side, pass: trend.ok === true && trend.blocks !== side,
         detail: trend.ok ? `last 1h close ${trend.last1hClose}, 1h EMA10 ${trend.ema}, ${trend.runCloses} in a row ${String(trend.side).toLowerCase()}, ${trend.avgGapPts} pts away on average; ${trend.blocks ? `no ${trend.blocks}` : "no fast move"}` : "the 1h line is not ready" },

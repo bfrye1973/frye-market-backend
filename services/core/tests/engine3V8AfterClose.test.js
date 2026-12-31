@@ -106,7 +106,7 @@ function live(tail, lastTrade) {
   const five = ten.flatMap((b) => { const m = (b.open + b.close) / 2, f = (s, o, c, h, l) => ({ startMs: s, open: o, high: h, low: l, close: c }); return [f(b.startMs, b.open, m, Math.max(b.open, m), Math.min(b.open, m)), f(b.startMs + FIVE, m, b.close, Math.max(m, b.close), Math.min(m, b.close))]; });
   let ledger = []; const gos = [], all = [];
   for (let t = ten[N].startMs; t <= ten.at(-1).startMs + TEN; t += FIVE) {
-    const r = decideV8({ zone: Z, bars10m: ten, bars5m: five, now: t + MIN, line: { ok: true, color: "YELLOW", reading: 55 }, engine22: { countKilled: false, submicro: { wave: "C", direction: "DOWN", levels: [] } },
+    const r = decideV8({ zone: Z, bars10m: ten, bars5m: five, now: t + MIN, line: { ok: true, color: "YELLOW", reading: 55 }, indexes: { ok: true, set: "NIGHT", need: 3, total: 5, bull: 5, bear: 5 }, engine22: { countKilled: false, submicro: { wave: "C", direction: "DOWN", levels: [] } },
       lastTrade: typeof lastTrade === "function" ? lastTrade(t + MIN) : lastTrade, ledger });
     for (const u of r.ledgerUpdates) if (u.status === "LIVE") gos.push(u.startMs);
     ledger = ledgerForDecision([...ledger, ...r.ledgerUpdates]); all.push(r);
@@ -136,5 +136,5 @@ test("wiring: the live cycle passes the trade through; the snapshot always gives
   assert.equal(record.facts.afterTrade.state, "WAITING");
   const src = fs.readFileSync(new URL("../jobs/buildStrategySnapshot.js", import.meta.url), "utf8");
   assert.match(src, /lastTrade: readLastPaperTradeForEngine3V8\(strategy1PaperJournalFile\(\)/);
-  assert.match(src, /esMasterRows/);
+  assert.match(src, /readEsMasterRows\(\{ nowMs \}\), readIndexAlignment\(\{ nowMs \}\)/);
 });

@@ -11,7 +11,7 @@ const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString
 const LOCK_WORDS = {
   ES_MASTER_YELLOW: "ES Master line is yellow (30-minute)", AT_THE_ZONE: "Inside the zone", RIGHT_SIDE_OF_MIDLINE: "Right side of the midline (short below, long above)",
   RIGHT_SIDE_OF_10M_EMA: "Right side of the 10-minute 10 EMA", WITH_SUBMICRO: "Going the same way as Submicro", ENGINE22_COUNT_OK: "Engine 22 count is alive",
-  NOT_AT_END_OF_WAVE5: "Wave 5 is not almost done", NOT_BACK_AND_FORTH: "Not going back and forth", NOT_AGAINST_FAST_1H_MOVE: "Not against a fast 1-hour move",
+  INDEXES_AGREE: "Enough indexes agree (5 of 8 by day, 3 of 5 at night)", NOT_AT_END_OF_WAVE5: "Wave 5 is not almost done", NOT_BACK_AND_FORTH: "Not going back and forth", NOT_AGAINST_FAST_1H_MOVE: "Not against a fast 1-hour move",
   MIDLINE_AFTER_CLOSED_TRADE: "After a closed trade: midline first", FRESH_DATA: "Fresh data",
 };
 const HEALTH_WORDS = { NO_ZONE: "not at a zone", NO_10M_CANDLES: "no 10-minute candles yet", STALE_10M_CANDLES: "the 10-minute candles are late" };
@@ -94,6 +94,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const facts = [
     { label: "Call", value: go ? `GO ${go.side}` : "WAIT" },
     { label: "ES Master line (30m)", value: line?.ok ? `${line.color} (${pts(line.reading)}) — ${strategy2 ? "Strategy 2" : "Strategy 1"}` : "not known yet: no new trade" },
+    { label: "Indexes (30m)", value: f.indexes?.ok ? `${f.indexes.bull} bullish · ${f.indexes.bear} bearish of ${f.indexes.total} — needs ${f.indexes.need}` : "not known yet: no new trade" },
     { label: "Engine 22", value: killed ? `KILLED — ${e22Line}` : e22Line },
     { label: "Zone", value: zoneLine },
     vsMid && { label: "Price vs midline", value: vsMid },
@@ -105,7 +106,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const chipText = r.healthy !== true ? (noCandles ? "MARKET CLOSED" : null) : go ? `GO ${go.side} · ${r.entryOk ? "entry OK" : "entry not now"}` : strategy2 ? "Strategy 2's turn" : f.negotiating ? "Back and forth" : null;
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : "NEUTRAL",
-    label, plainEnglish: plain, waitingFor: go || r.healthy !== true ? null : strategy2 ? "The 30-minute ES Master line to turn yellow." : f.afterTrade?.state === "WAITING" ? "Price to hit the midline (a trade just closed)." : "A 10-minute close on the right side of the midline and the 10 EMA, the way Submicro is going.",
+    label, plainEnglish: plain, waitingFor: go || r.healthy !== true ? null : strategy2 ? "The 30-minute ES Master line to turn yellow." : f.afterTrade?.state === "WAITING" ? "Price to hit the midline (a trade just closed)." : "A 10-minute close on the right side of the midline and the 10 EMA, the way Submicro is going, with enough indexes agreeing.",
     facts, sourceTimestamp: r.asOf ?? null,
     details: {
       zone: z ? `${pts(z.low)}–${pts(z.high)}, midline ${pts(z.midline)}` : null,

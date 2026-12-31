@@ -14,7 +14,7 @@ Coordination thread: #986. Project docs: `claude/ENGINE20_BACKTESTING_PASSOVER_2
 6. **Print the limits** with every result (list below).
 
 ## The chain (`services/core/logic/engine20/chain.js`)
-The chain is evaluated on every completed 5m close, with the 30-minute ES Master line (no history = no trade), the replay's own trades and Engine 4's 60-minute memory, as live (Dec 30).
+The chain is evaluated on every completed 5m close, with the 30-minute ES Master line (no history = no trade), the replay's own trades and the index rule from saved 30-minute candles (`indexHistory.js`; a moment without index history = no trade), and Engine 4's 60-minute memory, as live (Dec 30).
 
 | Step | Engine function | What the harness supplies (Engine 26 / journal / clock roles) |
 |---|---|---|

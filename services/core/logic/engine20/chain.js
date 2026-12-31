@@ -114,12 +114,13 @@ function excursions(side, entry, bars) {
  *                     mgmtBars5m:[{time(sec),...}], oneMinuteFromMs }]  — raw prices of that contract, sorted
  * @param zonesAt    (ms) => { zones:[{low,high}], sha }        zones as drawn that day
  * @param esMasterRows ES Master history rows [{ time, master }] (the 30-minute line: yellow = Strategy 1's turn). None = no trade.
+ * @param indexesAt  (nowMs) => the index read at that moment (engine20/indexHistory.js). Not known = no trade.
  * @param e22At      (ms, contract) => hindsight line or null    (#997, prices on this contract)
  * @param todTableAt (ms) => Engine 4 time-of-day table built from sessions before that day
  * @param aiAt       (ms, zone) => { aiSide } | null              saved Engine 3 AI answers (never called here)
  * @param tradeRule  CODE (live: the code GO trades) | AI (the AI's side) | BOTH (code GO when the AI agrees)
  */
-export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, esMasterRows = [], aiAt = () => null, tradeRule = "CODE",
+export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, esMasterRows = [], indexesAt = () => null, aiAt = () => null, tradeRule = "CODE",
   switches = BACKTEST_SWITCHES, policy = readPolicy({}), isExpectedGap = () => false, eventDayAt = () => null } = {}) {
   if (!TRADE_RULES.includes(tradeRule)) throw new Error(`tradeRule must be one of ${TRADE_RULES.join(", ")}`);
   const env6 = { ENGINE6_GO_LIMIT_BACKUP_ENABLED: switches.ENGINE6_GO_LIMIT_BACKUP_ENABLED, ENGINE8_KILL_SWITCH: switches.ENGINE8_KILL_SWITCH };
@@ -199,7 +200,7 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, e
       const zv = zonesAt(now);
       const zones = (zv?.zones ?? []).map((z) => ({ low: z.low, high: z.high, id: `Z${z.low}-${z.high}` }));
       const { record, nextState } = replayEngine3V8Step({ state: e3State, bars10m: ten, bars5m: bars5m.slice(Math.max(0, q - 599), q + 1), zones,
-        engine22Line: e22At(now, contract), line, lastTrade: lastTradeFrom(journal, now), contract, nowMs: now });
+        engine22Line: e22At(now, contract), line, indexes: indexesAt(now), lastTrade: lastTradeFrom(journal, now), contract, nowMs: now });
       e3State = nextState;
 
       // ---- the visit (Engine 26's role) ----

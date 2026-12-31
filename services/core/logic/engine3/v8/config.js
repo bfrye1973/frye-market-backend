@@ -1,6 +1,6 @@
 // Engine 3 — every number in one place. Rules: docs/engines/ENGINE3.md (Brian's page, Dec 30 2026).
 // BRIAN = his number. MANAGER = the Manager's guess for Brian's words; it waits for his number. DATA = data safety only.
-export const V8_VERSION = "engine3.v9.0";
+export const V8_VERSION = "engine3.v9.1";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1"; // the record's shape and address are unchanged for Engine 6 and the dashboard
 
 export const V8_CONFIG = Object.freeze({

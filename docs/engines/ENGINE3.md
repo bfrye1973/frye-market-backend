@@ -26,7 +26,7 @@ Old rules (v1 to v8.8): `ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`, archive only. 
 - **Not in the code yet:** Strategy 2 is not built, so nothing can trigger the close today. Strategy 2's build must include this whole block.
 - Replaces "get out when the line turns against us" (14:21), which never went live.
 
-## 1. The five rules (Brian, Dec 30 2026 14:05 to 14:10 AZ)
+## 1. The six rules (Brian, Dec 30 2026 14:05 to 17:23 AZ)
 > "we need to make this simple 1. Price is inside one of your zones. 2. A 10-minute candle closes below the midline. 3. 10 min candle must be below 10 ema 4. must be going in direction of submicro count" (14:05) · "once price is taken. stop loss at 40 points of price taken" (14:05) · "Change all the rules that I just told you. Rewrite the entire script" (14:10)
 
 | # | SHORT | LONG |
@@ -36,8 +36,19 @@ Old rules (v1 to v8.8): `ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`, archive only. 
 | 3 | It closed **below the 10-minute 10 EMA** | above the 10 EMA |
 | 4 | Engine 22's Submicro is going **down** | up |
 | 5 | Stop = the price we got in at **+ 40 points** | − 40 points |
+| 6 | Enough indexes are **bearish**: 5 of 8 in stock hours, 3 of 5 at night | bullish |
 
-The line is yellow and rules 1 to 4 are all true at a 10-minute close = the GO, at that close. Nothing else is needed to start it. A close exactly on the midline or the EMA is neither side.
+The line is yellow and rules 1 to 4 and 6 are all true at a 10-minute close = the GO, at that close. Nothing else is needed to start it. A close exactly on the midline or the EMA is neither side.
+
+**Rule 6, the indexes** (Brian 16:58: "i think u need to do the same same but maybe 5 out 8 because you are in yellow so all of them will not be linging up. it will give u more confirmation"; 17:06: "u only need 3 out 5 to go"; 17:23: "yes" to building it)
+- **Stock hours** (9:30 to 16:00 New York): ES, SPY, QQQ, IWM, DIA, NVDA, MDY and VIX in reverse. This is Engine 21's own 30-minute card.
+- **Every other hour:** ES, NQ, YM, RTY, EMD, read with Engine 21's functions on 30-minute candles.
+- An index without the latest finished candle does not count. Read failed = no new trade until it is back. On a stock holiday the day set has no data, so no trade in those hours.
+- It is checked for new entries only. It never ends a GO and never touches an open trade.
+- From Strategy 2's sheet, not said by Brian for Strategy 1: the 30-minute candles and the stock-hours split.
+- One place: `logic/strategy1/indexAlignment.js`.
+
+**Not a rule here:** Strategy 2's "100 points above the low" for longs. Brian 17:19: "no do not do that for strategy 1 because most of the time at the bottom it will be yellow."
 
 ## 2. When Engine 3 stays out (Brian's earlier decisions, kept)
 | Lock | Rule | Brian |

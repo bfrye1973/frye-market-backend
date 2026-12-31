@@ -81,11 +81,12 @@ test("cycle: 5m candles, the ES Master rows and Engine 22's card reach the decis
   const rows = (master) => Array.from({ length: 200 }, (_, i) => ({ time: (T0 + i * 10 * MIN) / 1000, master }));
   const strat = { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro: { degree: "submicro", activeWave: "C", direction: "DOWN", publishFromUtc: new Date(T0).toISOString(),
     readerInvalidation: { price: 7400, type: "CLOSE_ABOVE", label: "x" }, levels: [{ key: "a", ratio: 1, price: 7000, status: "WATCH" }] } } } };
-  const run = (x = {}, now = endMs + MIN) => runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: b, evaluationTimeMs: now, engine22WaveStrategy: strat, esMasterRows: rows(55), ...x }).record;
+  const run = (x = {}, now = endMs + MIN) => runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: b, evaluationTimeMs: now, engine22WaveStrategy: strat, esMasterRows: rows(55), indexes: { ok: true, set: "NIGHT", need: 3, total: 5, bull: 0, bear: 4, noData: 0 }, ...x }).record;
   const r = run();
   assert.equal(r.call, "SHORT", r.reasons.join(" | ")); assert.equal(r.go.startMs, endMs); assert.equal(r.go.stopShown, 7243);
   assert.equal(run({}, endMs - MIN).call, "WAIT", "the 10-minute candle has not closed");
   assert.match(run({ esMasterRows: rows(40) }).reasons.join(" "), /Strategy 2's turn/);
   assert.match(run({ esMasterRows: [] }).reasons.join(" "), /not known yet/);
   assert.equal(run({ engine22WaveStrategy: null }).call, "WAIT");
+  assert.match(run({ indexes: null }).reasons.join(" "), /indexes are not known yet/);
 });

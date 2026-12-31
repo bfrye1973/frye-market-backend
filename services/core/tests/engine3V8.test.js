@@ -9,17 +9,18 @@ import { V8_CONFIG } from "../logic/engine3/v8/config.js";
 const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
 const Z = { low: 7390, high: 7428, midline: 7409, id: "z" };
 const YELLOW = { ok: true, color: "YELLOW", reading: 55 }, RED = { ok: true, color: "RED", reading: 40 }, GREEN = { ok: true, color: "GREEN", reading: 70 };
+const ALL = { ok: true, set: "DAY", need: 5, total: 8, bull: 8, bear: 8, noData: 0 }; // both sides open: the index rule has its own test
 const e22 = (direction = "DOWN", x = {}) => ({ countKilled: false, submicro: { wave: "C", direction, complete: false, levels: [], ...x } });
 const candles = (closes) => closes.map((c, i) => { const o = i ? closes[i - 1] : c; return { startMs: T0 + i * TEN, open: o, high: Math.max(o, c) + 0.5, low: Math.min(o, c) - 0.5, close: c, volume: 100 }; });
 // ~25 hours swinging above the zone, so there is 1-hour history and no fast move
 const BEFORE = Array.from({ length: 150 }, (_, i) => 7446 + 4 * Math.sin(i / 9));
 const DOWN = [7436, 7428, 7420, 7412, 7404]; // 7404 is the first close below the midline
-const at = (closes, x = {}) => { const bars = candles(closes); return decideV8({ zone: Z, bars10m: bars, now: bars.at(-1).startMs + TEN + MIN, engine22: e22(), line: YELLOW, ...x }); };
+const at = (closes, x = {}) => { const bars = candles(closes); return decideV8({ zone: Z, bars10m: bars, now: bars.at(-1).startMs + TEN + MIN, engine22: e22(), line: YELLOW, indexes: ALL, ...x }); };
 /** Steps every 5 minutes like the server, keeping the GO list. `input(t)` may change what the engine is told. */
 function live(closes, from, input = () => ({}), extraMin = 0) {
   const bars = candles(closes); let ledger = []; const all = [];
   for (let t = bars[from].startMs + TEN; t <= bars.at(-1).startMs + TEN + extraMin * MIN; t += 5 * MIN) {
-    const r = decideV8({ zone: Z, bars10m: bars, now: t + MIN, engine22: e22(), line: YELLOW, ledger, ...input(t) });
+    const r = decideV8({ zone: Z, bars10m: bars, now: t + MIN, engine22: e22(), line: YELLOW, indexes: ALL, ledger, ...input(t) });
     ledger = [...ledger, ...r.ledgerUpdates]; all.push({ t, r });
   }
   return { all, ledger, bars, closeOf: (i) => bars[i].startMs + TEN, r: all.at(-1).r };
@@ -51,7 +52,7 @@ test("page §0: red or green = Strategy 2's turn, not known = no new trade", () 
 });
 
 // ---- rules 1 to 4, one at a time ----
-const open = (x) => cage({ z: zoneOf(Z), bar: { close: 7400 }, ema: 7410, engine22: e22(), trend: { ok: true, blocks: null }, line: YELLOW, ...x }).allowed;
+const open = (x) => cage({ z: zoneOf(Z), bar: { close: 7400 }, ema: 7410, engine22: e22(), trend: { ok: true, blocks: null }, line: YELLOW, indexes: ALL, ...x }).allowed;
 test("rule 1: only inside the zone, up to its edges", () => {
   assert.equal(open({ bar: { close: 7390 } }).SHORT, true, "the bottom line itself: no room rule any more");
   assert.equal(open({ bar: { close: 7389.75 } }).SHORT, false);
@@ -78,8 +79,18 @@ test("rule 4: only the way Submicro is going; dead, unread, finished or no direc
 test("nothing else is needed: no 5-minute candle, no full body, no close past the last candle's low", () => {
   const bars = candles([...BEFORE, ...DOWN]), last = bars.at(-1);
   Object.assign(bars.at(-2), { low: 7399 }); Object.assign(last, { open: 7404.5, high: 7416, low: 7400, close: 7404 });
-  const r = decideV8({ zone: Z, bars10m: bars, bars5m: [], now: last.startMs + TEN + MIN, engine22: e22(), line: YELLOW });
+  const r = decideV8({ zone: Z, bars10m: bars, bars5m: [], now: last.startMs + TEN + MIN, engine22: e22(), line: YELLOW, indexes: ALL });
   assert.equal(r.call, "SHORT", r.reasons.join(" | "));
+});
+
+test("rule 6: enough indexes on the trade's side; not known = neither side; losing them stops new entries but does not end the GO", () => {
+  const ix = (bull, bear) => ({ ...ALL, bull, bear });
+  assert.equal(open({ indexes: ix(0, 5) }).SHORT, true); assert.equal(open({ indexes: ix(3, 4) }).SHORT, false); assert.equal(open({ indexes: ix(8, 0) }).SHORT, false);
+  assert.equal(open({ indexes: { ok: true, set: "NIGHT", need: 3, total: 5, bull: 1, bear: 3, noData: 0 } }).SHORT, true);
+  assert.equal(open({ indexes: null }).SHORT, false); assert.equal(open({ indexes: { ok: false } }).SHORT, false);
+  const cut = T0 + (N + 5) * TEN + 5 * MIN, x = live([...BEFORE, ...DOWN, 7403, 7402], N, (t) => (t === cut ? { indexes: ix(4, 4) } : {})), r = x.all.find((a) => a.t === cut).r;
+  assert.deepEqual([r.call, r.entryOk, x.r.entryOk], ["SHORT", false, true]);
+  assert.match(r.reasons.join(" "), /4 of 8 indexes are bearish, needs 5/);
 });
 
 // ---- stay out ----
@@ -111,7 +122,7 @@ test("stay out: a fast 1-hour move blocks the side against it, until one 1-hour 
   assert.equal(open({ trend: { ok: false } }).SHORT, false, "not enough history = no trade");
 });
 test("stay out: old or missing data", () => {
-  const bars = candles([...BEFORE, ...DOWN]), p = { zone: Z, bars10m: bars, engine22: e22(), line: YELLOW, now: bars.at(-1).startMs + TEN + MIN };
+  const bars = candles([...BEFORE, ...DOWN]), p = { zone: Z, bars10m: bars, engine22: e22(), line: YELLOW, indexes: ALL, now: bars.at(-1).startMs + TEN + MIN };
   assert.equal(decideV8(p).call, "SHORT");
   assert.deepEqual(decideV8({ ...p, now: p.now + 20 * MIN }).health, ["STALE_10M_CANDLES"]);
   assert.deepEqual(decideV8({ ...p, zone: null }).health, ["NO_ZONE"]);
@@ -151,7 +162,7 @@ test("a missing read ends nothing: the GO stays, but no new entry until it is ba
 });
 test("a restart keeps the GO's start and its 60 minutes; the setup's start is the first candle that fits", () => {
   const closes = [...BEFORE, ...DOWN, 7403, 7402], x = live(closes, N), saved = JSON.parse(JSON.stringify(x.ledger));
-  const r = decideV8({ zone: Z, bars10m: x.bars, now: x.bars.at(-1).startMs + TEN + 2 * MIN, engine22: e22(), line: YELLOW, ledger: saved });
+  const r = decideV8({ zone: Z, bars10m: x.bars, now: x.bars.at(-1).startMs + TEN + 2 * MIN, engine22: e22(), line: YELLOW, indexes: ALL, ledger: saved });
   assert.equal(r.go.startMs, T0 + (N + 5) * TEN); assert.equal(r.ledgerUpdates.length, 0);
   const ten = completed(x.bars, Date.UTC(2027, 0, 1), 10);
   assert.equal(setupStart("SHORT", ten, emaOf(ten, 10), zoneOf(Z)), T0 + (N + 5) * TEN);

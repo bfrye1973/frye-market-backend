@@ -43,6 +43,7 @@ function series({ closes, vols }) {
   return { b5, b10, b1 };
 }
 
+const BOTH = { ok: true, set: "DAY", need: 5, total: 8, bull: 8, bear: 8, noData: 0 };
 const yellow = (b10, master = () => 55) => b10.map((b) => ({ time: b.closeTimeMs / 1000, master: master(b.closeTimeMs) }));
 function run(sc, opts = {}) {
   const { b5, b10, b1 } = series(sc);
@@ -55,7 +56,7 @@ function run(sc, opts = {}) {
       mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: opts.fiveMinuteOnly ? Infinity : fromMs }],
     zonesAt: () => ({ zones: ZONES, sha: "synthetic" }),
     e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
-    esMasterRows: opts.rows ?? yellow(b10),
+    esMasterRows: opts.rows ?? yellow(b10), indexesAt: opts.indexesAt ?? (() => BOTH),
     todTableAt, aiAt: opts.aiAt ?? (() => null), tradeRule: opts.tradeRule ?? "CODE",
   });
 }
@@ -77,6 +78,7 @@ test("the ES Master line in the chain: red or green = no new trade; an open trad
   const sc = scenario(), { b10 } = series(sc), entry = Date.parse(run(sc).trades[0].entryTimeUtc);
   for (const m of [40, 70]) assert.equal(run(sc, { rows: yellow(b10, () => m) }).trades.length, 0, String(m));
   assert.equal(run(sc, { rows: [] }).trades.length, 0, "no line = no trade");
+  for (const ix of [null, { ...BOTH, bull: 4 }]) assert.equal(run(sc, { indexesAt: () => ix }).trades.length, 0, "not enough indexes = no trade");
   for (const m of [40, 70]) assert.deepEqual(run(sc, { rows: yellow(b10, (t) => (t > entry + 20 * MIN ? m : 55)) }).trades[0].exits.map((x) => x.price), [1084, 1120, 1120]);
 });
 
@@ -200,7 +202,7 @@ test("FOMC / CPI day: the GO is refused (EVENT_DAY), nothing else changes", asyn
   const base = { segments: [{ contract: "ESH99", fromMs, toMs: b10.at(-1).closeTimeMs, isLast: true, bars10m: b10, bars5m: b5, mgmtBars1m: b1,
       mgmtBars5m: b5.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })), oneMinuteFromMs: fromMs }],
     zonesAt: () => ({ zones: ZONES, sha: "s" }), e22At: (ms) => ({ read: true, countKilled: false, degree: "MINUTE", wave: "W3", direction: "UP", barCloseUtc: new Date(ms).toISOString() }),
-    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3), esMasterRows: yellow(b10) };
+    todTableAt: (t) => engine4V8ReplayTodTable(hist, Math.floor(t / 86400e3) * 86400e3), esMasterRows: yellow(b10), indexesAt: () => BOTH };
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const goDay = day(run(sc).trades[0].entryTimeUtc ? Date.parse(run(sc).trades[0].entryTimeUtc) : 0);
   const out = runStrategy1Chain({ ...base, eventDayAt: eventDayLookup([{ sessionDate: goDay, event: "CPI" }], day) });

@@ -5,6 +5,7 @@
 //   stayOut.js    his stay-out decisions: dead count, wave 5 at its end, back and forth, fast 1-hour move, old data
 //   afterClose.js after a closed trade: price hits the midline first
 //   strategy1Stop.js  rule 5: the stop, 40 points from the entry
+//   strategy1/indexAlignment.js  rule 6: 5 of 8 indexes agree in stock hours, 3 of 5 at night (new entries only; it never ends a GO)
 //
 // The GO: rules 1 to 4 are all true on the last completed 10-minute candle and no lock is on. It starts at that candle's close and
 // lasts 60 minutes. It is written to the GO list (`ledger`, kept by the caller) so a restart does not start it again.
@@ -28,8 +29,8 @@ const azTime = (ms) => (fin(ms) ? `${new Date(ms - 7 * 3600e3).toISOString().sli
 export const goKey = (z, side, startMs) => `${z.id}|${side}|${startMs}`;
 
 /** Every rule and lock at one moment, and which sides are open. */
-export function cage({ z, bar, ema, engine22, trend, negotiating = false, afterTrade = { open: true, detail: "no closed trade" }, health = [], line = null }, cfg = V8_CONFIG) {
-  const locks = [...SIDES.flatMap((side) => fourRules(side, { z, bar, ema, engine22 }, cfg)), ...stayOut({ health, engine22, trend, negotiating, afterTrade, line })];
+export function cage({ z, bar, ema, engine22, trend, negotiating = false, afterTrade = { open: true, detail: "no closed trade" }, health = [], line = null, indexes = null }, cfg = V8_CONFIG) {
+  const locks = [...SIDES.flatMap((side) => fourRules(side, { z, bar, ema, engine22 }, cfg)), ...stayOut({ health, engine22, trend, negotiating, afterTrade, line, indexes })];
   const open = (side) => locks.every((l) => l.pass || (l.side && l.side !== side));
   const { state, detail } = countLock(engine22);
   return { allowed: { LONG: open("LONG"), SHORT: open("SHORT") }, engine22: { state, detail }, trend, locks };
@@ -49,12 +50,13 @@ export function setupStart(side, ten, emas, z) {
  * @param now        ms
  * @param engine22   { countKilled: true|false|null, reason?, submicro: { wave, direction, complete, levels } }
  * @param line       esMasterLineAt(...) for the last finished 30-minute candle (strategy1/esMasterLine.js); not ok = no new trade
+ * @param indexes    readIndexAlignment(...): how many indexes are on each side (strategy1/indexAlignment.js); not ok = no new trade
  * @param lastTrade  lastTradeFrom(journal trades); null = that rule is not applied (a replay without trades)
  * @param ledger     the GO list: [{ key, side, startMs, status: LIVE|ENDED, reason, atMs }] and the after-a-trade state
  * @param identity   { contract, contractSource, candidateId, zoneId, visitId } passed through for Engine 6
  * @returns the record; the caller adds `ledgerUpdates` to its list
  */
-export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.now(), engine22 = null, line = null, lastTrade = null, ledger = [], identity = null } = {}, cfg = V8_CONFIG) {
+export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.now(), engine22 = null, line = null, indexes = null, lastTrade = null, ledger = [], identity = null } = {}, cfg = V8_CONFIG) {
   const z = zoneOf(zone), ten = completed(bars10m, now, 10), five = completed(bars5m, now, 5), bar = ten.at(-1) ?? null;
   const emas = emaOf(ten, cfg.emaLen10m), ema = emas.length >= cfg.emaLen10m ? emas.at(-1) : null;
   const book = new Map((Array.isArray(ledger) ? ledger : []).filter((e) => e?.key).map((e) => [e.key, e]));
@@ -65,7 +67,7 @@ export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.no
 
   const afterTrade = afterClose({ lastTrade, z, five, book, now });
   const trend = trendLine(ten, cfg), negotiating = backAndForth(ten, z, cfg);
-  const cg = cage({ z, bar, ema, engine22, trend, negotiating, afterTrade, health, line }, cfg);
+  const cg = cage({ z, bar, ema, engine22, trend, negotiating, afterTrade, health, line, indexes }, cfg);
 
   // ---- the GO list: end what is over, then see if a new one starts ----
   const ledgerUpdates = [...afterTrade.updates];
@@ -103,7 +105,7 @@ export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.no
   const near = !z || !bar ? null : bar.close < z.midline ? "SHORT" : bar.close > z.midline ? "LONG" : null; // the side of the midline price is on
   const missing = (s) => cg.locks.filter((l) => !l.pass && (!l.side || l.side === s)).map((l) => `${l.name}: ${l.detail}`);
   const reasons = !healthy ? [...health] : go
-    ? [`GO ${call} since ${azTime(go.startMs)}: 10m close ${startPrice} is ${call === "SHORT" ? "below" : "above"} the midline and the 10 EMA, Submicro is going ${call === "SHORT" ? "down" : "up"}, and the ES Master line is yellow`, ...(entryOk ? [] : ["no new entry now", ...missing(call)])]
+    ? [`GO ${call} since ${azTime(go.startMs)}: 10m close ${startPrice} is ${call === "SHORT" ? "below" : "above"} the midline and the 10 EMA, Submicro is going ${call === "SHORT" ? "down" : "up"}, the ES Master line is yellow, and ${call === "SHORT" ? indexes?.bear ?? "?" : indexes?.bull ?? "?"} of ${indexes?.total ?? "?"} indexes agree`, ...(entryOk ? [] : ["no new entry now", ...missing(call)])]
     : wait ? [wait] : near ? [`no ${near} yet`, ...missing(near)] : ["price is on the midline"];
   return {
     schema: V8_RECORD_SCHEMA, version: V8_VERSION, mode: "PAPER_VIA_ENGINE6", asOfMs: now, asOf: iso(now), healthy, health, zone: z,
@@ -116,7 +118,7 @@ export function decideV8({ zone = null, bars10m = [], bars5m = [], now = Date.no
     allowedCalls: ["WAIT", ...SIDES.filter((s) => healthy && cg.allowed[s])],
     ledgerUpdates,
     facts: {
-      price: bar?.close ?? null, ema10m: r2(ema), esMasterLine: line, engine22: engine22 ?? null, trend, negotiating,
+      price: bar?.close ?? null, ema10m: r2(ema), esMasterLine: line, indexes, engine22: engine22 ?? null, trend, negotiating,
       half: !z || !bar ? null : bar.close > z.midline ? "ABOVE_MIDLINE" : bar.close < z.midline ? "BELOW_MIDLINE" : "ON_MIDLINE",
       priceVsMidline: z && bar ? r2(bar.close - z.midline) : null,
       setupStart: near && z ? iso(setupStart(near, ten, emas, z)) : null,

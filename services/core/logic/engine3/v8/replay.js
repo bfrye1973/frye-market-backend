@@ -35,13 +35,13 @@ export function pickZone({ zones, last, priorZone }) {
 }
 
 /**
- * One step at `nowMs`. `line` = lineForReplay(rows, bars10m, nowMs). state = { ledger, zone } from the step before (null at the start).
+ * One step at `nowMs`. `line` = lineForReplay(rows, bars10m, nowMs), `indexes` = indexesAtFrom(...)(nowMs) (engine20/indexHistory.js). state = { ledger, zone } from the step before (null at the start).
  * @returns {{ record, nextState }} record null when price is at no zone
  */
-export function replayEngine3V8Step({ state = null, bars10m = [], bars5m = [], zones = [], engine22Line = null, line = null, lastTrade = null, contract = null, nowMs } = {}, cfg = V8_CONFIG) {
+export function replayEngine3V8Step({ state = null, bars10m = [], bars5m = [], zones = [], engine22Line = null, line = null, indexes = null, lastTrade = null, contract = null, nowMs } = {}, cfg = V8_CONFIG) {
   const prior = state ?? { ledger: [], zone: null }, zone = pickZone({ zones, last: bars10m.at(-1) ?? null, priorZone: prior.zone });
   if (!zone) return { record: null, nextState: { ...prior, zone: null } };
-  const record = decideV8({ zone, bars10m, bars5m, now: nowMs, engine22: engine22FromHindsight(engine22Line), line, lastTrade, ledger: ledgerForDecision(prior.ledger),
+  const record = decideV8({ zone, bars10m, bars5m, now: nowMs, engine22: engine22FromHindsight(engine22Line), line, indexes, lastTrade, ledger: ledgerForDecision(prior.ledger),
     identity: { contract, contractSource: "REPLAY_BARS", candidateId: null, zoneId: zone.id, visitId: null } }, cfg);
   return { record: { ...record, replay: { version: ENGINE3_V8_REPLAY_VERSION, engine22Source: engine22Line ? `HINDSIGHT_${engine22Line.degree ?? "?"}` : "NONE", afterClosedTrade: lastTrade ? "APPLIED" : "NOT_APPLIED_NO_TRADES_GIVEN" } },
     nextState: { ledger: ledgerForDecision([...prior.ledger, ...record.ledgerUpdates]), zone } };

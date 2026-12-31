@@ -1,6 +1,6 @@
 # Engine 21 — index alignment
 
-**Owner:** Brian. **Manager:** Claude Engine 21 (from Dec 22 2026). **Display only:** no trading engine reads v1.
+**Owner:** Brian. **Manager:** Claude Engine 21 (from Dec 22 2026). **Read by one trading rule:** Strategy 1's index rule (Brian approved Dec 30 2026 17:23, before a full backtest): `logic/strategy1/indexAlignment.js`, 30-minute frame, `docs/engines/ENGINE3.md` rule 6. Changing the symbols, the direction rule or the 30m output changes trades: tell the Engine 3 Manager first.
 
 ## Rule sheet, v1
 - **Symbols (8):** ES, SPY, QQQ, IWM, DIA, NVDA, MDY, VIX.

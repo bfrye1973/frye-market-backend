@@ -28,6 +28,7 @@ import { sessionDateAz } from "../logic/barArchive/esBarArchive.js";
 import { isExpectedGap } from "./engine9ManageTradesV2.js";
 import { V8_VERSION } from "../logic/engine3/v8/config.js";
 import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
+import { loadIndexSides, indexesAtFrom, to30 } from "../logic/engine20/indexHistory.js";
 import { ENGINE4_V8_VERSION } from "../logic/engine4/v8/engine4V8Config.js";
 import { ENGINE6_V2_VERSION } from "../logic/engine6/v2/engine6V2.js";
 import { REPLAY_FILL_VERSION } from "../logic/trading/engine8ReplayFill.js";
@@ -96,7 +97,7 @@ export function oneMinuteFrom(bars1m, fromMs, toMs) {
 
 function gitSha() { try { return process.env.RENDER_GIT_COMMIT || execSync("git rev-parse HEAD", { cwd: HERE, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return null; } }
 
-export async function runEngine20Backtest({ argv = process.argv.slice(2), log = console.log, load = loadBars, loadRows = readEsMasterRows } = {}) {
+export async function runEngine20Backtest({ argv = process.argv.slice(2), log = console.log, load = loadBars, loadRows = readEsMasterRows, loadIndexes = loadIndexSides } = {}) {
   const fromAz = arg(argv, "--from", "2026-10-20"), toAz = arg(argv, "--to", "2026-12-18");
   const ruleArg = String(arg(argv, "--rule", "ALL")).toUpperCase();
   const rules = ruleArg === "ALL" ? [...TRADE_RULES] : [ruleArg];
@@ -174,10 +175,13 @@ export async function runEngine20Backtest({ argv = process.argv.slice(2), log = 
   const esMasterRows = await loadRows({ fromMs: FROM - 6 * 86400e3, timeoutMs: 60000 });
   if (!esMasterRows.length) throw new Error("ES_MASTER_HISTORY_NOT_READ: without the line Strategy 1 takes no trade");
 
+  // ---- the index rule (Brian Dec 30: 5 of 8 in stock hours, 3 of 5 at night). A moment without index history = no trade ----
+  const indexesAt = indexesAtFrom(await loadIndexes({ base: process.env.CORE_BASE_URL || `http://127.0.0.1:${Number(process.env.PORT) || 8080}`, es30: to30(h10.map(asSec)) }));
+
   const results = {};
   for (const rule of rules) {
     log(`[engine20] running trade rule ${rule}…`);
-    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, esMasterRows, aiAt, tradeRule: rule, isExpectedGap, eventDayAt });
+    const out = runStrategy1Chain({ segments, zonesAt, e22At, todTableAt, esMasterRows, indexesAt, aiAt, tradeRule: rule, isExpectedGap, eventDayAt });
     const testTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) < HOLD_OUT_FROM);
     const holdTrades = out.trades.filter((t) => Date.parse(t.entryTimeUtc) >= HOLD_OUT_FROM);
     const testVisits = out.visits.filter((v) => Date.parse(v.startUtc) < HOLD_OUT_FROM);

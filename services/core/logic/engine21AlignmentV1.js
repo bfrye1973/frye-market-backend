@@ -1,6 +1,7 @@
 // services/core/logic/engine21AlignmentV1.js
 // Engine 21 v1 — index alignment, shown beside v0 (engine21Alignment.js is untouched).
-// DISPLAY ONLY: no trading engine may read this until the owner approves it after a backtest.
+// Shown on the dashboard. One trading rule reads the 30m frame: Strategy 1's index rule (owner approved Dec 30 2026 17:23;
+// logic/strategy1/indexAlignment.js). No other trading engine may read it without his approval.
 //
 // Owner rule sheet (Dec 22 2026):
 //  - 8 symbols: ES (the futures contract the system is on now), SPY, QQQ, IWM, DIA, NVDA, MDY, VIX.

@@ -23,7 +23,7 @@ test("replay step: no zone -> no record; the live decision, repeatable; no line 
   const Z = [{ low: 7390, high: 7428 }], closes = [...Array.from({ length: 150 }, (_, i) => 7446 + 4 * Math.sin(i / 9)), 7436, 7428, 7420, 7412, 7404];
   const bars = closes.map((c, i) => { const o = i ? closes[i - 1] : c; return bar(i, o, Math.max(o, c), Math.min(o, c), c); }), now = bars.at(-1).closeTimeMs;
   const e22 = { read: true, countKilled: false, wave: "C", direction: "DOWN" }, rows = Array.from({ length: 160 }, (_, i) => ({ time: (T0 + i * 600000) / 1000, master: 55 }));
-  const step = (x = {}) => replayEngine3V8Step({ bars10m: bars, zones: Z, engine22Line: e22, line: lineForReplay(rows, bars, now), nowMs: now, ...x });
+  const step = (x = {}) => replayEngine3V8Step({ bars10m: bars, zones: Z, engine22Line: e22, line: lineForReplay(rows, bars, now), indexes: { ok: true, set: "NIGHT", need: 3, total: 5, bull: 0, bear: 5 }, nowMs: now, ...x });
   const a = step();
   assert.equal(a.record.call, "SHORT", a.record.reasons.join(" | ")); assert.deepEqual(a.record, step().record);
   assert.equal(a.record.replay.engine22Source, "HINDSIGHT_?");

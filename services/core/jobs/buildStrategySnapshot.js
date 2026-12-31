@@ -131,6 +131,7 @@ import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
 import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
+import { readIndexAlignment } from "../logic/strategy1/indexAlignment.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
   readLastPaperTrade as readLastPaperTradeForEngine3V8, appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
 import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
@@ -9208,6 +9209,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
         if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
       } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
+      const [esMasterRows, indexes] = await Promise.all([readEsMasterRows({ nowMs }), readIndexAlignment({ nowMs })]);
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,
@@ -9216,7 +9218,8 @@ patchedConfluence.context.reaction.paperScalpReaction =
         bars10m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? [] : marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
         evaluationTimeMs: nowMs,
         engine22WaveStrategy,
-        esMasterRows: await readEsMasterRows({ nowMs }), // the 30-minute line: yellow = Strategy 1's turn
+        esMasterRows, // the 30-minute line: yellow = Strategy 1's turn
+        indexes, // 5 of 8 in stock hours, 3 of 5 at night
         ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
         // The last Strategy 1 PAPER trade (read only): after it closes, price hits the midline before the next call.
         lastTrade: readLastPaperTradeForEngine3V8(strategy1PaperJournalFile(), { symbol, strategyId: s.strategyId }),
