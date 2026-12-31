@@ -96,12 +96,14 @@ const ideaFacts = ideas => (ideas ? {ideas: {setId: ideas.setId, joint: ideas.jo
 /** What broke: the close, and which wave of which count it was. */
 function breakFacts({degree, count, analysis}, state, {now, contract}) {
   const old = countCard({degree, count, analysis, state, zones: null, now, contract}), {countId: _c, startMs: _s, ...broken} = state.broken;
-  return {...broken, wave: old.wave, pattern: old.pattern, direction: old.direction, start: old.start};
+  // Brian's own Minute and bigger counts are never wiped by a line (Brian, 12/31 11:08): his waves and boxes go along, for the live card to keep showing.
+  const kept = !isIntraday(degree) && count.madeBy === "owner" ? {kept: old} : {};
+  return {...broken, wave: old.wave, pattern: old.pattern, direction: old.direction, start: old.start, ...kept};
 }
 /** A broken count: the best idea if there is one, else no boxes. */
 function brokenCard({degree}, broken, ideas) {
-  const show = ideas?.list.find(i => i.id === ideas.showing) ?? null;
-  return {...(show ? show.card : {degree, ...NOTHING}), status: show ? "NOT_PROVEN" : "BROKEN", broken, waitingFor: isIntraday(degree) ? "the bot's ideas or a new count" : "Brian's recount",
+  const show = ideas?.list.find(i => i.id === ideas.showing) ?? null, {kept, ...facts} = broken;
+  return {...(show ? show.card : {degree, ...NOTHING}), status: show ? "NOT_PROVEN" : "BROKEN", broken: facts, ...(kept && !show ? {kept} : {}), waitingFor: isIntraday(degree) ? "the bot's ideas or a new count" : "Brian's recount",
     ...(show ? {idea: {id: show.id, rank: show.rank, name: show.name, state: show.state, proveLine: show.proveLine, killLine: show.killLine, decidedAtUtc: show.decidedAtUtc}} : {}), ...ideaFacts(ideas)};
 }
 /** One count through the candles and the memory. {problem}, or {state}: state.broken says whether it is broken. */
