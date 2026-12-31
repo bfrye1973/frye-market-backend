@@ -5,6 +5,8 @@ Columns: time (AZ) · Submicro wave + direction · next fib level · nearest mid
 
 ## 2026-12-31 (trading day ends 16:00 CT Dec 31)
 
+**Correction (16:05 CT wrap):** every note below used the Submicro levels as ESZ6 prices. The chart, the zones and price are ESH7 = level + 63.75. Corrected levels: 0.618 7441.00, 0.786 7432.75, 1.0 7422.00, 1.272 7408.50, 1.382 7403.00, 1.618 7391.00; wrong if a 10m close above 7472.00. So the 07:35 AZ "fib in buffer: YES" (7358.25 at the 7354.25 midline) was wrong: no Submicro level sat near 7354.25 or 7288 all day. The only level in a midline buffer was 1.272 7408.50 at the 7409 midline, and price never got within 15 pts of it. Engine 3 Next's 7441.00-7391.00 card text was correct, not stale. Full day: `ENGINE22_AT_ZONES.md` day log.
+
 ### 13:35 AZ = 14:35 CT (regular session; data as of 20:35 UTC)
 - Submicro: wave C DOWN (running), measured on wave A 50.00 pts; wrong if a 10m close above 7408.25. All six levels touched; the lowest, 1.618 = 7327.25 (touched Dec 30 18:00 UTC), now sits 7 pts above price. Nothing left below it (nextRows empty). Engine 22 published one new Submicro pivot LOW 7292.25 (12:40 AZ); the scanner's diagonal count was invalidated at 13:00 AZ (scanner shadow, not the card).
 - Nearest owner zone midline: 7288 (zone 7268-7308). Price 7317.75 (Engine 3 Next 20:35 UTC; 7320.25 on the 20:30 picture) = 29.75 above it, and 9.75 above the zone top: price left the zone upward, last inside 13:05 AZ. Next midline up: 7354.25 (zone 7335.25-7373.25), 36.5 above price. Engine 26 shows no zone location now (NO_ENGINE26_ZONE); Engine 3 Next: WAIT.
