@@ -6,6 +6,8 @@ import express from "express";
 import router from "../routes/esMasterHistory.js";
 import { TF_SEC } from "../logic/futuresMeter/esMasterHistory.js";
 
+delete process.env.REPLAY_DATA_DIR; // never touch a real saved history with made-up readings
+
 const CLOSE = Date.parse("2026-06-24T15:00:00Z") / 1000; // a 10m close, soon after the history starts
 const OPEN = CLOSE - 600, FIXED = CLOSE - 1200;          // FIXED = the candle the feed corrects later
 const DAYS = { "10m": 12, "30m": 20, "1h": 35, "4h": 90, "1d": 420 };
