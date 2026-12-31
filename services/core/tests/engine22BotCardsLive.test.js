@@ -247,12 +247,20 @@ test("Minor 1 fibs: a new low moves them; a box is green only when price reached
   const b = withMinute(start(fresh()), MINUTE_1231), one = cards(run(b, {bars: add([7360, 7300, 7350], [7430, 7345, 7425.5])})).minor;
   assert.deepEqual(one.levels.map(l => [l.displayPrice, l.status]), [[7425.25, "TOUCHED"], [7464, "WATCH"], [7502.75, "WATCH"], [7557.75, "WATCH"], [7581.25, "WATCH"]]);
 });
-test("Minor 1 fibs: wave 4 marked done gives fixed boxes from its end; five waves done or a count saved in the other contract stay right", () => {
-  const at4 = {price: 7346.25, contract: "ESH7", at: "2026-12-31 06:00"}, five = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: [...MINUTE_1231.points.slice(0, 4), {price: 7344.25, contract: "ESH7", at: "2026-12-28 10:30"}]}))).minor;
-  if (five.levels.length) { assert.match(five.next.label, /FROM THE MINUTE 4 END/); assert.equal(five.levels.at(-1).displayPrice, 7344.25 + 281.25); }
-  assert.ok(at4);
-  const z = MINUTE_1231.points.map(p => ({...p, price: p.price - 63.75, contract: "ESZ6"})), k = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: z})));
-  assert.equal(k.minor.start.displayPrice, 6948.75);
+test("Minor 1 fibs: wave 4 marked done gives fixed boxes from its end; a count saved in the other contract stays right", () => {
+  const five = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: [...MINUTE_1231.points, {price: 7344.25, contract: "ESH7", at: "2026-12-24 10:30"}]}))).minor;
+  assert.match(five.next.label, /FROM THE MINUTE 4 END/); assert.equal(five.levels.at(-1).displayPrice, 7344.25 + 281.25); assert.equal(five.levels.length, 5);
+  const z = MINUTE_1231.points.map(p => ({...p, price: p.price - 63.75, contract: "ESZ6"}));
+  assert.equal(cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: z}))).minor.start.displayPrice, 6948.75);
+});
+test("Minute with a bad contract or price: only Minute is a problem; Micro, Submicro and the gate do not change, no old Minor boxes", () => {
+  const ok = run(withMinute(start(fresh()), MINUTE_1231)), P = MINUTE_1231.points;
+  for (const bad of [{...P[1], contract: "ESM7"}, {...P[1], price: 7276.8}]) {
+    const s = run(withMinute(start(fresh()), {...MINUTE_1231, points: [P[0], bad, ...P.slice(2)]})), k = cards(s);
+    assert.equal(s.botCards.status, "LIVE"); assert.deepEqual([s.countGate.status, s.countGate.reasons], [ok.countGate.status, ok.countGate.reasons]);
+    for (const d of ["micro", "submicro"]) assert.deepEqual([k[d].headline, k[d].levels.map(l => l.price)], [cards(ok)[d].headline, cards(ok)[d].levels.map(l => l.price)], d);
+    assert.equal(k.minute.cardStatus, "PROBLEM"); assert.deepEqual([k.minor.levels, k.minor.next.rows], [[], []]); assert.doesNotMatch(JSON.stringify(k.minor), /7502[^.]|7438\.25|RETRACEMENT/i);
+  }
 });
 test("chart: every card with a count gives its nodes and its fib lines, Minute and Minor too, with the running low", () => {
   const s = run(withMinute(start(fresh()), MINUTE_1231)), d = s.currentCardChart.degrees;
