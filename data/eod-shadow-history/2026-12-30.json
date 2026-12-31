@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-31T14:32:42.249047+00:00",
+  "updated_at_utc": "2026-12-31T20:23:45.624128+00:00",
   "completedSessionDate": "2026-12-30",
   "score": 63.5,
   "state": "CONSTRUCTIVE_MIXED",
@@ -205,9 +205,9 @@
       "available": true,
       "state": "YELLOW",
       "sessionDate": "2026-12-30",
-      "close": 7364.25,
-      "ma10": 7405.5,
-      "ma20": 7309.45,
+      "close": 7320.25,
+      "ma10": 7401.1,
+      "ma20": 7307.25,
       "ma10Prior": 7373.175,
       "ma20Prior": 7315.0375,
       "ma10Upsloping": true,
@@ -272,7 +272,7 @@
       }
     },
     "large": {
-      "members": 68,
+      "members": 67,
       "nh": 19,
       "nl": 3,
       "up": 0,
@@ -289,7 +289,7 @@
       }
     },
     "mid": {
-      "members": 8,
+      "members": 9,
       "nh": 1,
       "nl": 4,
       "up": 0,
