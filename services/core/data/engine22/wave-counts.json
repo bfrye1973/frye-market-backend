@@ -1050,6 +1050,43 @@
     "degree": "micro",
     "wave": "C"
    }
+  },
+  {
+   "id": "minute-20261231",
+   "degree": "minute",
+   "madeBy": "owner",
+   "words": "go ahead and complete the minute cards right now with these numbers.  looks like wave 4 should be done but not sure yet",
+   "saidAz": "2026-12-31 07:12",
+   "source": "Brian's 30-minute chart of 12/31 07:12 AZ (blue 0 to iv). His dots sit a little off the candles, so these are the exact highs and lows. His 0 is the second low, 6948.75 of 12/16 09:10 (Brian, 12/17 18:03: \"yes wave 1 start at 6948.75\"). Wave 4 stays running. Relayed by the Engine 22 Manager",
+   "publishFromUtc": "2026-12-31T14:13:00Z",
+   "pattern": "1-5",
+   "direction": "UP",
+   "points": [
+    {
+     "price": 6948.75,
+     "contract": "ESH7",
+     "at": "2026-12-16 09:10"
+    },
+    {
+     "price": 7276.75,
+     "contract": "ESH7",
+     "at": "2026-12-17 14:00"
+    },
+    {
+     "price": 7218.5,
+     "contract": "ESH7",
+     "at": "2026-12-17 19:40"
+    },
+    {
+     "price": 7499.75,
+     "contract": "ESH7",
+     "at": "2026-12-24 10:20"
+    }
+   ],
+   "parent": {
+    "degree": "minor",
+    "wave": "1"
+   }
   }
  ],
  "ideas": []

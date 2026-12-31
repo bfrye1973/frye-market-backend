@@ -2,7 +2,7 @@
 // Brian, 12/28 12:58 AZ: "we agreed on micro and sub-micro will be updating the charts, not me."
 //
 // On = the Submicro and Micro cards everybody reads (dashboard, Engine 3, Engine 29, the count gate) are built by the card builder from the counts
-// Wave Reader V2 saved. A new count is saved numbers: no code change, no merge, no restart. Minor and every bigger card stay as they are.
+// Wave Reader V2 saved. A new count is saved numbers: no code change, no merge, no restart. Every card above Minor stays as it is.
 // - Minute (Brian, 12/30: Minute 3 done, wave 4 down): his own Minute count, from the moment he gives one that is newer than the one on the old card. So a
 //   new Minute count is saved numbers too. It never adds a stop to new trades: its stop line stays exactly as it is on the old card.
 // - Both cards change together or not at all, so a Submicro never stands inside another Micro than the one shown.
@@ -76,6 +76,18 @@ function minuteCard(pack, old, good) {
   const {contractGuard: _g, killRule: _k, ...card} = dress(c, legacyCard(c, good), "minute");
   return {...card, ...(old?.killRule ? {killRule: old.killRule} : {})};
 }
+/** The Minor card while Brian's Minute waves make its wave 1. Brian, 12/22 15:07: a running wave 1 shows no fib boxes, only where it started, its way and
+ *  its wrong-if line. That line and the stop line stay exactly as they are on the old card. Null when his Minute count is not part of Minor wave 1. */
+function minorCard(pack, old) {
+  const c = pack.cards.minute, start = c?.waves?.[0]?.from, p = c?.parent;
+  if (old?.activeWave !== "W1" || p?.degree !== "minor" || String(p.wave) !== "1" || !Number.isFinite(start?.price)) return null;
+  const now = c.status === "RUNNING" && c.running ? `Minute wave ${c.running.wave} ${c.running.direction.toLowerCase()} is running now` : "the Minute count needs a new look";
+  const az = Number.isFinite(start.ms) ? new Date(start.ms - 7 * 3600000).toISOString() : null; // Arizona is UTC-7 all year
+  const at = {price: start.price, ...(az ? {dateAz: az.slice(0, 10), timeAz: az.slice(11, 16)} : {})};
+  return {start: at, waveStart: at, headline: `MINOR 1 UP from ${money(start.price)} (Brian's count)`, levels: [], fibMethod: null,
+    waves: [{wave: 1, mark: "1", from: at, to: null, status: "DEVELOPING"}], innerDegree: {degree: "minute", label: `Minute 1 to 5; ${now}`},
+    note: "Minor 1 is done when Minute 5 is done. Then Minor 2 down, with its pullback boxes", next: {status: "AFTER_W1", label: "Minor 2 down, after Minute 5 is done", rows: [], levels: []}};
+}
 /** Did the bot get the count that is on the old card by hand? Yes when his file holds a count of that size he did not save himself, from that moment or later. */
 const knowsHandCount = (doc, degree, handMs) => (doc.counts ?? []).some(c => c.degree === degree && !(c.madeBy === "bot" && c.savedBy) && Date.parse(c.publishFromUtc) >= handMs);
 /** Did he ever start here? His day records and candles are written with his counts, so they still tell when the counts are gone. The chat (waveReaderV2/chat.js)
@@ -98,6 +110,8 @@ export function applyBotCards({currentWavelength, env = process.env, dir, paths,
     for (const d of INTRADAY) { const {contractGuard: _g, ...card} = dress(pack.cards[d], legacyCard(pack.cards[d], good), d); cards[d] = move ? inContract(card, move) : card; }
     const minute = minuteCard(pack, old.minute, good);
     if (minute) { const {killRule, ...rest} = minute; cards.minute = {...(move ? inContract(rest, move) : rest), ...(killRule ? {killRule} : {})}; } // the old stop line is in the cards' contract already
+    const minor = minute ? minorCard(pack, old.minor) : null;
+    if (minor) cards.minor = {...old.minor, ...(move ? inContract(minor, move) : minor)};
     return {currentWavelength: {...currentWavelength, ownerNov29LowerDegree: {...old, ...cards}},
       botCards: {status: "LIVE", revision: counts.revision ?? null, notUsable: INTRADAY.filter(d => pack.cards[d].settled !== true),
         degrees: Object.fromEntries(INTRADAY.map(d => [d, {status: pack.cards[d].status, settled: pack.cards[d].settled === true, notSettledBecause: pack.cards[d].notSettledBecause ?? []}]))}};
