@@ -90,3 +90,13 @@ test("missing Engine 6 record: stand down, never allowed; reason words are plain
   assert.equal(plainE6("GO_ALREADY_TRADED"), "this GO already had its one trade");
   assert.match(plainE6("ENGINE4_MEMORY_TOO_OLD"), /too old/);
 });
+
+// Dec 31 2026 (owner): no GO / waiting on Engine 4 shows WAITING, not BLOCKED.
+import { buildPermissionV2 as _bp } from "../logic/traderView/engine6V2Card.js";
+test("Engine 6 card: no GO shows WAITING; kill switch shows BLOCKED", () => {
+  const section = (o) => o;
+  const node = (reasons) => ({ permission: { paper: { allowed: false, blockers: reasons } },
+    confluence: { context: { reaction: { engine6V2: { action: "STAND_DOWN", reasons }, engine3V8: { go: { active: false } } }, volume: { engine4V8: {} } } } });
+  assert.equal(_bp({ node: node(["ENGINE3_NO_ACTIVE_GO"]), section, nowMs: 0 }).sec.status, "WAITING");
+  assert.equal(_bp({ node: node(["ENGINE3_NO_ACTIVE_GO", "ENGINE8_KILL_SWITCH"]), section, nowMs: 0 }).sec.status, "BLOCKED");
+});

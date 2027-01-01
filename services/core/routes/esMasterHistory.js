@@ -4,11 +4,12 @@
 // GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
 // GET /api/v1/futures/es-master-history?variant=novolume   research copy with the volume part left out (owner Dec 29 2026)
 //
-// For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it. The Engine 3 AI bot (shadow,
-// changes no trade) reads it as a fact (owner Dec 21 19:39).
+// For the chart's "ES Master" line (owner Dec 12 2026). It gives no trade permission by itself. Engine 3 reads it for Strategy 1:
+// new trades only while the 30-minute line is yellow (docs/engines/ENGINE3.md §0; owner Dec 30 2026), and as a fact for the AI bot.
 // Readings are rebuilt with the live formula (logic/futuresMeter/esMasterHistory.js) from one continuous
 // ES series, back-adjusted at each quarterly roll (logic/futuresMeter/esContinuousBars.js), kept in
-// memory and on the persistent disk, and extended at most every 5 minutes.
+// memory and on disk, and refreshed at most every 5 minutes. Finished 10m candles only; each refresh also
+// rebuilds the last hour, so a late or corrected candle repairs itself (Dec 31 2026).
 
 import express from "express";
 import fs from "node:fs";
@@ -17,7 +18,9 @@ import {
   buildEsMasterHistoryAsync,
   DEFAULT_HISTORY_FROM,
   ES_MASTER_HISTORY_VERSION,
+  mergeRows,
   normalizeBars,
+  rebuildAfter,
   TF_SEC,
 } from "../logic/futuresMeter/esMasterHistory.js";
 import { contractChain, fetchPlan, fullOfTicker, stitchContinuous, WARMUP_DAYS } from "../logic/futuresMeter/esContinuousBars.js";
@@ -42,7 +45,7 @@ function cacheFile(variant, env = process.env) {
   return base ? path.join(base, "es-master", VARIANTS[variant].file) : null;
 }
 
-function readCache(file, variant) {
+export function readCache(file, variant) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
     return j?.version === VARIANTS[variant].version && Array.isArray(j.rows) ? j.rows : null;
@@ -136,7 +139,8 @@ async function loadBars(env = process.env) {
     }
   }
   const { bars, rolls, shifts } = stitchContinuous(chain, per);
-  return { bars, coveredFromSec, contracts: { chain: chain.map((c) => c.ticker), rolls, shifts, failures } };
+  // nowSec was taken before the bars were fetched: only candles closed by then are finished in `bars`.
+  return { bars, nowSec, coveredFromSec, contracts: { chain: chain.map((c) => c.ticker), rolls, shifts, failures } };
 }
 
 const newState = () => ({ rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null });
@@ -150,12 +154,11 @@ async function refresh(variant = "full", env = process.env) {
       const file = cacheFile(variant, env);
       if (!state.rows && file) state.rows = readCache(file, variant);
       // Rows built while an older contract was unavailable are rebuilt from scratch once it is back.
-      const { bars, coveredFromSec, contracts } = await loadBars(env);
+      const { bars, nowSec, coveredFromSec, contracts } = await loadBars(env);
       const partial = coveredFromSec > FROM_SEC;
       const have = state.partial && !partial ? [] : state.rows || [];
-      const after = have.length ? have[have.length - 1].time : -Infinity;
-      const fresh = await buildEsMasterHistoryAsync(bars, { fromSec: coveredFromSec, after, noVolume: VARIANTS[variant].noVolume });
-      state.rows = [...have, ...fresh];
+      const fresh = await buildEsMasterHistoryAsync(bars, { fromSec: coveredFromSec, after: rebuildAfter(have), nowSec, noVolume: VARIANTS[variant].noVolume });
+      state.rows = mergeRows(have, fresh);
       state.partial = partial;
       state.contracts = contracts;
       state.coveredFrom = new Date(coveredFromSec * 1000).toISOString();

@@ -10,6 +10,7 @@ on:
       - 'services/core/logic/engine11/historyV2/contracts.js'
       - 'services/core/routes/esMasterHistory.js'
       - 'services/core/tests/esMasterHistory.test.js'
+      - 'services/core/tests/esMasterHistoryRoute.test.js'
       - 'services/core/tests/esContinuousBars.test.js'
       - '.github/workflows/es-master-history.yml'
   workflow_dispatch: {}
@@ -26,4 +27,4 @@ jobs:
           node-version: '20'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node --check services/core/routes/esMasterHistory.js
-      - run: node --test services/core/tests/esMasterHistory.test.js services/core/tests/esContinuousBars.test.js services/core/tests/esMarketMeterCore.test.js
+      - run: node --test services/core/tests/esMasterHistory.test.js services/core/tests/esMasterHistoryRoute.test.js services/core/tests/esContinuousBars.test.js services/core/tests/esMarketMeterCore.test.js

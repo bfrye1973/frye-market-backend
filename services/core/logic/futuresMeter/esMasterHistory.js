@@ -12,7 +12,7 @@
 
 import { computeEsMeterFromBars, TF_CONFIG } from "./esMarketMeterCore.js";
 
-export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v3"; // v3: daily session timing + back-adjusted rolls, from Jun 23
+export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v4"; // v4: finished 10m candles only (Dec 31 2026); v3: daily session timing + back-adjusted rolls, from Jun 23
 export const TF_SEC = Object.freeze({ "10m": 600, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 });
 export const DEFAULT_HISTORY_FROM = "2026-06-23T00:00:00Z"; // owner Dec 12: six months, across the Sep roll (esContinuousBars.js)
 
@@ -124,15 +124,17 @@ function rowAt(bars, t, opts = {}) {
 }
 
 /**
- * Readings at every completed 10m close from fromSec to the last completed 10m bar.
+ * Readings at every completed 10m close from fromSec to the last 10m bar completed by `nowSec`.
+ * The bar feed also returns the candle still forming: it gets no reading until it has closed.
+ * Pass the time taken BEFORE the bars were fetched, so a candle that closes during the fetch waits too.
  * Points after `after` only (for incremental updates).
  */
-export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity, noVolume = false } = {}) {
+export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity, noVolume = false, nowSec = Date.now() / 1000 } = {}) {
   const bars = prepareBars(barsByTf);
   const rows = [];
   for (const b of bars["10m"]) {
     const t = b.time + TF_SEC["10m"];
-    if (t < fromSec || t <= after) continue;
+    if (t < fromSec || t <= after || t > nowSec) continue;
     const r = rowAt(bars, t, { noVolume });
     if (r) rows.push(r);
   }
@@ -140,16 +142,32 @@ export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity, noV
 }
 
 /** Same rows as buildEsMasterHistory, yielding to the event loop every `chunk` rows (server use). */
-export async function buildEsMasterHistoryAsync(barsByTf, { fromSec, after = -Infinity, chunk = 100, noVolume = false } = {}) {
+export async function buildEsMasterHistoryAsync(barsByTf, { fromSec, after = -Infinity, chunk = 100, noVolume = false, nowSec = Date.now() / 1000 } = {}) {
   const bars = prepareBars(barsByTf);
   const rows = [];
   let n = 0;
   for (const b of bars["10m"]) {
     const t = b.time + TF_SEC["10m"];
-    if (t < fromSec || t <= after) continue;
+    if (t < fromSec || t <= after || t > nowSec) continue;
     const r = rowAt(bars, t, { noVolume });
     if (r) rows.push(r);
     if (++n % chunk === 0) await new Promise((resolve) => setImmediate(resolve));
   }
   return rows;
+}
+
+/** Rows rebuilt on every refresh (1 hour), so a candle that arrived late or was corrected repairs itself. */
+export const REBUILD_ROWS = 6;
+
+/** `after` for a refresh: the last saved row that is kept as is; -Infinity rebuilds everything. */
+export function rebuildAfter(rows, n = REBUILD_ROWS) {
+  return rows.length > n ? rows[rows.length - 1 - n].time : -Infinity;
+}
+
+/** Saved rows with the fresh ones on top: one row per time, in order. A row the feed no longer covers is kept. */
+export function mergeRows(have, fresh) {
+  if (!fresh.length) return have;
+  const byTime = new Map(have.map((r) => [r.time, r]));
+  for (const r of fresh) byTime.set(r.time, r);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
 }

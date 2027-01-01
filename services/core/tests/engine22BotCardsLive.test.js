@@ -208,7 +208,7 @@ test("Minute: the saved count is Brian's, 1 up 2 down 3 up done at 7499.75, 4 do
 });
 test("Minute: nothing else changes, and the trade gate says the same as before", () => {
   const before = run(start(fresh())), after = run(withMinute(start(fresh())));
-  for (const d of ["minor", "micro", "submicro"]) assert.deepEqual([cards(after)[d]?.headline, cards(after)[d]?.direction], [cards(before)[d]?.headline, cards(before)[d]?.direction], d);
+  for (const d of ["micro", "submicro"]) assert.deepEqual([cards(after)[d]?.headline, cards(after)[d]?.direction], [cards(before)[d]?.headline, cards(before)[d]?.direction], d);
   assert.deepEqual([after.countGate.status, after.countGate.reasons], [before.countGate.status, before.countGate.reasons]);
   assert.deepEqual(e3(after, nowOf(candles)).direction, e3(before, nowOf(candles)).direction);
 });
@@ -218,8 +218,72 @@ test("Minute: with no newer count of Brian's, or a bot's Minute count, the old c
   assert.equal(JSON.stringify(cards(run(withMinute(start(fresh()), {...MINUTE4, id: "x", madeBy: "bot"}))).minute), off);
   assert.equal(JSON.stringify(cards(run(withMinute(start(fresh())), {on: false})).minute), off);
 });
-test("Minute: a close above 7499.75 breaks the count and the card says so; it adds no stop of its own", () => {
+test("Minute: a close above 7499.75 is told on the card, which keeps its waves; it adds no stop of its own", () => {
   const b = withMinute(start(fresh())), bars = [...candles, ...[7502, 7503].map((c, i) => ({time: candles.at(-1).time + 600 * (i + 1), open: c, high: c + 1, low: c - 1, close: c, volume: 1}))], s = run(b, {bars});
-  assert.equal(cards(s).minute.cardStatus, "BROKEN"); assert.match(cards(s).minute.headline, /BROKE/);
+  assert.equal(cards(s).minute.activeWave, "W4"); assert.match(cards(s).minute.headline, /MINUTE WAVE 4 DOWN.*LINE CROSSED/);
   assert.ok(!(s.countGate.reasons ?? []).some(r => /minute/.test(r)), JSON.stringify(s.countGate.reasons));
+});
+
+// ---- Minor 1 while Brian's Minute waves make it (12/31) ----
+const MINUTE_1231 = {...all.counts.find(c => c.id === "minute-20261231"), publishFromUtc: MINUTE4.publishFromUtc};
+test("Minute 12/31: it starts at 6948.75; its boxes and its two lines are the same as before", () => {
+  const m = cards(run(withMinute(start(fresh()), MINUTE_1231))).minute, was = cards(run(withMinute(start(fresh())))).minute;
+  assert.equal(m.waves[0].from.displayPrice, 6948.75); assert.equal(m.activeWave, "W4");
+  assert.deepEqual(m.levels.map(l => l.displayPrice), was.levels.map(l => l.displayPrice));
+  assert.deepEqual([m.invalidation.price, m.hardLimit.price], [was.invalidation.price, was.hardLimit.price]);
+});
+const lowOf = k => k.minute.lowSoFar.displayPrice, q4 = x => Math.round(x * 4) / 4;
+test("Minor 1 up: starts where Minute 1 starts, fibs of Minute 5 from the wave 4 low, the wave 3 limit last, old boxes gone, its lines untouched", () => {
+  const old = cards(run(start(fresh()))).minor, k = cards(run(withMinute(start(fresh()), MINUTE_1231))), m = k.minor, low = lowOf(k);
+  assert.doesNotMatch(JSON.stringify(m), /7502[^.]|7438\.25|RETRACEMENT/i);
+  assert.deepEqual([m.activeWave, m.direction, m.start.displayPrice, m.start.dateAz, m.start.timeAz], ["W1", "UP", 6948.75, "2026-12-16", "09:10"]);
+  assert.deepEqual(m.levels.map(l => l.displayPrice), [...[0.382, 0.5, 0.618, 0.786].map(r => q4(low + 328 * r)), low + 281.25]);
+  assert.equal(m.levels.at(-1).label, "LIMIT"); assert.deepEqual(m.next.rows[0].levels.map(l => l.price), m.levels.map(l => l.price));
+  assert.match(m.next.label, /IF MINUTE 4 ENDED AT/); assert.match(m.innerDegree.label, /Minute wave 4 down is running now/); assert.match(m.note, /done when Minute 5 is done/);
+  for (const x of ["killRule", "invalidation", "mustHold", "structuralReference"]) assert.deepEqual(m[x], old[x], x);
+});
+const add = (...rows) => [...candles, ...rows.map(([h, l, c], i) => ({time: candles.at(-1).time + 600 * (i + 1), open: c, high: h, low: l, close: c, volume: 1}))];
+test("Minor 1 fibs: a new low moves them; a box is green only when price reached it after that low, not on the way down", () => {
+  const b = withMinute(start(fresh()), MINUTE_1231), one = cards(run(b, {bars: add([7360, 7300, 7350], [7430, 7345, 7425.5])})).minor;
+  assert.deepEqual(one.levels.map(l => [l.displayPrice, l.status]), [[7425.25, "TOUCHED"], [7464, "WATCH"], [7502.75, "WATCH"], [7557.75, "WATCH"], [7581.25, "WATCH"]]);
+});
+test("Minor 1 fibs: wave 4 marked done gives fixed boxes from its end; a count saved in the other contract stays right", () => {
+  const five = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: [...MINUTE_1231.points, {price: 7344.25, contract: "ESH7", at: "2026-12-24 10:30"}]}))).minor;
+  assert.match(five.next.label, /FROM THE MINUTE 4 END/); assert.equal(five.levels.at(-1).displayPrice, 7344.25 + 281.25); assert.equal(five.levels.length, 5);
+  const z = MINUTE_1231.points.map(p => ({...p, price: p.price - 63.75, contract: "ESZ6"}));
+  assert.equal(cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: z}))).minor.start.displayPrice, 6948.75);
+});
+test("Minute with a bad contract or price: only Minute is a problem; Micro, Submicro and the gate do not change, no old Minor boxes", () => {
+  const ok = run(withMinute(start(fresh()), MINUTE_1231)), P = MINUTE_1231.points;
+  for (const bad of [{...P[1], contract: "ESM7"}, {...P[1], price: 7276.8}]) {
+    const s = run(withMinute(start(fresh()), {...MINUTE_1231, points: [P[0], bad, ...P.slice(2)]})), k = cards(s);
+    assert.equal(s.botCards.status, "LIVE"); assert.deepEqual([s.countGate.status, s.countGate.reasons], [ok.countGate.status, ok.countGate.reasons]);
+    for (const d of ["micro", "submicro"]) assert.deepEqual([k[d].headline, k[d].levels.map(l => l.price)], [cards(ok)[d].headline, cards(ok)[d].levels.map(l => l.price)], d);
+    assert.equal(k.minute.cardStatus, "PROBLEM"); assert.deepEqual([k.minor.levels, k.minor.next.rows], [[], []]); assert.doesNotMatch(JSON.stringify(k.minor), /7502[^.]|7438\.25|RETRACEMENT/i);
+  }
+});
+test("chart: every card with a count gives its nodes and its fib lines, Minute and Minor too, with the running low", () => {
+  const s = run(withMinute(start(fresh()), MINUTE_1231)), d = s.currentCardChart.degrees;
+  for (const x of ["minor", "minute", "micro", "submicro"]) { assert.ok(d[x].nodes.length > 0, `${x} nodes`); assert.ok(d[x].levels.length > 0, `${x} fibs`); }
+  assert.deepEqual(d.minute.nodes.map(n => n.price).slice(0, 4), [6948.75, 7276.75, 7218.5, 7499.75]); assert.equal(d.minute.nodes.at(-1).running, true);
+  assert.equal(d.minor.nodes[0].price, 6948.75);
+});
+test("a crossed line never wipes Minute or Minor: same waves and boxes, the line is told, a new low still moves the boxes, trades unchanged (Brian, 12/31 11:08)", () => {
+  const ok = run(withMinute(start(fresh()), MINUTE_1231)), was = cards(ok), row = (i, x, l = x - 1) => ({time: candles.at(-1).time + 600 * (i + 1), open: x, high: x + 1, low: l, close: x, volume: 1});
+  for (const c of [7520, 7200]) {
+    const bars = [...candles, row(0, c), row(1, c)], s = run(withMinute(start(fresh()), MINUTE_1231), {bars}), k = cards(s);
+    assert.equal(k.minute.activeWave, "W4"); assert.equal(k.minute.settled, false); assert.match(k.minute.headline, /LINE CROSSED: 10m close/); assert.equal(k.minute.killRule?.ownerRemoved, was.minute.killRule?.ownerRemoved);
+    assert.deepEqual(k.minute.levels.map(l => l.displayPrice), was.minute.levels.map(l => l.displayPrice)); assert.deepEqual(k.minute.waves.slice(0, 3).map(w => w.to.displayPrice), [7276.75, 7218.5, 7499.75]);
+    assert.equal(k.minor.start.displayPrice, 6948.75); assert.equal(k.minor.levels.length, 5); assert.match(k.minor.innerDegree.label, /its line was crossed/);
+    assert.equal(k.minor.levels[2].displayPrice, q4(lowOf(k) + 328 * 0.618)); if (c === 7200) assert.equal(lowOf(k), 7199);
+    assert.doesNotMatch(JSON.stringify(k.minor), /7502[^.]|7438\.25|RETRACEMENT/i);
+    assert.deepEqual([s.countGate.status, s.countGate.reasons], [run(start(fresh()), {bars}).countGate.status, run(start(fresh()), {bars}).countGate.reasons]);
+    for (const d of ["minute", "minor"]) assert.ok(s.currentCardChart.degrees[d].nodes.length > 0 && s.currentCardChart.degrees[d].levels.length > 0, d);
+  }
+});
+test("Minor 1: with only a start there are no boxes; under another Minor wave the old card stays", () => {
+  const one = cards(run(withMinute(start(fresh()), {...MINUTE_1231, points: MINUTE_1231.points.slice(0, 1)}))).minor;
+  assert.deepEqual([one.levels, one.start.displayPrice], [[], 6948.75]);
+  const old = cards(run(start(fresh()))).minor;
+  assert.deepEqual(cards(run(withMinute(start(fresh()), {...MINUTE_1231, parent: {degree: "minor", wave: "3"}}))).minor, old);
 });

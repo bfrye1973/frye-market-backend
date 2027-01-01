@@ -1778,6 +1778,25 @@ Newest at the bottom. One short entry per work session.
 - Folded in the unmerged Dec 28 note + A7 (#1096, closed as superseded). Merged with Engine 26 at WAIT (location AWAY).
 - Still for the owner: review A1–A7 (A7 now 2 days — rule-3 nudge for 7470–7510 is his call); gap parking (rule 7, 5th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
 
+## 2026-12-30 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 30 (down −69; 7359–7472). 7470–7510 capped from below at its 7470 edge twice (−20); 7390–7428 held on its midline for 80 min (−2.1) then fought on its bottom edge (−16.8, −16.5); 7335.25–7373.25 held its upper half from above (+13.2). Day avg 14.7; running 11.4 over 67 visits.
+- PAPER SHORT planned at 7354.25 filled market 7365.5, stopped 7384.25: −$281.25 (zone held from above). Notes for Coach / Engine 8 in the log.
+- A7 now 3 days, A6 +1; no new auto lesson. PR left OPEN, not merged: Engine 26 showed price in the 7390–7428 buffer (alarm true) at run time — next run folds it in, or the owner merges at WAIT.
+- Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 6th session); 7390–7428 bottom-edge count (mixed); lesson 7 vs file.
+
+## 2026-12-31 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 31 (down −71; 7272–7393.5). 7335.25–7373.25 from above: upper half then midline overnight (+10.7, +3.4), RTH open poked 2–4 under the bottom edge (−12.6), broke 15:30Z. 7268–7308 from above held on its midline (+5.7, −0.4), low 7272; 7300 capped from below. Day avg 6.6 (best since Dec 24); running 11.1 over 72 visits.
+- PAPER SHORT planned 7288 filled market 7281, stopped 7319: −$570 (zone held from above; 2nd day running). Notes for Coach / Engine 8 in the log.
+- No new auto lesson (A5 +1, A6 +1 mixed). Folded in the unmerged Dec 30 note (#1121, closed as superseded). Merged with Engine 26 at AWAY (alarm false, after the close).
+- Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 7th session); Analyst trial ended today — keep / edit mode / stop; lesson 7 vs file.
+
+## 2026-12-31 — Engine 19 (ES Master line): readings from finished candles only (v4, PR open, NOT MERGED)
+- Order: project doc `STRATEGY2_TO_ENGINE19_ES_MASTER_FIX_ORDER_2026-12-30`, Job 1; owner sent it Dec 31 12:52 AZ. Rule sheet: project doc `ENGINE19_ES_MASTER_LINE_RULE_SHEET`.
+- Cause: the bar feed returns the 10m candle still forming; the history gave it a reading, saved it and never corrected it. Now a candle gets its reading only once it has closed (time taken before the bars are fetched), each refresh rebuilds the last hour, and the version is `esMasterHistory.v4` (v3 files are ignored). Meter formula, colours, 20 EMA, Engine 11: unchanged.
+- Checked on live candles Dec 31 12:54 AZ: 18,748 readings since Jun 23; only 3 differ from live v3, all since 12:00 (max 1.91 points).
+- Found: the saved file goes to `$REPLAY_DATA_DIR/es-master`; the persistent disk is `/var/data/replay`, and the other stores add `/replay` themselves, so the file most likely sits off the disk and is rebuilt after each restart. Not moved here.
+- Next: independent review; tell the Engine 3 Manager before the merge (#1115 reads this route); owner "merge #N". After live: check version v4, partial false, no future reading. Later, separate: old 50/60 `band` text.
+
 ## 2026-12-30 15:10 AZ — Engine 3 Manager: Strategy 1 rewritten from Brian's own rules (v9.0, PR #1115, not merged)
 - Brian 14:05–14:21: five rules (in the zone · 10m close on the right side of the midline · right side of the 10m 10 EMA · with Submicro · stop 40 points from the entry), only while the 30-minute ES Master line is yellow. 14:10: "Rewrite the entire script". The page is `docs/engines/ENGINE3.md`; the old one is an archive (`ENGINE3_OLD_RULES_BEFORE_2026-12-30.md`). Section 6 of the page lists what was removed.
 - Touches Engine 8 (stop from the fill, also with the size switch off), Engine 26B (planned stop), Engine 20 (tester on 5m steps), the Trader View card, the watching bot. Engine 6's code is unchanged; it reads `activeMoveMaxAgeMin` from Engine 3's config, so that number stays there.
@@ -1791,4 +1810,5 @@ Newest at the bottom. One short entry per work session.
 - Dec 31 07:15 AZ (v9.3): the index rule is written down only and blocks nothing (`indexRuleBlocks: false`). Brian: "index rule do not block trades yet". Each GO keeps whether the indexes agreed.
 - Correction: the live system did take paper trades after Dec 18 (Dec 21 21:20 short +$385, Dec 30 12:25 short -$281, above the midline on a red line). Only the backtest had none.
 - Dec 31 07:51 AZ (v9.4): the end-of-wave stay-out now covers Submicro wave C as well as wave 5 (1.0 box touched or complete = no new trade with it). Brian "yes please".
+- Dec 31 17:45 AZ: main merged in after #1127 (ES Master v4) went live. Later readings checked: a GO at :00 or :30 can start up to about 8 minutes late; backtest with the line 10 minutes late = the same 9 trades.
 - Waits on Brian: independent review yes/no, then his merge word (price outside zones, no open trade). Old Engine 3 code (v5–v7) is a separate clean-up.

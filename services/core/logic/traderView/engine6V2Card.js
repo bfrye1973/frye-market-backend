@@ -122,7 +122,11 @@ export function buildPermissionV2({ node, section, nowMs }) {
 
   // ---- the call ----
   const closed = (v8?.health ?? []).some((h) => h === "NO_10M_CANDLES" || h === "STALE_10M_CANDLES");
-  const status = allowed ? "READY" : closed ? "INFO" : "BLOCKED";
+  // WAITING = nothing is wrong, Engine 6 is waiting on Engine 3 (GO), Engine 4 (volume) or price.
+  // BLOCKED = a real block: safety, trade already taken, price moved against, final check failed.
+  const safetyFail = steps.some((st) => st.label.startsWith("Safety") && st.mark === "✗");
+  const waitOnly = !safetyFail && (!go || ["Engine 3 entry allowed now", "Engine 4 volume, same side", "Price inside the entry area"].includes(firstFail?.label) && pv !== "BEYOND_AGAINST");
+  const status = allowed ? "READY" : closed ? "INFO" : waitOnly ? "WAITING" : "BLOCKED";
   const label = allowed ? `Paper trade allowed — ${side} · MARKET` : "Stand down";
   const main = !go ? `no Engine 3 GO${firstFail?.note && firstFail.note !== "no GO" ? ` (${firstFail.note})` : ""}`
     : firstFail ? `${firstFail.label}: ${firstFail.note ?? "no"}` : reasons[0]?.text ?? "the setup is not complete";

@@ -1318,7 +1318,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
       const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
       for(const b of bars){
-        if(Number.isFinite(fromMs)&&b.t>fromMs){
+        if(Number.isFinite(fromMs)&&b.t>fromMs&&cd.touchesByCard!==true){ // Minor 1 on the live cards marks its own touches: only after the Minute 4 end
           const hit=deg==="submicro"?(lv=>Number.isFinite(b.l)&&b.l<=lv.price):(lv=>Number.isFinite(b.h)&&b.h>=lv.price);
           cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&hit(lv)?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString()}:lv);
           if(Array.isArray(cd.next?.rows)&&cd.next.rows[0])cd.next={...cd.next,rows:[{...cd.next.rows[0],levels:cd.levels},...cd.next.rows.slice(1)]};
