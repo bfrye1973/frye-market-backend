@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-31T21:17:14.626992+00:00",
+  "updated_at_utc": "2027-01-01T01:54:18.431913+00:00",
   "completedSessionDate": "2026-12-31",
   "score": 46.0,
   "state": "MIXED",
@@ -56,10 +56,10 @@
     },
     {
       "sector": "Healthcare",
-      "breadth_pct": 21.25,
+      "breadth_pct": 21.13,
       "momentum_pct": 43.75,
-      "nh": 102,
-      "nl": 378,
+      "nh": 101,
+      "nl": 377,
       "up": 7,
       "down": 9
     },
@@ -151,12 +151,12 @@
       "momentum_pct": 83.78
     },
     "Healthcare": {
-      "nh": 110,
+      "nh": 109,
       "nl": 339,
-      "up": 8,
+      "up": 7,
       "down": 8,
-      "breadth_pct": 24.5,
-      "momentum_pct": 50.0
+      "breadth_pct": 24.33,
+      "momentum_pct": 46.67
     },
     "Industrials": {
       "nh": 122,
@@ -205,9 +205,9 @@
       "available": true,
       "state": "YELLOW",
       "sessionDate": "2026-12-30",
-      "close": 7309.5,
-      "ma10": 7400.025,
-      "ma20": 7306.7125,
+      "close": 7306.0,
+      "ma10": 7399.675,
+      "ma20": 7306.5375,
       "ma10Prior": 7373.175,
       "ma20Prior": 7315.0375,
       "ma10Upsloping": true,
@@ -256,19 +256,19 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 716,
-      "nl": 1330,
+      "nh": 715,
+      "nl": 1329,
       "up": 55,
       "down": 50,
-      "breadth_pct": 35.0,
+      "breadth_pct": 34.98,
       "momentum_pct": 52.38,
       "prior": {
-        "nh": 895,
+        "nh": 894,
         "nl": 938,
-        "up": 71,
+        "up": 70,
         "down": 26,
-        "breadth_pct": 48.83,
-        "momentum_pct": 73.2
+        "breadth_pct": 48.8,
+        "momentum_pct": 72.92
       }
     },
     "large": {
@@ -324,19 +324,19 @@
     },
     "unknown": {
       "members": 5391,
-      "nh": 702,
-      "nl": 1321,
+      "nh": 701,
+      "nl": 1320,
       "up": 55,
       "down": 49,
-      "breadth_pct": 34.7,
+      "breadth_pct": 34.69,
       "momentum_pct": 52.88,
       "prior": {
-        "nh": 874,
+        "nh": 873,
         "nl": 930,
-        "up": 71,
+        "up": 70,
         "down": 26,
-        "breadth_pct": 48.45,
-        "momentum_pct": 73.2
+        "breadth_pct": 48.42,
+        "momentum_pct": 72.92
       }
     },
     "thresholds": {
