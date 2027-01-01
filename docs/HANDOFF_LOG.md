@@ -1778,6 +1778,18 @@ Newest at the bottom. One short entry per work session.
 - Folded in the unmerged Dec 28 note + A7 (#1096, closed as superseded). Merged with Engine 26 at WAIT (location AWAY).
 - Still for the owner: review A1–A7 (A7 now 2 days — rule-3 nudge for 7470–7510 is his call); gap parking (rule 7, 5th session); 7390–7428 rule-3 count (mixed); lesson 7 vs file (7186–7226).
 
+## 2026-12-30 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 30 (down −69; 7359–7472). 7470–7510 capped from below at its 7470 edge twice (−20); 7390–7428 held on its midline for 80 min (−2.1) then fought on its bottom edge (−16.8, −16.5); 7335.25–7373.25 held its upper half from above (+13.2). Day avg 14.7; running 11.4 over 67 visits.
+- PAPER SHORT planned at 7354.25 filled market 7365.5, stopped 7384.25: −$281.25 (zone held from above). Notes for Coach / Engine 8 in the log.
+- A7 now 3 days, A6 +1; no new auto lesson. PR left OPEN, not merged: Engine 26 showed price in the 7390–7428 buffer (alarm true) at run time — next run folds it in, or the owner merges at WAIT.
+- Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 6th session); 7390–7428 bottom-edge count (mixed); lesson 7 vs file.
+
+## 2026-12-31 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 31 (down −71; 7272–7393.5). 7335.25–7373.25 from above: upper half then midline overnight (+10.7, +3.4), RTH open poked 2–4 under the bottom edge (−12.6), broke 15:30Z. 7268–7308 from above held on its midline (+5.7, −0.4), low 7272; 7300 capped from below. Day avg 6.6 (best since Dec 24); running 11.1 over 72 visits.
+- PAPER SHORT planned 7288 filled market 7281, stopped 7319: −$570 (zone held from above; 2nd day running). Notes for Coach / Engine 8 in the log.
+- No new auto lesson (A5 +1, A6 +1 mixed). Folded in the unmerged Dec 30 note (#1121, closed as superseded). Merged with Engine 26 at AWAY (alarm false, after the close).
+- Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 7th session); Analyst trial ended today — keep / edit mode / stop; lesson 7 vs file.
+
 ## 2026-12-31 — Engine 19 (ES Master line): readings from finished candles only (v4, PR open, NOT MERGED)
 - Order: project doc `STRATEGY2_TO_ENGINE19_ES_MASTER_FIX_ORDER_2026-12-30`, Job 1; owner sent it Dec 31 12:52 AZ. Rule sheet: project doc `ENGINE19_ES_MASTER_LINE_RULE_SHEET`.
 - Cause: the bar feed returns the 10m candle still forming; the history gave it a reading, saved it and never corrected it. Now a candle gets its reading only once it has closed (time taken before the bars are fetched), each refresh rebuilds the last hour, and the version is `esMasterHistory.v4` (v3 files are ignored). Meter formula, colours, 20 EMA, Engine 11: unchanged.

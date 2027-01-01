@@ -1,5 +1,86 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-31 (Thu) — Run 29 (scheduled, 14:23 AZ) + weekly one-pager (Friday 1/1 is a CME holiday)
+
+**Data:** wave-read-inputs at 14:23 AZ (24 closed 10m bars 10:20 → 14:10, 15 events, no more pages). Archive 10m 11/14 → 12/31 13:50 (3 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/14, 30m from the Minute (0) 6948.75, 10m from 12/30 12:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES; no change since 12/22; image list on Render still empty). Projects tool OK. Sheet: 7 bot Wave Reads today (07:37 → 13:37), **none 12/30 13:40 → 12/31 07:37 (11th night)**; 4 new Wave-End Proposal rows (39–42). Old Wave Reader AI still off → no AI reads to grade. **Owner today:** 07:12 "complete the minute cards … looks like wave 4 should be done but not sure yet" → **Minute count now starts at (0) 6948.75**: 1 7276.75 / 2 7218.50 / 3 7499.75 / W4 down running; Minor 1 shows no boxes (#1123). 07:32–07:34 "i need the fibs for wave 1 up for minor" → Minor 1 fibs from the running W4 low, Minute W1 328 × 0.382 / 0.5 / 0.618 / 0.786 + limit = W3 length (#1125). 11:08 "Even though they get touched doesn't mean you need to delete them. Have them put them back" → after the 10:50 close 7276.25 under 7276.75 the Minute and Minor cards stay up with "LINE CROSSED — Brian decides" (#1126 HOTFIX). 12/30 16:51: Micro = A-B-C down inside Minute W4 (7499.75 / A 7441 / B 7488 / C running), Submicro a-b-c inside that C (7488 / a 7438 / b 7472 / c running) (#1122). Trader View at 14:23: E26 zone 7268–7308 **INSIDE_LOCATION** (price 7308.50 at the zone top) → log PR opened, merge held (owner rule 12/12).
+
+**What happened since Run 28:** quiet evening 7374–7393, slow slide overnight: **10m/30m closes under 7359.00 from 01:30** (7353.75), low **7346.25** (06:05). Cash-open spike to **7377.50** (07:30), then a fast drop: 7333.25 (07:40), 7313.25 (08:30), 7293.75 (09:00), 7286.00 (10:10, zone mid 7288), **low 7272.00 (10:50 bar; closed 7276.25 — 0.50 under the Minute W1 top 7276.75)**. That low sits 4.00 above the owner zone bottom 7268, 6.75 under the Minute W4 0.786 box 7278.75, 3.75 under E18 BUY 7275.75 (swept & held). Bounce with higher lows 7277.50 / 7287.50 / 7292.25 / 7300.00 and highs 7293.25 / 7300.75 / 7302.50 / 7322.50 / **7323.00** (13:50); turn proof (10m close > 7303) met at 12:50. Last close 7308.50. Down leg 7499.75 → 7272.00 = 227.75; bounce 51.00 = 0.22 of it.
+
+### Calls graded (since Run 28, 12/30 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Learner Run 28 bear case: 7359 is only (A) of W4; (B) 7446–7469.50, then (C) 7326 / 7278.75 | Minute | CANDIDATE | **targets RIGHT, path WRONG** — no (B) bounce (high 7393.50); price fell straight through 7326.00 to 7272.00 (= 0.786 box 7278.75 zone, 6.75 past it) | W4 0.81 | OVERNIGHT break; OPEN–MIDDAY drop | (B) leg skipped (faster bear path, as Run 28's "faster bear" line said) |
+| 2 | Learner Run 28 line: < 7276.75 = R2 → owner to recount | Minute | flag | **fired** 10:50 (close 7276.25, wick 7272.00); owner kept the cards (#1126 "LINE CROSSED — Brian decides") | — | MIDDAY | none — see count check |
+| 3 | Learner Run 28 owner case: W4 ended 7359.00, W5 up | Minute | CANDIDATE | **WRONG** — closes under 7359 from 01:30 | — | OVERNIGHT | too early |
+| 4 | Bot row 38 (12/30 13:40): Minute W4 REACTION 7359.00 at the 0.5 box | Minute (bot) | CANDIDATE | **EARLY** — 87 pts lower | depth 0.50 at call | OVERNIGHT break | too early |
+| 5 | Bot row 39 (07:37): row 38 RULE BREAK, low 7346.25, next 0.618 7326 | Minute (bot) | flag | **RIGHT** flag (late: the 01:30 break was unread until 07:37); named 7346.25 as the low — it ran 74 lower | — | OVERNIGHT | extreme at the break bar |
+| 6 | Bot read 07:37: "5-down 7393.50 → 7346.25 looks done (CANDIDATE)" | Submicro (bot) | CANDIDATE | **FAILED** 07:40 (7333.25) | — | OPEN | too early |
+| 7 | Owner 07:12: "wave 4 should be done but not sure yet" (low then 7346.25) | Minute | OWNER (hedged) | **EARLY** — 74.25 lower | depth 0.55 at the time | OPEN | too early |
+| 8 | Bot read 09:37: Minute W4 "0.5 7295.50, 0.618 7262.25 TOUCHED"; next box 7290.75 | Minute / Submicro (bot) | level | **wrong numbers** — 7295.50 / 7262.25 are ESZ6 (ESH7 = 7359.25 / 7326.00); 7262.25 was never touched in ESH7 | — | MIDDAY | one contract (L#19) |
+| 9 | Bot row 40 (10:37): Submicro C APPROACH 7286.00 at zone mid 7288; "1.618 × A 7327.25 touched, next 2.618 × A 7277.25" | Submicro (bot) | CANDIDATE | **EARLY** — 7272.00 at 10:50. Box numbers are ESZ6 (= 7391 / 7341 ESH7) | real c 3.72 × a at call | MIDDAY; zone mid | too early + one contract |
+| 10 | Bot rows 41–42 (11:37): Submicro / Micro C APPROACH 7272.00 at "2.618 × A 7277.25 / 7270.50" + zone bottom 7268 | Submicro / Micro (bot) | CANDIDATE | **PENDING** — low held 3.5 h, +51.00, closes > 7303, four higher lows. Came ~40 min after the low (L#17 says same bar). **The 2.618 boxes are ESZ6 numbers** (ESH7: Submicro 7341, Micro 7334); the real confluence was zone bottom 7268 + Minute 0.786 7278.75 + E18 BUY 7275.75 + R2 7276.75 | Micro C 3.68 × A · Submicro c 4.00 × a | MIDDAY; zone bottom | late (if it holds); fake box |
+| 11 | Bot reader 14:05 (both lanes): C ended 7272.00, W1 up, wrong if close < 7272 | Micro / Submicro (bot) | CANDIDATE | **PENDING** | — | CLOSE | — |
+| 12 | Owner 12/30 16:51: Micro b ended 7488 (not B running); Submicro a 7438 / b 7472 / c running | Micro / Submicro | OWNER COUNT | **held**: c ran to 7272.00 | — | — | none |
+
+Totals: Learner bear targets right (path wrong), Learner R2 flag fired, Learner owner case wrong; owner hedged W4 end early; bot rows: 2 EARLY, 1 flag right, 2 open (late, wrong-contract box); 2 bot reads wrong (one early, one wrong contract).
+Lesson check: L#2/#4 CANDIDATE wording ✓. **L#3 ✓ / open:** nobody rescued the R2 cross with a diagonal; the owner kept the count by choice ("Brian decides"). L#8 bear case first ✓ (bots). **L#11:** W3 (281.25) < W1 (328.00, new start 6948.75) → small W5 if the count lives. **L#16 ✓** (row 42 says a bounce is more likely a B of a bigger move). **L#17 ✗ (late):** 7272 = zone bottom + 0.786 + E18; first row ~40 min after. L#18 ✓ (bots counted 5-down themselves). **L#19 ✗ (10th run, now in the proposal rows):** the ESZ6 Submicro/Micro boxes (7327.25 / 7277.25 / 7270.50) were compared with ESH7 prices and reported as touched / as the confluence at the low; the wave-read chart still draws micro/submicro lines in ESZ6 on the ESH7 axis (micro 1.618 "7329.25" = 7393 real). L#21 ✓ (rulers per degree; wrong contract only).
+
+### Wave-End Proposals
+- Column L written: **row 38 EARLY**, **row 39 RIGHT (flag)**, **row 40 EARLY** (wrong-contract boxes noted). Rows 41–42 left blank (low holding, not resolved). — pending owner review
+- Owner-labelled wave ends since Run 28: none confirmed (Brian's 07:12 "W4 should be done" was hedged and early). Candidate wave end 7272.00 — rows 41–42 named it ~40 min after the low, before Brian (open).
+- Hit rate, all resolved rows (35): **RIGHT 5 / EARLY 22 / LATE 7 / WRONG 1** (+4 right flags). Submicro 4/20 · Micro 0/8 · Minute 0/4 · Minor 1/1 · Intermediate 0/1 · Subminute 0/1. By wave: C 3/18, W1 1/2, W3 1/4, W5 0/3, B 0/4, W4 0/2, A 0/1, W2 0/1.
+- **Headline (called before Brian / all wave ends): 0 / 0 owner-labelled today (7272 pending with rows 41–42); 4 / 28 since 12/09.**
+- Repeat 3+: too early (rows 38, 40, 07:37 read, owner 07:12) is covered by Lessons rows 19/20 (PROPOSED). Wrong-contract numbers are covered by owner Lesson #19 (a data bug, not a wave rule). **No new Lessons Learned row.** Principle proposal: weekly #1 below.
+
+### Repeat-miss count
+too early 42 → **45** (rows 38, 40, 07:37 read) · late at a Lesson #17 box + zone spot: 6 → **7** (rows 41–42, if 7272 holds) · overnight bot wave reads missing: **11th night** (the 01:30 break of 7359 unread until 07:37) · ESZ6 numbers on ESH7: **10 runs**, and now inside 3 proposal rows + 1 read · RULE BREAK extreme at the break bar: +1 (row 39) · bot note in column L: 9 rows (no new).
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Minute (owner, (0) 6948.75) | W3 vs W1 | **0.86** — W3 < W1 → W5 < 281.25 (R3); small W5 (L#11) | W1 328.00 (6948.75 → 7276.75); W3 281.25 |
+| Minute | W4 depth (candidate low) | **0.81 of W3** — past 0.786 by 6.75; inside W1 by 4.75 wick / 0.50 close (R2) | 7499.75 → 7272.00 = 227.75 |
+| Minute | alternation | W2 0.18, ~6 h, sharp · W4 0.81, 7 days, A-B-C | held (time); depth deep both ways |
+| Micro (owner) | A-B-C inside W4 | B **0.80** of A · C **3.68 × A** | A 58.75 (7441), B 7488, C 216.00 (→ 7272) |
+| Submicro (owner) | a-b-c inside Micro C | b **0.68** of a · c **4.00 × a** | a 50.00 (7438), b 7472, c 200.00 (→ 7272) |
+| Minor (bear case) | 2 depth so far | **0.41** of 6948.75 → 7499.75 (551.00) | 0.382 = 7289.25 |
+| Bounce | from 7272 | 51.00 = 0.22 of W4 | high 7323.00 |
+| Note | ES C legs vs A | 2.20 · 3.68 · 4.00 this week | the textbook 1.0–1.618 band did not hold again |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** two big 4h down bars from 7377.50 to 7272, the low on the Minute W4 0.786 box and the old 12/17 high 7276.75 (Minute (1) top, now tested from above), then a small up bar. The 4h still shows the double top 7502 / 7499.75 with lower highs (7488, 7472, 7393.50, 7377.50). The rise from 6948.75 is now more than 0.786 retraced in its W3–W4 part.
+- **Rules:** **R2 crossed** — Minute W4 wick 7272.00 is 4.75 inside W1 territory (top 7276.75) and the 10:50 bar closed 7276.25 under it. A normal impulse W4 may not do that; a diagonal needs owner confirm (L#3). Brian kept the cards on purpose ("Brian decides", #1126). **Learner: owner to recount.** Not relabelled here.
+- **BEAR CASE first:** **Minor 1 ended at 7499.75** (5 waves from 6948.75; bot row 29 called that top as Minor W1 on 12/24) and **Minor 2 is down**. Low 7272 = 0.41 of Minor 1. **Lesson #16:** the Micro A-B-C down (7499.75 / 7441 / 7488 / 7272, C 3.68 × A) has completed, but Minor 2 at 0.41 and 7 days is not proven finished → call it **(A)**; **(B)** up into 0.618–0.786 of (A) = **7412.75–7451.00**; then **(C)** toward the Minor 2 0.5 **7224.25** / 0.618 **7159.25** ((C) = (A) from a 7412.75 (B) ≈ 7185). Bear for the owner count: a 10m close < 7272.00 (new low), then **< 7218.50 (Minute 2 low) = Minute 1-2-3 count dead**.
+- **Owner / bot case:** Minute W4 ended at **7272.00** (0.81 deep, at zone bottom + 0.786 + E18, closes back above 7303, four higher lows). Minute W5 up, small (L#11): must stay < 281.25 from the W4 end → cap **7553.25** (R3); Minor 1 fibs from 7272 (owner formula, W1 328): 0.382 **7397.25** / 0.5 **7436.00** / 0.618 **7474.75** / 0.786 **7529.75** / limit 7553.25. First proof: 10m close > 7323.00, then 5 waves up and > 7377.50 (open spike high).
+- **Status: CANDIDATE. Nothing CONFIRMED.** Lines (10m closes): > 7323.00 bounce extending · > 7377.50 W5 view gains · > 7412.75 in the bear (B) zone · < 7272.00 W4 / Micro C not done · **< 7218.50 Minute count dead** · R2 already crossed → owner to recount.
+
+### Weekly one-pager (12/28 → 12/31)
+- **Calls graded:** 52 (Runs 26–29: 13 / 11 / 16 / 12; per-run totals in each entry). Best: the Learner's bear case named the Minute top 7499.75 ~22 h before Brian; bot row 33 called the 7472 top before the 113-pt drop; R2 / RULE BREAK flags right every time. Worst: every Micro / Minute end call on the drop from 7499.75 was early (Minute 0 of 4 rows right, Micro 0 of 2 this week).
+- **Wave-end proposal score:** called before Brian **2 of 5** owner wave ends this week (7499.75 by row 29 — wrong degree; 7472 by row 33). No row: A 7441, Submicro a 7438 (row 32 named it as Micro W4 — WRONG). Late: none. 7272 open. Rows graded this week: **right 2 / early 6 / late 0 / wrong 1** (+2 right flags). Since 12/09: **4 / 28**.
+- **Top repeat mistake:** calling the end of the Minute W4 drop too early, at every box on the way down. Example: 7438 (Micro W4, row 32) → 7409.25 (row 35) → 7402.50 (row 36) → 7359.00 (row 38, owner card) → 7346.25 (07:37 read, owner 07:12) → 7286.00 (row 40); the low came at 7272.00, at the zone bottom + 0.786 + R2 line. Same family as last week's Micro B leg (0 of 7).
+- **Ratio changes:** Minute W4 0.81 (deeper than any ES W4 measured so far; prior 0.35, 0.23, 0.14); ES C legs 2.20 / 3.68 / 4.00 × A; Minute W3 < W1 again (0.79–0.86).
+- **Proposed rules (yes / no) — all pending owner review:**
+  1. **One contract in every proposal row and read.** Every box in a row or read is printed in the live contract (ESH7), with the stored number in brackets, and a confluence or "TOUCHED" check uses only live-contract numbers. Evidence: rows 40–42 and the 09:37 read used ESZ6 boxes (7327.25 / 7277.25 / 7270.50 / 7262.25) against ESH7 prices and reported confluence and touches that did not exist; the wave-read chart has drawn ESZ6 lines on ESH7 for 10 runs (Lesson #19). — pending owner review
+  2. **R2 alarm line on every live wave-4 card** (carried from 12/28–29): a 10m close inside wave 1's territory says "R2 crossed — count broken unless Brian confirms a diagonal", separate from the card's own lines. Evidence: today's 10:50 close 7276.25 first cleared the cards, then came back as "LINE CROSSED" without naming the rule; 12/29 Micro R2 7434.50 broke the same way. — pending owner review
+  3. **Run the wave-end proposer every 10m bar, day and night** (carried; 11 nights). Evidence this week: the 12/31 01:30 break of 7359 and the 7346.25 low were unread until 07:37; the 7472 top was read only at 07:37 on 12/30. — pending owner review
+
+### Flags
+1. **R2 crossed on Minute W4** (10:50 close 7276.25 < 7276.75, wick 7272.00). Cards kept by owner order (#1126). Learner: owner to recount. — pending owner review
+2. **Wrong-contract boxes in proposal rows 40–42 and the 09:37 read** (Lesson #19). The real confluence at 7272 was zone bottom 7268 + Minute 0.786 7278.75 + E18 BUY 7275.75 + R2 7276.75. — pending owner review
+3. Wave-read chart still draws ESZ6 micro/submicro lines on ESH7 (10th run). — pending owner review
+4. No bot Wave Reads 12/30 13:40 → 12/31 07:37 (11th night). — pending owner review
+5. Sheet History tabs have no rows for the 12/30 and 12/31 owner counts (Minute 3 / W4, Minute start 6948.75, Micro A-B-C, Submicro a-b-c). — pending owner review
+6. Old Wave Reader AI still off; owner image list on Render still empty. — pending owner review
+7. Log PR merge held: price inside E26 zone 7268–7308 at 14:23 (owner rule 12/12). — pending owner review
+
+### Waiting for Brian
+1. **Minute W4 vs R2:** W4 went 4.75 inside W1 (close 0.50 inside). Keep Minute W4 ended at 7272 (W5 up, cap 7553.25), or bear case: Minor 1 ended 7499.75 and Minor 2 is down ((A) done 7272, (B) 7412.75–7451, (C) 7224 / 7159)? — pending owner review
+2. Weekly proposals 1–3 above: yes or no. — pending owner review
+3. Carried: Micro card degree (now under Minute W4 ✓ — closed); Intermediate W1/W2 contracts (R1 note); weekly proposals of 12/24 (B past 1.382 × A is not a flat B; no wave 2 live until 0.236); Lessons rows 19, 20; bot notes out of column L; rows 12, 16, 17, 18; Lesson #14 rule 3; Run 9 wording; PR #940. — pending owner review
+
+---
+
+
 ## 2026-12-30 (Wed) — Run 28 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs at 14:23 AZ (24 closed 10m bars 10:20 → 14:10, 13 events, no more pages). Archive 10m 11/14 → 12/30 13:50 (3 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/14, 30m from the Minute (0) 6922.25, 10m from 12/29 06:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES; no change since 12/22). Projects tool OK. Sheet: 7 bot Wave Reads today (07:37 → 13:40), **none 12/29 13:38 → 12/30 07:37 (10th night)**; 6 new Wave-End Proposal rows (33–38). Old Wave Reader AI still off (saved route: "Wave Reader is off") → no AI reads to grade. **New owner counts today:** 09:28 "rebuild the wave c down" — Submicro A-B-C DOWN back on the card (7499.75 / A 7441.00 / B 7488.00, C running; #1110), inside a bot Micro A-B-C (A up 7344.25 → 7499.75, B down). **12:49 "Yes. Now mark off minute ends at 7,500"** — **Minute 1-2-3 UP done: (0) 6922.25 → (1) 7276.75 → (2) 7218.50 → (3) 7499.75; Minute W4 DOWN running**; boxes 0.236 7433.50 / 0.382 7392.25 / 0.5 7359.25 / 0.618 7326.00 / 0.786 7278.75; R2 floor 7276.75; card breaks on a 10m close > 7499.75 (#1114, live 13:10). **13:01 Intermediate W3 UP** (Brian's numbers: W1 6895 → 7440, W2 6923; boxes 7616.25 / 7804.75 / 8013.00 / 8349.75). Trader View 14:25: verdict NO TRADE — WAITING, but the location section shows **GO — Engines 3, 4 & 6 working** (price 2.75 under zone 7390–7428, in its buffer) → log PR opened, **merge held** (owner rule 12/12).
