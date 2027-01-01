@@ -1,5 +1,11 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2027-01-01 (Fri, New Year's Day) — Run 30 (scheduled, 14:23 AZ)
+
+CME holiday: ES closed all day (last bar 12/31). Nothing to grade; count unchanged (Minute W4 low 7272.00 CANDIDATE, R2 crossed → owner to recount; Minute count dead on a 10m close < 7218.50). Weekly one-pager is in Run 29 (12/31). All Run 29 items still pending owner review.
+
+---
+
 ## 2026-12-31 (Thu) — Run 29 (scheduled, 14:23 AZ) + weekly one-pager (Friday 1/1 is a CME holiday)
 
 **Data:** wave-read-inputs at 14:23 AZ (24 closed 10m bars 10:20 → 14:10, 15 events, no more pages). Archive 10m 11/14 → 12/31 13:50 (3 calls; ESZ6 days +63.75; every price here is March ESH7). Charts drawn in /tmp and checked by eye: 4h from 11/14, 30m from the Minute (0) 6948.75, 10m from 12/30 12:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#21, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES; no change since 12/22; image list on Render still empty). Projects tool OK. Sheet: 7 bot Wave Reads today (07:37 → 13:37), **none 12/30 13:40 → 12/31 07:37 (11th night)**; 4 new Wave-End Proposal rows (39–42). Old Wave Reader AI still off → no AI reads to grade. **Owner today:** 07:12 "complete the minute cards … looks like wave 4 should be done but not sure yet" → **Minute count now starts at (0) 6948.75**: 1 7276.75 / 2 7218.50 / 3 7499.75 / W4 down running; Minor 1 shows no boxes (#1123). 07:32–07:34 "i need the fibs for wave 1 up for minor" → Minor 1 fibs from the running W4 low, Minute W1 328 × 0.382 / 0.5 / 0.618 / 0.786 + limit = W3 length (#1125). 11:08 "Even though they get touched doesn't mean you need to delete them. Have them put them back" → after the 10:50 close 7276.25 under 7276.75 the Minute and Minor cards stay up with "LINE CROSSED — Brian decides" (#1126 HOTFIX). 12/30 16:51: Micro = A-B-C down inside Minute W4 (7499.75 / A 7441 / B 7488 / C running), Submicro a-b-c inside that C (7488 / a 7438 / b 7472 / c running) (#1122). Trader View at 14:23: E26 zone 7268–7308 **INSIDE_LOCATION** (price 7308.50 at the zone top) → log PR opened, merge held (owner rule 12/12).
