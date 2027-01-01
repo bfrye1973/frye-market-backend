@@ -728,7 +728,7 @@
         "openingPlan": {
           "engine9PlanStatus": "OFFICIAL_PLAN_READY",
           "officialEntryPrice": 1000,
-          "officialStopDistancePoints": 30,
+          "officialStopDistancePoints": 40,
           "officialStopPrice": 970,
           "officialTargets": [
             {
@@ -922,7 +922,7 @@
     "openingPlan": {
       "engine9PlanStatus": "OFFICIAL_PLAN_READY",
       "officialEntryPrice": 1000,
-      "officialStopDistancePoints": 30,
+      "officialStopDistancePoints": 40,
       "officialStopPrice": 970,
       "officialTargets": [
         {
@@ -1056,7 +1056,7 @@
       "estimatedSlippageRiskPerContract": 2.5,
       "estimatedTotalRiskDollars": 612,
       "frozenOpeningRiskDollars": 612,
-      "officialStopDistancePoints": 30,
+      "officialStopDistancePoints": 40,
       "permissionAdjustedRiskBudget": null,
       "rawRiskPerContract": 200,
       "riskBudgetDollars": null

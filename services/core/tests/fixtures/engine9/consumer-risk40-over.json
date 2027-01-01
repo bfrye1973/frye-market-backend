@@ -646,7 +646,7 @@
       "errors": [],
       "ok": true,
       "request": {
-        "action": "EXIT",
+        "action": "REDUCE",
         "blockId": "BLOCK_1",
         "candidateId": "E26C-GOLD",
         "direction": "LONG",
@@ -654,9 +654,9 @@
         "fillPrice": 1030,
         "fillQuantity": 1,
         "lifecycleEventId": "<volatile>",
-        "managementAction": "CLOSE_REMAINDER",
+        "managementAction": "MOVE_STOP_TO_BREAKEVEN",
         "planId": "E9P-d51b5e70b5a7d64aaee6",
-        "remainingQuantity": 0,
+        "remainingQuantity": 2,
         "setupType": "NEGOTIATED_ZONE_ROTATION",
         "stopReason": null,
         "strategyId": "intraday_scalp@10m",
@@ -673,28 +673,28 @@
         "pointsPerContract": 15,
         "price": 1030,
         "quantity": 1,
-        "remainingAfter": 0
+        "remainingAfter": 2
       }
     },
     "traderView": {
       "authority": "DISPLAY_ONLY",
-      "contracts": 1,
+      "contracts": 3,
       "currentPrice": 1015,
       "direction": "LONG",
       "dollarsOpen": 0,
       "entryPrice": 1015,
       "instrument": "MES",
       "openedAt": "<volatile>",
-      "originalContracts": 1,
+      "originalContracts": 3,
       "pointsOpen": 0,
       "source": "Paper journal (Engine 10)",
       "stop": {
         "floor": null,
-        "plainEnglish": "Initial stop 970.00. Moves to the 50% profit lock after P1.",
-        "price": 970,
+        "plainEnglish": "Initial stop 975.00. Moves to the 50% profit lock after P1.",
+        "price": 975,
         "rule": "INITIAL_STOP"
       },
-      "stopRiskPoints": 45,
+      "stopRiskPoints": 40,
       "targets": [
         {
           "id": "T1",
@@ -724,16 +724,15 @@
         "entryMs": "<volatile>",
         "entryPrice": 1015,
         "entrySec": "<volatile>",
-        "officialStop": 970,
+        "officialStop": 975,
         "openingPlan": {
           "engine9PlanStatus": "OFFICIAL_PLAN_READY",
           "officialEntryPrice": 1000,
-          "officialStopDistancePoints": 30,
-          "officialStopPrice": 970,
+          "officialStopDistancePoints": 40,
+          "officialStopPrice": 975,
           "officialTargets": [
             {
-              "allocationPct": 100,
-              "contracts": 1,
+              "allocationPct": 33,
               "distancePoints": 30,
               "price": 1030,
               "rMultiple": 1,
@@ -744,27 +743,25 @@
               "targetId": "T1"
             },
             {
-              "allocationPct": 0,
-              "contracts": 0,
+              "allocationPct": 33,
               "distancePoints": 60,
               "price": 1060,
               "rMultiple": 2,
               "role": "SECOND_SCALE",
               "sequence": 2,
               "sourceTargetId": "TARGET_2_ZONE_MIDLINE",
-              "status": "NOT_TRADED_RISK_OVER_40",
+              "status": "PLANNED",
               "targetId": "T2"
             },
             {
-              "allocationPct": 0,
-              "contracts": 0,
+              "allocationPct": 34,
               "distancePoints": 60,
               "price": 1060,
               "rMultiple": 2,
               "role": "FINAL_SCALE",
               "sequence": 3,
               "sourceTargetId": "TARGET_3_ZONE_MIDLINE_TESTING",
-              "status": "NOT_TRADED_RISK_OVER_40",
+              "status": "PLANNED",
               "targetId": "T3"
             }
           ],
@@ -793,8 +790,8 @@
             "allocationMode": "EXACT_CONTRACTS",
             "blocks": [
               {
-                "afterExitAction": "CLOSE_REMAINDER",
-                "allocationPct": 100,
+                "afterExitAction": "MOVE_STOP_TO_BREAKEVEN",
+                "allocationPct": 33,
                 "blockId": "BLOCK_1",
                 "contractId": "CONTRACT_1",
                 "contracts": 1,
@@ -803,12 +800,36 @@
                 "status": "PLANNED",
                 "targetId": "T1",
                 "targetPrice": 1030
+              },
+              {
+                "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE",
+                "allocationPct": 33,
+                "blockId": "BLOCK_2",
+                "contractId": "CONTRACT_2",
+                "contracts": 1,
+                "exitAtTargetId": "T2",
+                "purpose": "TARGET_2_ZONE_MIDLINE",
+                "status": "PLANNED",
+                "targetId": "T2",
+                "targetPrice": 1060
+              },
+              {
+                "afterExitAction": "CLOSE_REMAINDER",
+                "allocationPct": 34,
+                "blockId": "BLOCK_3",
+                "contractId": "CONTRACT_3",
+                "contracts": 1,
+                "exitAtTargetId": "T3",
+                "purpose": "TARGET_3_ZONE_MIDLINE_TESTING",
+                "status": "PLANNED",
+                "targetId": "T3",
+                "targetPrice": 1060
               }
             ],
             "enabled": true,
-            "status": "SINGLE_CONTRACT_PLAN_AVAILABLE",
+            "status": "THREE_BLOCK_PLAN_AVAILABLE",
             "totalAllocationPct": 100,
-            "totalContracts": 1
+            "totalContracts": 3
           }
         },
         "p1": 1030,
@@ -839,15 +860,15 @@
         "priceObservedAt": "<volatile>",
         "priceSource": "ES_1M_LAST_CLOSED_BAR_CLOSE",
         "requestedOrderType": "LIMIT",
-        "riskDollarsAtFill": 225,
-        "stopDistancePointsFromFill": 45,
-        "stopPrice": 970
+        "riskDollarsAtFill": 600,
+        "stopDistancePointsFromFill": 40,
+        "stopPrice": 975
       },
       "orderId": "<volatile>",
       "orderType": "MARKET",
       "plannedEntryPrice": 1000,
       "price": 1015,
-      "qty": 1,
+      "qty": 3,
       "source": "ENGINE8_PAPER_FILL",
       "time": "<volatile>"
     },
@@ -860,7 +881,7 @@
         "eventType": "ENTRY_FILLED",
         "executionId": "<volatile>",
         "exitReason": null,
-        "fillQuantity": 1,
+        "fillQuantity": 3,
         "idempotencyKey": "<volatile>",
         "managementAction": null,
         "orderId": "<volatile>",
@@ -868,7 +889,7 @@
         "price": 1015,
         "qtyClosed": 0,
         "reason": "ENTRY_FILLED",
-        "remainingQty": 1,
+        "remainingQty": 3,
         "source": "engine8_execution",
         "stopReason": null,
         "targetId": null,
@@ -901,12 +922,11 @@
     "openingPlan": {
       "engine9PlanStatus": "OFFICIAL_PLAN_READY",
       "officialEntryPrice": 1000,
-      "officialStopDistancePoints": 30,
-      "officialStopPrice": 970,
+      "officialStopDistancePoints": 40,
+      "officialStopPrice": 975,
       "officialTargets": [
         {
-          "allocationPct": 100,
-          "contracts": 1,
+          "allocationPct": 33,
           "distancePoints": 30,
           "price": 1030,
           "rMultiple": 1,
@@ -917,27 +937,25 @@
           "targetId": "T1"
         },
         {
-          "allocationPct": 0,
-          "contracts": 0,
+          "allocationPct": 33,
           "distancePoints": 60,
           "price": 1060,
           "rMultiple": 2,
           "role": "SECOND_SCALE",
           "sequence": 2,
           "sourceTargetId": "TARGET_2_ZONE_MIDLINE",
-          "status": "NOT_TRADED_RISK_OVER_40",
+          "status": "PLANNED",
           "targetId": "T2"
         },
         {
-          "allocationPct": 0,
-          "contracts": 0,
+          "allocationPct": 34,
           "distancePoints": 60,
           "price": 1060,
           "rMultiple": 2,
           "role": "FINAL_SCALE",
           "sequence": 3,
           "sourceTargetId": "TARGET_3_ZONE_MIDLINE_TESTING",
-          "status": "NOT_TRADED_RISK_OVER_40",
+          "status": "PLANNED",
           "targetId": "T3"
         }
       ],
@@ -966,8 +984,8 @@
         "allocationMode": "EXACT_CONTRACTS",
         "blocks": [
           {
-            "afterExitAction": "CLOSE_REMAINDER",
-            "allocationPct": 100,
+            "afterExitAction": "MOVE_STOP_TO_BREAKEVEN",
+            "allocationPct": 33,
             "blockId": "BLOCK_1",
             "contractId": "CONTRACT_1",
             "contracts": 1,
@@ -976,12 +994,36 @@
             "status": "PLANNED",
             "targetId": "T1",
             "targetPrice": 1030
+          },
+          {
+            "afterExitAction": "HOLD_FINAL_CONTRACT_TO_MIDLINE",
+            "allocationPct": 33,
+            "blockId": "BLOCK_2",
+            "contractId": "CONTRACT_2",
+            "contracts": 1,
+            "exitAtTargetId": "T2",
+            "purpose": "TARGET_2_ZONE_MIDLINE",
+            "status": "PLANNED",
+            "targetId": "T2",
+            "targetPrice": 1060
+          },
+          {
+            "afterExitAction": "CLOSE_REMAINDER",
+            "allocationPct": 34,
+            "blockId": "BLOCK_3",
+            "contractId": "CONTRACT_3",
+            "contracts": 1,
+            "exitAtTargetId": "T3",
+            "purpose": "TARGET_3_ZONE_MIDLINE_TESTING",
+            "status": "PLANNED",
+            "targetId": "T3",
+            "targetPrice": 1060
           }
         ],
         "enabled": true,
-        "status": "SINGLE_CONTRACT_PLAN_AVAILABLE",
+        "status": "THREE_BLOCK_PLAN_AVAILABLE",
         "totalAllocationPct": 100,
-        "totalContracts": 1
+        "totalContracts": 3
       }
     },
     "option": null,
@@ -992,9 +1034,9 @@
     },
     "qty": {
       "cumulativeExitQuantity": 0,
-      "cumulativeFilledQuantity": 1,
-      "originalQty": 1,
-      "remainingQty": 1
+      "cumulativeFilledQuantity": 3,
+      "originalQty": 3,
+      "remainingQty": 3
     },
     "result": null,
     "review": {
@@ -1008,15 +1050,15 @@
       "commissionDollarsPerContractRoundTrip": null,
       "dollarsPerPoint": 5,
       "dollarsPerPointSource": "STRATEGY1_PAPER_MES",
-      "effectiveRiskPerContract": 229,
-      "engine7FinalContracts": 1,
+      "effectiveRiskPerContract": 204,
+      "engine7FinalContracts": 3,
       "engine7PlanId": null,
       "estimatedSlippageRiskPerContract": 2.5,
-      "estimatedTotalRiskDollars": 229,
-      "frozenOpeningRiskDollars": 229,
-      "officialStopDistancePoints": 30,
+      "estimatedTotalRiskDollars": 612,
+      "frozenOpeningRiskDollars": 612,
+      "officialStopDistancePoints": 40,
       "permissionAdjustedRiskBudget": null,
-      "rawRiskPerContract": 225,
+      "rawRiskPerContract": 200,
       "riskBudgetDollars": null
     },
     "setup": {

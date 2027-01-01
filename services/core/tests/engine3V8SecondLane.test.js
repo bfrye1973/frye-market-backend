@@ -5,7 +5,6 @@ import fs from "node:fs";
 import { readSecondLane, secondLaneLines } from "../logic/engine3/v8/ai/secondLane.js";
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
 import { buildUserText } from "../logic/engine3/v8/ai/prompt.js";
-import { nextUserText } from "../logic/engine3/v8/ai/next/prompt.js";
 
 const NOW = Date.UTC(2026, 11, 22, 15, 0), PUB = "2026-12-22T14:00:00Z", P = (x) => ({ price: x - 50, displayPrice: x });
 const lane = (degree, bot = {}, over = {}) => ({ schema: "engine22.twoLaneCards.v1", degree, displayContract: "ESH7", displayPlus: 50, agreesWithOwner: "no",
@@ -15,7 +14,7 @@ const lane = (degree, bot = {}, over = {}) => ({ schema: "engine22.twoLaneCards.
 const card = (degree, lanes) => ({ degree, activeWave: "A", direction: "DOWN", publishFromUtc: PUB, readerInvalidation: { price: 1000, type: "CLOSE_ABOVE", label: "x" }, levels: [{ key: "a", ratio: 1, price: 900, status: "WATCH" }], ...(lanes ? { lanes } : {}) });
 const strat = (sub, mic) => ({ currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro: card("submicro", sub), micro: card("micro", mic) } } });
 const read = (sub, mic, now = NOW) => readSecondLane({ engine22WaveStrategy: strat(sub, mic), now });
-const rec = (secondLane, over = {}) => ({ asOf: "t", zone: { low: 960, high: 1000, midline: 980 }, allowedCalls: ["WAIT"], cage: { locks: [], aiExceptionCalls: [] },
+const rec = (secondLane, over = {}) => ({ asOf: "t", zone: { low: 960, high: 1000, midline: 980 }, allowedCalls: ["WAIT"], cage: { locks: [] },
   facts: { price: 985, engine22: { countKilled: false, submicro: { wave: "A", direction: "DOWN", levels: [] }, micro: { read: false }, secondLane, ...over } } });
 const say = (sub, mic, over) => secondLaneLines(rec(read(sub, mic), over)).join("\n");
 
@@ -54,9 +53,9 @@ test("old, missing, broken or untranslated = no read, and only Brian's cards are
   assert.match(say(lane("submicro"), undefined, { countKilled: true }), /not used, there is no live main count/);
   assert.match(secondLaneLines({}).join(), /not used/);
 });
-test("both teachings: after Brian's cards, before the zone; the lesson reaches the bot whole", () => {
+test("the bot's text: after Brian's cards, before the zone; the lesson reaches the bot whole", () => {
   const r = rec(read(lane("submicro"), lane("micro")));
-  for (const t of [buildUserText({ record: r }), nextUserText({ record: r })]) {
+  for (const t of [buildUserText({ record: r })]) {
     const at = (x) => t.indexOf(x);
     assert.ok(at("SUBMICRO (the smaller legs") < at("SECOND LANE (") && at("SECOND LANE (") < at("THE ZONE"), t.slice(0, 900));
     assert.doesNotMatch(t, /undefined|NaN/);

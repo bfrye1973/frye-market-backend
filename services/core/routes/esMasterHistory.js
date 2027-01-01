@@ -4,8 +4,8 @@
 // GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
 // GET /api/v1/futures/es-master-history?variant=novolume   research copy with the volume part left out (owner Dec 29 2026)
 //
-// For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it. The Engine 3 AI bot (shadow,
-// changes no trade) reads it as a fact (owner Dec 21 19:39).
+// For the chart's "ES Master" line (owner Dec 12 2026). It gives no trade permission by itself. Engine 3 reads it for Strategy 1:
+// new trades only while the 30-minute line is yellow (docs/engines/ENGINE3.md §0; owner Dec 30 2026), and as a fact for the AI bot.
 // Readings are rebuilt with the live formula (logic/futuresMeter/esMasterHistory.js) from one continuous
 // ES series, back-adjusted at each quarterly roll (logic/futuresMeter/esContinuousBars.js), kept in
 // memory and on disk, and refreshed at most every 5 minutes. Finished 10m candles only; each refresh also

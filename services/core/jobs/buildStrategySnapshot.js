@@ -130,6 +130,8 @@ import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../
 // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner Dec 18 2026: "the cage and the AI"). ENGINE3_V8_ENABLED = run + publish (shadow).
 import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
 import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
+import { readEsMasterRows } from "../logic/strategy1/esMasterLine.js";
+import { readIndexAlignment } from "../logic/strategy1/indexAlignment.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
   readLastPaperTrade as readLastPaperTradeForEngine3V8, appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
 import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
@@ -9194,40 +9196,33 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   }
 
-  // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner-locked Dec 18 2026). SHADOW: publishes confluence.context.reaction.engine3V8
-  // and keeps its GO ledger + day log on the server disk. Nothing reads it for permission until Brian switches it.
+  // Engine 3 (docs/engines/ENGINE3.md, Brian's page of Dec 30 2026). Publishes confluence.context.reaction.engine3V8, which Engine 6 v2
+  // reads for PAPER permission, and keeps its GO list + day log on the server disk.
   //   ENGINE3_V8_ENABLED=yes   run + publish (default OFF). Never breaks the cycle; an error publishes a WAIT record.
   if (engine3V8Enabled(process.env)) {
     const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
     try {
       const dir = engine3V8Dir(process.env);
-      let zoneInventory = null;
-      try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
-      let engine29Feed = null;
-      try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
       // The ES contract the price feed serves (same rule as /api/v1/futures/ohlc: ES_CONTRACT_OVERRIDE, else nearest -> not named).
       let esContract = null, esContractSource = null;
       try {
         const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
         if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
       } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
-      // The last Strategy 1 PAPER trade (read only): after it closes, the midline reaction comes before the next call.
-      const lastTrade = readLastPaperTradeForEngine3V8(strategy1PaperJournalFile(), { symbol, strategyId: s.strategyId });
+      const [esMasterRows, indexes] = await Promise.all([readEsMasterRows({ nowMs }), readIndexAlignment({ nowMs })]);
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,
         engine26Location: engine26LocationV3,
         bars5m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? engine3DiagnosticBars.fiveMinuteNext.bars : [],
         bars10m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? [] : marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
-        currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
-          .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
         evaluationTimeMs: nowMs,
         engine22WaveStrategy,
-        engine29Feed,
-        zoneInventory,
+        esMasterRows, // the 30-minute line: yellow = Strategy 1's turn
+        indexes, // 5 of 8 in stock hours, 3 of 5 at night
         ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
-        lastTrade,
-        fill: null, // Engine 8 fill hand-off: not wired (an unfilled GO ends after 60 min; Engine 6 v2 allows one entry per GO)
+        // The last Strategy 1 PAPER trade (read only): after it closes, price comes within 10 points of the midline before the next call.
+        lastTrade: readLastPaperTradeForEngine3V8(strategy1PaperJournalFile(), { symbol, strategyId: s.strategyId }),
         contract: esContract,
         contractSource: esContractSource,
       });
@@ -9236,7 +9231,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
       logEngine3V8Change(dir, record, nowMs);
     } catch (err) {
       console.error("[E3 V8 ERROR]", err?.message || err);
-      patchedConfluence.context.reaction.engine3V8 = { ok: false, schema: "engine3.v8.record.v1", shadow: true, asOfMs: nowMs,
+      patchedConfluence.context.reaction.engine3V8 = { ok: false, schema: "engine3.v8.record.v1", asOfMs: nowMs,
         error: "ENGINE3_V8_ERROR", healthy: false, call: "WAIT", entryOk: false, allowedCalls: ["WAIT"], go: { active: false } };
     }
   }

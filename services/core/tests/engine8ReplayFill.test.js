@@ -25,28 +25,23 @@ function ticket({ direction, stop, t1, t2, extra = {} }) {
 // asOf = 20 s after the 3rd bar closed (bars 0..2 closed, bar 3 forming)
 const ASOF = T0 + 3 * MIN + 20000;
 
-test("Dec 17 shape: SHORT, 72.5 pts from the fill -> 1 contract, P1-only plan, price = last closed 1m close", () => {
-  const r = replayPaperFill({
-    ticket: ticket({ direction: "SHORT", stop: 1072.5, t1: 960, t2: 940 }),
-    bars1m: bars({ closes: [1002, 1001, 1000, 990] }), asOf: ASOF, contract: "ESH99",
-    switches: { STRATEGY1_RISK40_SIZING_ENABLED: "1" },
-  });
-  assert.equal(r.filled, true, JSON.stringify(r.reasons));
-  assert.equal(r.price, 1000, "close of the last CLOSED bar, not the forming one (990)");
-  assert.equal(r.time, new Date(ASOF).toISOString(), "booked at the moment Engine 8 executes, as live");
-  assert.equal(r.entry.marketEntry.barCloseTime, new Date(T0 + 3 * MIN).toISOString());
-  assert.equal(r.contracts, 1);
-  assert.equal(r.engine7ActualSizing.riskPoints, 72.5);
-  assert.equal(r.plan.blocks.length, 1);
-  assert.equal(r.plan.blocks[0].targetId, "T1");
-  assert.equal(r.plan.blocks[0].afterExitAction, "CLOSE_REMAINDER");
-  assert.deepEqual(r.reasons, ["FILLED_1_CONTRACT_RISK_OVER_40"]);
-  // shaped for Engine 9's trade.entry
-  assert.equal(r.entry.price, 1000);
-  assert.equal(r.entry.marketEntry.contract, "ESH99");
-  assert.equal(r.entry.qty, 1);
-  assert.equal(r.ticket.qty, 1);
-  assert.equal(r.version, REPLAY_FILL_VERSION);
+test("the stop is 40 points from the fill whatever was planned -> 3 contracts; price = last closed 1m close", () => {
+  for (const [direction, planned, t1, t2, stop] of [["SHORT", 1072.5, 960, 940, 1040], ["LONG", 959.75, 1030, 1050, 960], ["LONG", 985, 1030, 1050, 960]]) {
+    const r = replayPaperFill({ ticket: ticket({ direction, stop: planned, t1, t2 }), bars1m: bars({ closes: [1002, 1001, 1000, 990] }), asOf: ASOF, contract: "ESH99",
+      switches: { STRATEGY1_RISK40_SIZING_ENABLED: "1" } });
+    assert.equal(r.filled, true, JSON.stringify(r.reasons));
+    assert.equal(r.price, 1000, "close of the last CLOSED bar, not the forming one (990)");
+    assert.equal(r.time, new Date(ASOF).toISOString(), "booked at the moment Engine 8 executes, as live");
+    assert.equal(r.entry.marketEntry.barCloseTime, new Date(T0 + 3 * MIN).toISOString());
+    assert.equal(r.ticket.stop.price, stop);
+    assert.equal(r.engine7ActualSizing.riskPoints, 40);
+    assert.deepEqual([r.contracts, r.entry.qty, r.ticket.qty, r.plan.blocks.length], [3, 3, 3, 3]);
+    assert.deepEqual(r.reasons, ["FILLED_3_CONTRACTS"]);
+    // shaped for Engine 9's trade.entry
+    assert.equal(r.entry.price, 1000);
+    assert.equal(r.entry.marketEntry.contract, "ESH99");
+    assert.equal(r.version, REPLAY_FILL_VERSION);
+  }
 });
 
 test("Dec 3 shape: SHORT, 40.00 pts from the fill -> 3 contracts, 3-block plan", () => {
@@ -57,14 +52,6 @@ test("Dec 3 shape: SHORT, 40.00 pts from the fill -> 3 contracts, 3-block plan",
   assert.equal(r.engine7ActualSizing.riskPoints, 40);
   assert.equal(r.plan.blocks.length, 3);
   assert.deepEqual(r.reasons, ["FILLED_3_CONTRACTS"]);
-});
-
-test("Dec 9 shape: LONG, 40.25 pts from the fill -> 1 contract", () => {
-  const r = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 959.75, t1: 1030, t2: 1050 }),
-    bars1m: bars({ closes: [998, 999, 1000, 1004] }), asOf: ASOF, contract: "ESH99" });
-  assert.equal(r.filled, true, JSON.stringify(r.reasons));
-  assert.equal(r.contracts, 1);
-  assert.equal(r.engine7ActualSizing.riskPoints, 40.25);
 });
 
 test("a planned 1 goes back to 3 when the fill risk is <= 40 (owner Dec 20 10:30)", () => {
@@ -85,13 +72,6 @@ test("no fill: no stop", () => {
   const t = ticket({ direction: "LONG", stop: null, t1: 1030, t2: 1050 });
   const r = replayPaperFill({ ticket: t, bars1m: bars({ closes: [1000, 1000, 1000] }), asOf: ASOF, contract: "ESH99" });
   assert.deepEqual(r.reasons, ["NO_FILL_NO_STOP"]);
-});
-
-test("no fill: stop on the wrong side of the fill", () => {
-  const r = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 1010, t1: 1030, t2: 1050 }),
-    bars1m: bars({ closes: [1000, 1000, 1000] }), asOf: ASOF, contract: "ESH99" });
-  assert.equal(r.filled, false);
-  assert.deepEqual(r.reasons, ["NO_FILL_NO_VALID_STOP_AT_ENTRY"]);
 });
 
 test("no fill: a trade is already open, or this GO already filled", () => {

@@ -17,6 +17,7 @@ import { selectMarketFill } from "./engine8MarketPrice.js";
 import { withEngine7ActualSize } from "./engine8Paper.js";
 import { sizeStrategy1ActualEntry } from "../engine7/v3/strategy1ActualEntry.js";
 import { RISK40_MAX_POINTS } from "../engine7/v3/sizingRules.js";
+import { stopFromFill } from "../strategy1/strategy1Stop.js";
 
 export const REPLAY_FILL_VERSION = "engine8.replayPaperFill.v1";
 const MIN = 60 * 1000;
@@ -99,8 +100,7 @@ function replayPaperFillInner({ ticket, bars1m, asOf, contract = null, barMinute
   const filledKeys = ticket.filledKeys instanceof Set ? ticket.filledKeys : new Set(ticket.filledKeys ?? []);
   if (key && filledKeys.has(key)) return noFill(["NO_FILL_DUPLICATE"], base);
 
-  const stopPrice = num(ticket?.stop?.price ?? ticket?.stopPrice);
-  if (stopPrice === null) return noFill(["NO_FILL_NO_STOP"], base);
+  if (num(ticket?.stop?.price ?? ticket?.stopPrice) === null) return noFill(["NO_FILL_NO_STOP"], base);
 
   // Price: the live rule. On 5m bars a bar may be up to one bar old (approximation, flagged).
   const barMs = barMinutes * MIN;
@@ -115,12 +115,15 @@ function replayPaperFillInner({ ticket, bars1m, asOf, contract = null, barMinute
     return noFill([r], { ...base, priceCheck: { reason: fill.reason, detail: fill.detail ?? null } });
   }
 
+  // The stop: 40 points from the fill, the same function live uses.
+  const priced = stopFromFill(ticket, direction, fill.price), stopPrice = priced?.stop?.price ?? null;
+
   // Size: Engine 7 at the fill price, then the same plan step as live.
   const actual = sizeStrategy1ActualEntry({ direction, entryPrice: fill.price, stopPrice });
   if (actual.ok !== true) {
     return noFill(["NO_FILL_NO_VALID_STOP_AT_ENTRY"], { ...base, observedPrice: fill.price, engine7Reasons: actual.reasons ?? [] });
   }
-  const live = { ...ticket, stop: { ...(ticket.stop ?? {}), price: stopPrice } };
+  const live = { ...priced };
   delete live.openTrade; delete live.filledKeys;
   const risk40AtEntry = {
     riskPoints: actual.riskPoints, maxPoints: RISK40_MAX_POINTS, entryPrice: fill.price, stopPrice,

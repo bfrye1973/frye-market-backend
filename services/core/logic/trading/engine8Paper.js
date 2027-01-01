@@ -8,6 +8,7 @@ import { mirrorPaperEntry, isAutomaticCanonicalTicket } from "./ironbeam/ironbea
 import { toStrategy1SingleContractP1Plan } from "../engine9/v1/buildOfficialManagementPlan.js";
 import { sizeStrategy1ActualEntry } from "../engine7/v3/strategy1ActualEntry.js";
 import { RISK40_MAX_POINTS } from "../engine7/v3/sizingRules.js";
+import { stopFromFill } from "../strategy1/strategy1Stop.js";
 import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
@@ -724,6 +725,17 @@ if (assetType === "FUTURES" && (fillPrice == null || fillPrice <= 0)) {
     symbol,
     strategyId,
   };
+}
+
+// Strategy 1's stop: 40 points from the price we got in at (Brian Dec 30 2026; logic/strategy1/strategy1Stop.js), whatever the size
+// switch says. Everything after this (size, Engine 9, the journal, the Ironbeam copy) reads this one stop. No stop = no fill.
+if (futuresMarketEntry && String(ticket?.strategyId || strategyId || "") === "intraday_scalp@10m") {
+  const withStop = stopFromFill(ticket, direction, fillPrice);
+  if (!withStop) {
+    return { ok: false, rejected: true, reason: "STRATEGY1_NO_VALID_STOP_AT_ENTRY", message: "Strategy 1: the 40-point stop could not be set from the fill; no fill was booked.",
+      idempotencyKey, symbol, strategyId, fillPrice };
+  }
+  ticket = withStop;
 }
 
 // Strategy 1 40-point rule (owner Dec 9; Dec 19 14:15 / 18:47–18:49 AZ; rule sheet docs/engines/ENGINE7.md).

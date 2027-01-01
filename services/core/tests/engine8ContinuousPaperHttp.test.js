@@ -254,8 +254,8 @@ test("P0: real protected HTTP bridge, Engine8 persisted fill, Engine10 OPEN/clos
     assert.equal(orderA.plannedEntryPrice,7680,"plan price kept for review");
     assert.equal(orderA.marketEntry.entryDeviationPoints,3.5);
     assert.equal(orderA.marketEntry.contract,"ESZ6");
-    assert.equal(orderA.marketEntry.stopDistancePointsFromFill,6.5,"stop level 7677 kept, distance recomputed from the fill");
-    assert.equal(orderA.marketEntry.riskDollarsAtFill,975,"6.5 pts x Engine 7 dollarsPerPoint (fixture 50) x 3");
+    assert.equal(orderA.marketEntry.stopDistancePointsFromFill,40,"the stop is 40 points from the real fill, not the planned 7677");
+    assert.equal(orderA.marketEntry.riskDollarsAtFill,6000,"40 pts x Engine 7 dollarsPerPoint (fixture 50) x 3");
     assert.equal(opened.trade.entry.price,7683.5,"Journal entry price = real fill");
     assert.equal(opened.trade.entry.orderType,"MARKET");
     assert.equal(opened.trade.entry.plannedEntryPrice,7680,"Journal keeps the plan price for review");

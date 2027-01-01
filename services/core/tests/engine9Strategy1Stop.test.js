@@ -1,6 +1,6 @@
-// Engine 9 and the Strategy 1 stop rule (owner Dec 21 2026; brief claude/STRATEGY1_STOP_11PT_BRIEF_ENGINES_7_8_9_20_2026-12-21.md).
+// Engine 9 and the Strategy 1 stop rule (Brian Dec 30 2026: 40 points from the price we got in at).
 // Engine 9 never computes a stop. Its plan and its stop-lock math start from Engine 26B's proposedStopPrice,
-// which comes from the one shared rule logic/strategy1/strategy1Stop.js (11 pts past the far edge).
+// which comes from the one shared rule logic/strategy1/strategy1Stop.js (40 points from the entry).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,8 +20,8 @@ const ID = {
 };
 const SNAP = "2099-01-07T16:00:00.000Z";
 // Engine 26B geometry whose stop comes from the shared rule, as live.
-function inputs(direction, zone, entry, p1, p2) {
-  const stop = strategy1StopPrice(direction, zone);
+function inputs(direction, entry, p1, p2) {
+  const stop = strategy1StopPrice(direction, entry);
   return {
     stop,
     plan: {
@@ -34,17 +34,13 @@ function inputs(direction, zone, entry, p1, p2) {
   };
 }
 
-test("LONG: plan stop = Engine 26B stop = 11 pts below the zone low (v2 and v1)", () => {
-  const { stop, plan } = inputs("LONG", { low: 989, high: 1004 }, 1000, 1030, 1060);
-  assert.equal(stop, 978);
-  assert.equal(buildEngine9PlanV2(plan).officialStopPrice, 978);
-  assert.equal(buildEngine9OfficialManagementPlan(plan).officialStopPrice, 978);
-});
-
-test("SHORT: plan stop = Engine 26B stop = 11 pts above the zone high, rounded outward", () => {
-  const { stop, plan } = inputs("SHORT", { low: 996.1, high: 1011.1 }, 1000, 970, 940);
-  assert.equal(stop, 1022.25); // 1011.1 + 11 = 1022.1 -> outward to 1022.25
-  assert.equal(buildEngine9PlanV2(plan).officialStopPrice, 1022.25);
+test("plan stop = the planned stop, 40 points from the entry, both ways (v2 and v1)", () => {
+  for (const [side, p1, p2, want] of [["LONG", 1030, 1060, 960], ["SHORT", 970, 940, 1040]]) {
+    const { stop, plan } = inputs(side, 1000, p1, p2);
+    assert.equal(stop, want);
+    assert.equal(buildEngine9PlanV2(plan).officialStopPrice, want);
+    assert.equal(buildEngine9OfficialManagementPlan(plan).officialStopPrice, want);
+  }
 });
 
 const ENTRY_MS = Date.parse("2099-01-07T16:00:00Z");
@@ -58,18 +54,18 @@ function run(trade, steps) {
   return advanceManagement({ state: null, trade, feed: { bars, contractOk: true }, nowMs: ENTRY_MS + (steps.length + 2) * 60000, policy: readPolicy({}) });
 }
 
-test("stop-lock math starts from the plan stop: no profit -> exits at 978, not a 0.25% price", () => {
-  const plan = buildEngine9PlanV2(inputs("LONG", { low: 989, high: 1004 }, 1000, 1030, 1060).plan);
+test("stop-lock math starts from the plan stop: no profit -> exits at 960", () => {
+  const plan = buildEngine9PlanV2(inputs("LONG", 1000, 1030, 1060).plan);
   const trade = makeTrade({ direction: "LONG", entryMs: ENTRY_MS, entryPrice: 1000, stop: plan.officialStopPrice, blocks: blocks(1030, 1060) });
-  const r = run(trade, [[1000, 1001, 990, 991], [991, 992, 977, 978]]);
+  const r = run(trade, [[1000, 1001, 990, 991], [991, 992, 959, 961]]);
   const exits = r.effects.filter((e) => e.kind === "EXIT" || e.action === "EXIT" || e.fillPrice != null);
   assert.equal(exits.length, 1);
-  assert.equal(exits[0].fillPrice, 978);
+  assert.equal(exits[0].fillPrice, 960);
   assert.equal(exits[0].fillQuantity, 3);
 });
 
 test("halfway breakeven still uses P1 from the plan: +15 then a drop exits at entry 1000", () => {
-  const plan = buildEngine9PlanV2(inputs("LONG", { low: 989, high: 1004 }, 1000, 1030, 1060).plan);
+  const plan = buildEngine9PlanV2(inputs("LONG", 1000, 1030, 1060).plan);
   const trade = makeTrade({ direction: "LONG", entryMs: ENTRY_MS, entryPrice: 1000, stop: plan.officialStopPrice, blocks: blocks(1030, 1060) });
   const r = run(trade, [[1000, 1015, 1000, 1015], [1015, 1015, 995, 996]]);
   const exits = r.effects.filter((e) => e.fillPrice != null);

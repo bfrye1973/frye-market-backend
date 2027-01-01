@@ -75,7 +75,7 @@ const CG = {
   e7Two: { direction: "LONG", entry: 1000, stop: 970, p1: 1030, p2: 1060, market: 1000, risk40: "1", e7Contracts: 2 },
 };
 
-test("CG1 LONG 3 contracts: plan reaches the journal unchanged; every reader sees stop 970, P1 1030, P2 = P3 1060", async () => {
+test("CG1 LONG 3 contracts: plan reaches the journal unchanged; every reader sees stop 960 (40 points from the fill), P1 1030, P2 = P3 1060", async () => {
   const r = await runChain(CG.long3);
   assert.equal(r.adapter.status, "READY_TO_CREATE_PAPER_ORDER");
   assert.equal(r.exec.status, "PAPER_ORDER_FILLED_JOURNALED");
@@ -85,7 +85,7 @@ test("CG1 LONG 3 contracts: plan reaches the journal unchanged; every reader see
   assert.equal(t.entry.price, 1000);
   assert.equal(t.openingPlan.planId, r.plan.planId, "journal keeps Engine 9's planId");
   assert.equal(t.openingPlan.engine9PlanStatus, "OFFICIAL_PLAN_READY");
-  assert.equal(t.openingPlan.officialStopPrice, 970);
+  assert.equal(t.openingPlan.officialStopPrice, 960);
   assert.deepEqual(targetsOf(t).map(([id, price]) => [id, price]), [["T1", 1030], ["T2", 1060], ["T3", 1060]]);
   assert.deepEqual(blocksOf(t), [
     { blockId: "BLOCK_1", contracts: 1, targetPrice: 1030, afterExitAction: "MOVE_STOP_TO_BREAKEVEN" },
@@ -94,11 +94,11 @@ test("CG1 LONG 3 contracts: plan reaches the journal unchanged; every reader see
   ]);
   assert.deepEqual(
     { ok: r.readers.whatIf.ok, p1: r.readers.whatIf.plan.p1, p2: r.readers.whatIf.plan.p2, stop: r.readers.whatIf.plan.officialStop },
-    { ok: true, p1: 1030, p2: 1060, stop: 970 },
+    { ok: true, p1: 1030, p2: 1060, stop: 960 },
   );
   assert.deepEqual(
     { n: r.readers.traderView.contracts, stop: r.readers.traderView.stop.price, t: r.readers.traderView.targets.map((x) => x.price) },
-    { n: 3, stop: 970, t: [1030, 1060, 1060] },
+    { n: 3, stop: 960, t: [1030, 1060, 1060] },
   );
   const oe = r.readers.ownerExitBlock1;
   assert.deepEqual(
@@ -129,24 +129,19 @@ test("CG2 SHORT 3 contracts mirrors CG1", async () => {
   const r = await runChain(CG.short3);
   assert.equal(r.exec.status, "PAPER_ORDER_FILLED_JOURNALED");
   assert.equal(r.trade.qty.originalQty, 3);
-  assert.equal(r.trade.openingPlan.officialStopPrice, 1030);
+  assert.equal(r.trade.openingPlan.officialStopPrice, 1040);
   assert.deepEqual(blocksOf(r.trade).map((b) => b.targetPrice), [970, 940, 940]);
   assert.deepEqual(r.readers.traderView.targets.map((x) => x.price), [970, 940, 940]);
   golden("consumer-short3", { plan: r.planFull, adapter: r.adapter, trade: r.trade, readers: r.readers });
 });
 
-test("CG3 40-pt rule ON, real risk 45 (fill 1015, stop 970): 1 contract, P1-only plan, planId unchanged (D3)", async () => {
+test("CG3 the fill is 15 points past the planned entry: the stop moves with it (1015 -> 975), 3 contracts, planId unchanged (D3)", async () => {
   const r = await runChain(CG.risk40Over);
-  assert.equal(r.e7.finalContracts, 3, "Engine 7 sized 3 from the planned 30-pt risk");
   assert.equal(r.exec.status, "PAPER_ORDER_FILLED_JOURNALED");
   const t = r.trade;
-  assert.equal(t.qty.originalQty, 1);
-  assert.equal(t.entry.price, 1015);
-  assert.deepEqual(blocksOf(t), [{ blockId: "BLOCK_1", contracts: 1, targetPrice: 1030, afterExitAction: "CLOSE_REMAINDER" }]);
-  assert.deepEqual(t.openingPlan.officialTargets.map((x) => [x.targetId, x.contracts]), [["T1", 1], ["T2", 0], ["T3", 0]]);
-  assert.equal(t.openingPlan.planId, r.plan.planId, "today: same planId as the 3-contract plan (v2 adds fingerprint + version)");
-  assert.equal(r.readers.traderView.contracts, 1);
-  assert.equal(r.readers.whatIf.ok, true);
+  assert.deepEqual([t.entry.price, t.openingPlan.officialStopPrice, t.qty.originalQty, blocksOf(t).length], [1015, 975, 3, 3]);
+  assert.equal(t.openingPlan.planId, r.plan.planId);
+  assert.deepEqual([r.readers.traderView.contracts, r.readers.traderView.stop.price, r.readers.whatIf.ok], [3, 975, true]);
   golden("consumer-risk40-over", { plan: r.planFull, adapter: r.adapter, trade: r.trade, readers: r.readers });
 });
 
@@ -162,13 +157,13 @@ test("CG4 40-pt rule ON, real risk 40 (fill 1010, stop 970): Engine 7's 3 contra
 // fewer than 3 (here 2), Engine 8 refuses the trade with REJECTED_SIZE_PLAN_MISMATCH: the size is
 // never raised, but the approved trade is not taken either (owner rule Nov 28: an approved trade
 // that does not execute is an engine error). Pinned as today's behaviour; owner/Engine 7 to decide.
-test("CG5 the real fill decides (owner Dec 20, #992): a planned 2 at 30-pt real risk is filled as 3 with the full 1/1/1 plan", async () => {
+test("CG5 the real fill decides (owner Dec 20, #992): a planned 2 at 40-pt real risk is filled as 3 with the full 1/1/1 plan", async () => {
   const r = await runChain(CG.e7Two);
   assert.equal(r.adapter.status, "READY_TO_CREATE_PAPER_ORDER");
   assert.equal(r.exec.status, "PAPER_ORDER_FILLED_JOURNALED");
-  assert.equal(r.trade.qty.originalQty, 3, "Engine 7 at the fill: 30 pts <= 40 -> 3, even though 2 was planned");
+  assert.equal(r.trade.qty.originalQty, 3, "Engine 7 at the fill: 40 pts <= 40 -> 3, even though 2 was planned");
   const plan = r.trade.openingPlan;
-  assert.equal(plan.officialStopPrice, 970);
+  assert.equal(plan.officialStopPrice, 960);
   assert.deepEqual(plan.threeBlockManagement.blocks.map((b) => [b.blockId, b.contracts, b.targetPrice]),
     [["BLOCK_1", 1, 1030], ["BLOCK_2", 1, 1060], ["BLOCK_3", 1, 1060]]);
 });

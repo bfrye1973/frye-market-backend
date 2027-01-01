@@ -420,14 +420,14 @@ export function evaluateStrategy1Geometry({
     direction === "LONG"
       ? (
           proposedStopPrice != null &&
-          toNum(entryZone?.low) != null &&
-          proposedStopPrice < toNum(entryZone.low)
+          proposedEntryPrice != null &&
+          proposedStopPrice < proposedEntryPrice
         )
       : direction === "SHORT"
       ? (
           proposedStopPrice != null &&
-          toNum(entryZone?.high) != null &&
-          proposedStopPrice > toNum(entryZone.high)
+          proposedEntryPrice != null &&
+          proposedStopPrice > proposedEntryPrice
         )
       : false;
 
