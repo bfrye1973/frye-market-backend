@@ -2,6 +2,9 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2027-01-01 (Fri, New Year's Day) — Learner run 17
+- CME holiday, market closed (no ES session). No zone visits, no trades, nothing graded. Running average unchanged: 11.1 over 72 visits. No new auto lesson.
+
 ## 2026-12-31 (Thu, New Year's Eve) — Learner run 16
 - Big down day: session 7272–7393.5 (open 7387.75, 20:50Z close 7315.25; −71 on Dec 30's 7386). Zones visited: 7335.25–7373.25 (from above, overnight + RTH open), 7268–7308 (from above 16:10–20:00Z). 7390–7428 only tagged overnight (high 7393.5 at 02:50Z, one close 1.25 inside — no fight, unscored). Measures: whole-zone fight (rule 2, volume-weighted held closed 10m closes inside the zone), graded after the close.
 - 7335.25–7373.25 (mid 7354.25), from above: 06:20–07:50Z closes held the upper half (7364–7372.5) — err +10.7; 08:00–14:20Z fought on the midline (lows 7351–7353.25 08:30–09:10Z, closes 7348–7366) — err +3.4. RTH 14:30–15:20Z: open bar 7377.5 → 7341, lows 7333.25 / 7331.25 (2 and 4 under the bottom edge), bounce to 7359.25, closes 7337.75–7359.25 — err −12.6. Broke down 15:30Z (7318.75).
