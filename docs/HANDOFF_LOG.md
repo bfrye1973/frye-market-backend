@@ -1796,3 +1796,7 @@ Newest at the bottom. One short entry per work session.
 - Checked on live candles Dec 31 12:54 AZ: 18,748 readings since Jun 23; only 3 differ from live v3, all since 12:00 (max 1.91 points).
 - Found: the saved file goes to `$REPLAY_DATA_DIR/es-master`; the persistent disk is `/var/data/replay`, and the other stores add `/replay` themselves, so the file most likely sits off the disk and is rebuilt after each restart. Not moved here.
 - Next: independent review; tell the Engine 3 Manager before the merge (#1115 reads this route); owner "merge #N". After live: check version v4, partial false, no future reading. Later, separate: old 50/60 `band` text.
+
+## 2027-01-01 — Engine 1 Learner (scheduled daily run)
+- New Year's Day, CME closed: one-line holiday note in LEARNING_LOG.md, nothing graded; running average 11.1 over 72 visits. No new auto lesson.
+- Still for the owner: A1–A7 review; gap parking (rule 7); Analyst trial keep / edit mode / stop; lesson 7 vs file.
