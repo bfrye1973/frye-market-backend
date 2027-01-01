@@ -1789,3 +1789,10 @@ Newest at the bottom. One short entry per work session.
 - PAPER SHORT planned 7288 filled market 7281, stopped 7319: −$570 (zone held from above; 2nd day running). Notes for Coach / Engine 8 in the log.
 - No new auto lesson (A5 +1, A6 +1 mixed). Folded in the unmerged Dec 30 note (#1121, closed as superseded). Merged with Engine 26 at AWAY (alarm false, after the close).
 - Still for the owner: A1–A7 review (A7 3 days — 7470–7510 nudge is his call); gap parking (rule 7, 7th session); Analyst trial ended today — keep / edit mode / stop; lesson 7 vs file.
+
+## 2026-12-31 — Engine 19 (ES Master line): readings from finished candles only (v4, PR open, NOT MERGED)
+- Order: project doc `STRATEGY2_TO_ENGINE19_ES_MASTER_FIX_ORDER_2026-12-30`, Job 1; owner sent it Dec 31 12:52 AZ. Rule sheet: project doc `ENGINE19_ES_MASTER_LINE_RULE_SHEET`.
+- Cause: the bar feed returns the 10m candle still forming; the history gave it a reading, saved it and never corrected it. Now a candle gets its reading only once it has closed (time taken before the bars are fetched), each refresh rebuilds the last hour, and the version is `esMasterHistory.v4` (v3 files are ignored). Meter formula, colours, 20 EMA, Engine 11: unchanged.
+- Checked on live candles Dec 31 12:54 AZ: 18,748 readings since Jun 23; only 3 differ from live v3, all since 12:00 (max 1.91 points).
+- Found: the saved file goes to `$REPLAY_DATA_DIR/es-master`; the persistent disk is `/var/data/replay`, and the other stores add `/replay` themselves, so the file most likely sits off the disk and is rebuilt after each restart. Not moved here.
+- Next: independent review; tell the Engine 3 Manager before the merge (#1115 reads this route); owner "merge #N". After live: check version v4, partial false, no future reading. Later, separate: old 50/60 `band` text.
