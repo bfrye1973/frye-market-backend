@@ -63,3 +63,25 @@ test('router: read-only endpoint and status',async()=>{
  const c=await get('/api/v1/engine18/level-record/status');assert.equal(c.body.enabled,true);assert.equal(c.body.collector.written,1);
  srv.close();
 });
+
+test('minute flow (Dec 13 + 18D Dec 15): exact primary minute, strict recentBars, provenance kept, bad flow rejected',()=>{
+ const fb=(t,o={})=>({t,o:7359,h:7361,l:7358,c:7360,v:900,src:'LIVE',coverage:'FULL',flowValid:true,flowInvalidReason:null,
+  buyAtAsk:600,sellAtBid:250,delta:350,unclassified:50,aggressorQty:800,inferredQty:50,extra:'x'.repeat(200),...o});
+ const x=resp(T);x.snapshot.bar=fb(T);x.snapshot.recentBars=[fb(T-120),fb(T),fb(T-60),fb(T-60),fb(T+60),fb(T-30),fb(T-300),fb(T-240),fb(T-180)];
+ const r=compactRecord(x);
+ assert.deepEqual(r.bar,{t:T,o:7359,h:7361,l:7358,c:7360,v:900,src:'LIVE',coverage:'FULL',flowValid:true,flowInvalidReason:null,
+  buyAtAsk:600,sellAtBid:250,delta:350,unclassified:50,aggressorQty:800,inferredQty:50});
+ assert.deepEqual(r.recentBars.map(b=>b.t),[T-240,T-180,T-120,T-60,T],'sorted, deduped, <= t, minute-aligned, max 5');
+ assert.ok(!JSON.stringify(r).includes('extra'));
+ // future or mismatched primary bar is never stored
+ const fut=resp(T);fut.snapshot.bar=fb(T+60);assert.equal(compactRecord(fut).bar,null);
+ const old=resp(T);old.snapshot.bar=fb(T-60);assert.equal(compactRecord(old).bar,null);
+ // worker-flagged invalid flow stays invalid; recorder re-check catches impossible arithmetic
+ const inv=resp(T);inv.snapshot.bar=fb(T,{flowValid:false,flowInvalidReason:'CLASSIFIED_EXCEEDS_TOTAL',buyAtAsk:null,sellAtBid:null,delta:null});
+ assert.deepEqual([compactRecord(inv).bar.flowValid,compactRecord(inv).bar.flowInvalidReason,compactRecord(inv).bar.delta],[false,'CLASSIFIED_EXCEEDS_TOTAL',null]);
+ const lie=resp(T);lie.snapshot.bar=fb(T,{v:10,buyAtAsk:12,sellAtBid:3,delta:9});
+ const lb=compactRecord(lie).bar;assert.deepEqual([lb.flowValid,lb.flowInvalidReason,lb.buyAtAsk,lb.delta,lb.c],[false,'RECORDER_CHECK_FAILED',null,null,7360]);
+ const nov=resp(T);nov.snapshot.bar=fb(T,{flowValid:undefined});assert.equal(compactRecord(nov).bar.flowInvalidReason,'NOT_VALIDATED');
+ // old worker without the fields
+ const o2=compactRecord(resp(T));assert.equal(o2.bar,null);assert.deepEqual(o2.recentBars,[]);
+});

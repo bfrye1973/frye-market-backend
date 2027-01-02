@@ -24,6 +24,22 @@ export const utcDate=t=>new Date(t*1000).toISOString().slice(0,10);
 const num=x=>Number.isFinite(x)?x:null;
 const arr=x=>Array.isArray(x)?x:[];
 
+// Per-minute flow bar from the worker (#835). Strict: minute-aligned positive close t, provenance and
+// quality kept (src, coverage, flowValid/flowInvalidReason, aggressorQty/inferredQty estimate split);
+// flow arithmetic re-checked here, an inconsistent bar keeps its prices but its flow fields become null.
+const SRC=new Set(['LIVE','HISTORY']),COV=new Set(['FULL','PARTIAL_START']);
+const flowBar=b=>{
+ if(!b||!Number.isSafeInteger(b.t)||b.t<=0||b.t%60!==0)return null;
+ const v=num(b.v),buy=num(b.buyAtAsk),sell=num(b.sellAtBid),agg=num(b.aggressorQty),inf=num(b.inferredQty),unc=num(b.unclassified);
+ let ok=b.flowValid===true,reason=ok?null:(typeof b.flowInvalidReason==='string'?b.flowInvalidReason.slice(0,40):'NOT_VALIDATED');
+ if(ok&&(v==null||buy==null||sell==null||v<0||buy<0||sell<0||buy+sell>v||num(b.delta)!==buy-sell||(unc!=null&&(unc<0||unc>v))||[agg,inf].some(x=>x!=null&&x<0))){ok=false;reason='RECORDER_CHECK_FAILED'}
+ return {t:b.t,o:num(b.o),h:num(b.h),l:num(b.l),c:num(b.c),v,src:SRC.has(b.src)?b.src:null,coverage:COV.has(b.coverage)?b.coverage:null,
+  flowValid:ok,flowInvalidReason:reason,buyAtAsk:ok?buy:null,sellAtBid:ok?sell:null,delta:ok?buy-sell:null,unclassified:ok?unc:null,
+  aggressorQty:ok?agg:null,inferredQty:ok?inf:null}};
+// recentBars: completed minutes <= t only, sorted, deduped by t, at most 5.
+const recentFlowBars=(list,t)=>{const m=new Map();for(const x of arr(list)){const fb=flowBar(x);if(fb&&fb.t<=t)m.set(fb.t,fb)}
+ return [...m.values()].sort((a,b)=>a.t-b.t).slice(-5)};
+
 // Compact derived record from a /engine18/live response {status, snapshot, health}.
 export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
  const s=resp?.snapshot;if(!s||!Number.isSafeInteger(s.t))return null;
@@ -45,6 +61,11 @@ export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
    break5At:num(w.voteEvidence?.break5At),defenseFailingAt:num(w.voteEvidence?.defenseFailingAt)})),
   currentRead:s.currentRead?{tone:s.currentRead.tone??null,type:s.currentRead.type??null}:null,
   profile:s.profile?{poc:num(s.profile.poc),vah:num(s.profile.vah),val:num(s.profile.val)}:null,
+  // Per-minute aggressor flow (Dec 13, Engine 29 ask). bar = the completed minute closing at t (null if the
+  // worker does not publish it yet); recentBars = last completed minutes for gap fill. Consumers dedupe by contract + t across
+  // overlapping records and use recordedAt as the time the evidence became available (gap fill is not a retroactive live signal).
+  // Primary bar must be the minute closing exactly at t (no future / mismatched bar is ever stored).
+  bar:(()=>{const fb=flowBar(s.bar);return fb&&fb.t===s.t?fb:null})(),recentBars:recentFlowBars(s.recentBars,s.t),
   health:{status:resp.status??null,phase:h.phase??null,connected:h.connected??null,reconnects:num(h.reconnects),
    lastTradeAt:h.lastTradeAt??null}};
 }
