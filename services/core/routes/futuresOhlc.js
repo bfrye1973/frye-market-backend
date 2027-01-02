@@ -500,7 +500,7 @@ router.get("/", async (req, res) => {
       try {
         const pagesDir = path.join(process.env.ENGINE11_HISTORY_ROOT || "/var/data/replay/engine11", "pages", CONTINUOUS_FOLDER);
         const historyBars = readHistoryBars({ pagesDir, frame: tf, need: limit });
-        const out = buildBackAdjusted({ historyBars, liveBars: bars, liveCode: resolvedSymbol, limit });
+        const out = buildBackAdjusted({ historyBars, liveBars: bars, liveCode: resolvedSymbol, limit, frame: tf });
         res.setHeader("X-Price-Basis", "BACK_ADJUSTED_RESEARCH");
         res.setHeader("X-Basis-Contract", out.basisContract);
         return res.json(out.bars);

@@ -74,3 +74,23 @@ test('route: unknown timeframe -> 400 UNSUPPORTED_TIMEFRAME; 1w is supported; ba
   const r3 = await call({ symbol: 'ES', timeframe: '1m', continuous: 'back_adjusted' });
   assert.equal(r3.status, 400); assert.equal(r3.body.error, 'CONTINUOUS_NOT_AVAILABLE');
 });
+
+test('roll session bars: 1d/1w bars stamped before the Sunday switch are kept; intraday pre-switch bars dropped', () => {
+  const now = Date.parse('2026-12-20T19:00:00Z');
+  const bar = (iso, close) => ({ time: sec(iso), open: close, high: close, low: close, close, volume: 1 });
+  // 1d: last history bar = Dec 11 session (stamped Dec 10 00:00Z). The Mon Dec 14 session is stamped Dec 13 00:00Z.
+  const hist1d = [{ ...bar('2026-12-10T00:00:00Z', 7082.75), sourceContract: 'ESZ2026' }];
+  const live1d = [bar('2026-12-10T00:00:00Z', 7146.5), bar('2026-12-13T00:00:00Z', 6990), bar('2026-12-14T00:00:00Z', 6963.75)];
+  const d = buildBackAdjusted({ historyBars: hist1d, liveBars: live1d, liveCode: 'ESH7', limit: 10, frame: '1d', nowMs: now });
+  assert.deepEqual(d.bars.map((b) => [b.time, b.sourceContract]), [
+    [sec('2026-12-10T00:00:00Z'), 'ESZ2026'], [sec('2026-12-13T00:00:00Z'), 'ESH2027'], [sec('2026-12-14T00:00:00Z'), 'ESH2027'],
+  ]);
+  // 1w: week of Dec 13 (stamped Sun Dec 13 00:00Z) is kept.
+  const hist1w = [{ ...bar('2026-12-06T00:00:00Z', 7082.75), sourceContract: 'ESZ2026' }];
+  const w = buildBackAdjusted({ historyBars: hist1w, liveBars: [bar('2026-12-06T00:00:00Z', 1), bar('2026-12-13T00:00:00Z', 7200)], liveCode: 'ESH7', limit: 10, frame: '1w', nowMs: now });
+  assert.deepEqual(w.bars.map((b) => b.close), [7082.75 + 63.75, 7200]);
+  // 5m: an ESH7 bar that ends at the switch (22:55Z) is still the old contract's time: dropped.
+  const hist5 = [{ ...bar('2026-12-11T21:55:00Z', 7082.75), sourceContract: 'ESZ2026' }];
+  const m = buildBackAdjusted({ historyBars: hist5, liveBars: [bar('2026-12-13T22:55:00Z', 1), bar('2026-12-13T23:00:00Z', 7140)], liveCode: 'ESH7', limit: 10, frame: '5m', nowMs: now });
+  assert.deepEqual(m.bars.map((b) => b.close), [7082.75 + 63.75, 7140]);
+});
