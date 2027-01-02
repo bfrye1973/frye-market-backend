@@ -262,6 +262,54 @@ async function contractQuote(c, contract, acc = "X", bypass = true) {
   return { contract: code, symbol, ok: true, last: num(row.l), bid: num(row.b), ask: num(row.a), high: num(row.hi), low: num(row.lo) };
 }
 
+// Frozen-price guard (owner Dec 22 2026 07:57: the LIVE ticket showed 7388.25 for minutes while
+// ES traded 7367). Ironbeam's quote is checked against our own ES 1m feed (same price as MES).
+// When the feed is fresh and Ironbeam's last is outside the feed's last 3 bars' range (± 1 pt),
+// the page shows the feed price and says the Ironbeam price is frozen. Display only: no order
+// decision anywhere uses this price (Move / Close act at Ironbeam).
+const FEED_MAX_AGE_MS = 150_000;
+let feedCache = { at: 0, v: null };
+async function readEsFeed(env = process.env, fetchFeed = null) {
+  if (fetchFeed) return fetchFeed();
+  if (Date.now() - feedCache.at < 4000) return feedCache.v;
+  let v = null;
+  try {
+    const base = String(env.CORE_BASE_URL || `http://127.0.0.1:${Number(env.PORT) || 10000}`).replace(/\/+$/, "");
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3000);
+    // fastSignalProbe: a 15-minute window, not 3 days of bars (review). debug=1 also returns the contract.
+    const r = await fetch(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&fastSignalProbe=1&debug=1`, { signal: ctl.signal, headers: { "Cache-Control": "no-store" } }).finally(() => clearTimeout(t));
+    const body = r.ok ? await r.json() : null;
+    const list = Array.isArray(body?.bars) ? body.bars.slice(-3) : [];
+    if (list.length) v = { bars: list, contract: body?.resolvedSymbol ?? null };
+  } catch { v = null; }
+  feedCache = { at: Date.now(), v };
+  return v;
+}
+// Month letter + last year digit: ESH7 / MESH27 / XCME:MES.H27 -> "H7".
+function monthKey(sym) {
+  const m = String(sym || "").toUpperCase().match(/([FGHJKMNQUVXZ])(\d{1,2})$/);
+  return m ? `${m[1]}${m[2].slice(-1)}` : null;
+}
+// Review: only compare when the position's contract month is the feed's (roll week: Z vs H differ ~60 pts).
+export function frozenCheckFor(symbol, ironLast, feed, nowMs = Date.now()) {
+  const fk = monthKey(feed?.contract), sk = monthKey(symbol);
+  if (!fk || !sk || fk !== sk) return { frozen: false, reason: "CONTRACT_NOT_FEED_MONTH" };
+  return frozenCheck(ironLast, feed.bars, nowMs);
+}
+export function frozenCheck(ironLast, bars, nowMs = Date.now()) {
+  const list = (Array.isArray(bars) ? bars : []).map((b) => ({ t: Number(b?.time ?? b?.t), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
+    .filter((b) => Number.isFinite(b.t) && b.h !== null && b.l !== null && b.c !== null).sort((a, b) => a.t - b.t);
+  if (!list.length) return { frozen: false, reason: "NO_FEED" };
+  const last = list[list.length - 1];
+  const lastMs = last.t > 1e12 ? last.t : last.t * 1000;
+  if (nowMs - lastMs > FEED_MAX_AGE_MS) return { frozen: false, reason: "FEED_NOT_FRESH" };
+  const hi = Math.max(...list.map((b) => b.h)), lo = Math.min(...list.map((b) => b.l));
+  const il = num(ironLast);
+  if (il === null) return { frozen: true, feedLast: last.c, reason: "IRONBEAM_NO_PRICE" };
+  if (il > hi + 1 || il < lo - 1) return { frozen: true, feedLast: last.c, ironbeamLast: il, reason: "IRONBEAM_PRICE_OUTSIDE_LIVE_RANGE" };
+  return { frozen: false, feedLast: last.c };
+}
+
 // What is open in the account right now (positions + working MES orders), plus the price of
 // the contract typed on the ticket when one is given.
 // Several tabs refreshing every 5 s share one read (3 s), so Ironbeam isn't hammered.
@@ -275,7 +323,7 @@ export async function ownerStatus(args = {}) {
   statusCache.set(k, { at: Date.now(), p });
   return p;
 }
-async function statusNow({ account: a, contract, env = process.env, fetchImpl } = {}) {
+async function statusNow({ account: a, contract, env = process.env, fetchImpl, fetchFeed = null } = {}) {
   try {
     const acc = account(a);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -297,11 +345,21 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
         if (q.ok) for (const r of q.quotes) { const l = num(r.l); lastBySym[String(r?.s || "").toUpperCase()] = l !== null && l > 0 ? l : null; }
       }
     } catch { lastBySym = {}; }
+    let feed = null;
+    try { feed = await readEsFeed(env, fetchImpl && !fetchFeed ? async () => null : fetchFeed); } catch { feed = null; }
+    if (quote?.ok) {
+      const fc = frozenCheckFor(quote.symbol, quote.last, feed);
+      if (fc.frozen) Object.assign(quote, { frozen: true, ironbeamLast: quote.last, last: fc.feedLast, priceSource: "OUR_ES_FEED", frozenReason: fc.reason });
+      else quote.priceSource = "IRONBEAM";
+    }
     const pnl = open.map((x) => {
       const side = posSide(x), qty = Math.abs(Number(x.quantity)), avg = num(x.price);
-      const last = lastBySym[String(x.exchSym).toUpperCase()] ?? null;
+      const ibLast = lastBySym[String(x.exchSym).toUpperCase()] ?? null;
+      const fc = frozenCheckFor(x.exchSym, ibLast, feed);
+      const last = fc.frozen ? fc.feedLast : ibLast;
       const pts = last !== null && avg !== null && side ? (side === "LONG" ? last - avg : avg - last) : null;
-      return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100 };
+      return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100,
+        priceSource: fc.frozen ? "OUR_ES_FEED" : "IRONBEAM", ironbeamFrozen: fc.frozen, ironbeamLast: ibLast };
     });
     const totalOpenPnlUsd = pnl.length && pnl.every((x) => x.openPnlUsd !== null) ? pnl.reduce((n, x) => n + x.openPnlUsd, 0) : (pnl.length ? null : 0);
     // Protection as the backend counts it (only clearly-live stops not belonging to a waiting
@@ -328,6 +386,7 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
       protection,
       quote,
       readAt: new Date().toISOString(),
+      priceFrozen: Boolean(quote?.frozen) || pnl.some((x) => x.ironbeamFrozen),
       stale: !!book.stale, staleSec: book.staleSec ?? null, staleReason: book.staleReason ?? null,
       readWarnings: o.warnings || [],
       unconfirmed,

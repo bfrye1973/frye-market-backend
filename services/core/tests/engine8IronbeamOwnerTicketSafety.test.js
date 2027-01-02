@@ -198,7 +198,7 @@ test("status: open P/L of the position (SHORT 2 @ 7081, last 7071 = +10 pts = +$
   const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -2, price: 7081 }, last: 7071 });
   const st = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: b.fetchImpl });
   assert.equal(st.ok, true);
-  assert.deepEqual(st.pnl[0], { symbol: "XCME:MES.Z26", side: "SHORT", quantity: 2, avgPrice: 7081, last: 7071, pointsEach: 10, openPnlUsd: 100 });
+  assert.deepEqual(st.pnl[0], { symbol: "XCME:MES.Z26", side: "SHORT", quantity: 2, avgPrice: 7081, last: 7071, pointsEach: 10, openPnlUsd: 100, priceSource: "IRONBEAM", ironbeamFrozen: false, ironbeamLast: 7071 });
   assert.equal(st.totalOpenPnlUsd, 100);
   const flat = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: broker().fetchImpl });
   assert.equal(flat.totalOpenPnlUsd, 0);
