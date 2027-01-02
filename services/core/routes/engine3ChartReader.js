@@ -47,7 +47,13 @@ export async function callClaude({ apiKey, model, system, images, text, fetchImp
       }),
     });
     const body = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(`ANTHROPIC_HTTP_${r.status}${body?.error?.type ? `_${body.error.type}` : ""}`);
+    // The API's own error message (no key or request content in it) goes to the log, so a 400 says WHY (e.g. credit / usage limit,
+    // bad parameter). The thrown code stays the same short form the saved reads and alerts already use.
+    if (!r.ok) {
+      const why = String(body?.error?.message ?? "").replace(/\s+/g, " ").slice(0, 300);
+      if (why) console.warn(`[anthropic] HTTP ${r.status} ${body?.error?.type ?? ""}: ${why}`);
+      throw new Error(`ANTHROPIC_HTTP_${r.status}${body?.error?.type ? `_${body.error.type}` : ""}`);
+    }
     return { text: (body?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"), usage: body?.usage || {}, model: body?.model || model, stopReason: body?.stop_reason ?? null };
   } finally { clearTimeout(timer); }
 }
