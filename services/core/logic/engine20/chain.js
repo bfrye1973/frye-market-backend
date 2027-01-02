@@ -17,7 +17,7 @@
 import { replayEngine3V8Step } from "../engine3/v8/replay.js";
 import { nextZone, strategy1Stop, entryArea } from "../engine3/v8/decide.js";
 import { engine4V8ReplayStep } from "../engine4/v8/replay.js";
-import { decideEngine6V2, engine6V2Permission } from "../engine6/v2/engine6V2.js";
+import { decideEngine6V2, engine6V2Permission, ENGINE4_V8_RECORD_SCHEMA } from "../engine6/v2/engine6V2.js";
 import { evaluateStrategy1Geometry } from "../engine26/strategy1/evaluateStrategy1Geometry.js";
 import { buildEngine9PlanV2 } from "../engine9/v2/buildPlan.js";
 import { advanceManagement } from "../engine9/v2/advanceManagement.js";
@@ -61,7 +61,8 @@ export function engine4ForEngine6(step, { ids, visit, nowMs }) {
   const s = step?.nextState ?? {};
   const confirmed = step?.side === "BUYERS" || step?.side === "SELLERS";
   return {
-    ok: true, health: { ok: true }, visitActive: Boolean(visit?.active), evaluatedAt: new Date(nowMs).toISOString(),
+    // schema: live Engine 4 v8 records carry it, and Engine 6 v2.4 (#972) refuses a record without it (Gate 0, Dec 21).
+    ok: true, schema: ENGINE4_V8_RECORD_SCHEMA, health: { ok: true }, visitActive: Boolean(visit?.active), evaluatedAt: new Date(nowMs).toISOString(),
     side: step?.side ?? null, read: step?.read ?? null, state: step?.state ?? null,
     candidateId: ids.candidateId, zoneId: ids.zoneId, visitId: ids.visitId,
     visitStartedAt: visit?.startedAtMs ? new Date(visit.startedAtMs).toISOString() : null,
@@ -94,6 +95,17 @@ function ticketFor({ side, goKey, stop, plan, filledKeys }) {
     officialTargets: plan.officialTargets, engine9OfficialManagementPlan: plan, openingPlan: plan,
     openTrade: null, filledKeys,
   };
+}
+
+/**
+ * The harness's Strategy 1 journal in the shape Engine 6 v2 reads from the live PAPER journal (listTrades):
+ * one entry per trade the harness opened, closed or still open, with its direction and entry time.
+ */
+export function harnessJournal(trades = [], open = null) {
+  return [...trades, ...(open?.row ? [open.row] : [])].map((r) => ({
+    tradeId: r.tradeId, strategyId: STRATEGY, accountMode: "PAPER", direction: r.side,
+    status: r === open?.row ? "OPEN" : "CLOSED", entry: { entryTime: r.entryTimeUtc },
+  }));
 }
 
 /** MFE / MAE in points from the management bars between entry and exit. */
@@ -248,11 +260,15 @@ export function runStrategy1Chain({ segments = [], zonesAt, e22At, todTableAt, a
       const livePrice = li >= 0 && now - (tSec(mgmt[li]) + barMs) <= barMs ? mgmt[li].close : null;
       const e4For6 = engine4ForEngine6(e4, { ids, visit, nowMs: now });
       const candidate = { candidateId: ids.candidateId, zoneId: ids.zoneId, active: true };
+      // Gate 0 (Dec 21): give Engine 6 what live gives it. Live passes the Strategy 1 PAPER journal (every trade,
+      // any status) and the open trade's direction (buildStrategySnapshot.js, Engine 6 v2 block). The harness's
+      // journal is the trades it has opened so far: closed ones plus the open one.
       const d6 = decideEngine6V2({ engine3V8: e3For6, engine4V8: e4For6, engine29Feed: null, candidate, livePrice, store: null,
-        openTradeDirection: null, killSwitch: false, nowMs: now });
+        strategyTrades: harnessJournal(trades, open), openTradeDirection: open?.trade?.direction ?? null, killSwitch: false, nowMs: now });
       if (d6.action === "LIMIT_ALLOW") { say("E6", ["LIMIT_NOT_MODELLED_MARKET_ONLY", `price ${livePrice} past entry area`]); continue; }
       if (d6.action !== "MARKET_ALLOW") { say("E6", d6.reasons); continue; }
-      const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate });
+      // Gate 0: live (engine3V7LiveGate.js) also passes this cycle's Engine 3 v8 record and the clock; v2.4's final checks need both.
+      const perm = engine6V2Permission({ env: env6, built, record: d6, engine26LocationCandidate: candidate, engine3V8: e3For6, nowMs: now });
       if (perm.engine6V2?.approved !== true) { say("E6", perm.blockers); continue; }
 
       // ---- Engine 26B + Engine 9 plan ----

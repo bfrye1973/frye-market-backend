@@ -1,6 +1,7 @@
 // Engine 20 — saved Strategy 1 backtest runs, read only (docs/engines/ENGINE20.md). Feeds the chart's BACKTEST tab.
 //   GET /api/v1/engine20/backtest/runs              newest first: id, date, window, headline per trade rule
 //   GET /api/v1/engine20/backtest/runs/:runId       one run: summary, trades, zone visits, limits, versions
+//   Every run carries validity {status: VALID | NOT_VERIFIED | INVALID, reason} from data/engine20/run-validity.json (Gate 0).
 //   GET /api/v1/engine20/backtest/zones             the owner's zones as they were on each day (same history the job uses)
 // Files are written only by jobs/engine20Backtest.js on the server disk. Nothing here runs a backtest or trades.
 import express from "express";
@@ -31,13 +32,22 @@ export function zoneVersionsInEffect(history = []) {
   return kept.map((x, i) => ({ ...x, toMs: kept[i + 1]?.fromMs ?? null }));
 }
 
-export function makeEngine20BacktestRouter({ env = process.env, zonesFile = ZONES_HISTORY_FILE } = {}) {
+export const RUN_VALIDITY_FILE = path.join(HERE, "..", "data", "engine20", "run-validity.json");
+/** Gate 0 (Dec 21): every run carries a validity status. Runs not listed get the default (NOT_VERIFIED until the gates pass). */
+export function runValidity(runId, doc) {
+  const d = doc && typeof doc === "object" ? doc : {};
+  return d.runs?.[runId] ?? d.default ?? { status: "NOT_VERIFIED", reason: "No validity file." };
+}
+const readValidity = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+
+export function makeEngine20BacktestRouter({ env = process.env, zonesFile = ZONES_HISTORY_FILE, validityFile = RUN_VALIDITY_FILE } = {}) {
   const r = express.Router();
   r.get("/engine20/backtest/runs", (_req, res) => {
     try {
       const f = path.join(engine20RunsDir(env), "index.json");
       const idx = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { runs: [] };
-      res.set("Cache-Control", "no-store").json({ ok: true, runs: idx.runs ?? [] });
+      const v = readValidity(validityFile);
+      res.set("Cache-Control", "no-store").json({ ok: true, runs: (idx.runs ?? []).map((x) => ({ ...x, validity: runValidity(x.runId, v) })) });
     } catch (e) {
       res.status(500).json({ ok: false, error: "ENGINE20_INDEX_UNREADABLE", detail: String(e?.message || e).slice(0, 200) });
     }
@@ -48,7 +58,8 @@ export function makeEngine20BacktestRouter({ env = process.env, zonesFile = ZONE
     const f = path.join(engine20RunsDir(env), `${id}.json`);
     if (!fs.existsSync(f)) return res.status(404).json({ ok: false, error: "RUN_NOT_FOUND" });
     try {
-      res.set("Cache-Control", "no-store").type("application/json").send(`{"ok":true,"run":${fs.readFileSync(f, "utf8")}}`);
+      const validity = JSON.stringify(runValidity(id, readValidity(validityFile)));
+      res.set("Cache-Control", "no-store").type("application/json").send(`{"ok":true,"validity":${validity},"run":${fs.readFileSync(f, "utf8")}}`);
     } catch (e) {
       res.status(500).json({ ok: false, error: "RUN_UNREADABLE", detail: String(e?.message || e).slice(0, 200) });
     }

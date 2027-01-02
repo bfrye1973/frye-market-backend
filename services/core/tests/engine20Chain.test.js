@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runStrategy1Chain, summarizeBacktest, engine4ForEngine6, buildTradePlan, visitIds, BACKTEST_SWITCHES } from "../logic/engine20/chain.js";
 import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
+import { strategy1StopPrice } from "../logic/strategy1/strategy1Stop.js";
 
 const MIN = 60000;
 const T0 = Date.UTC(2099, 0, 5, 14, 0); // aligned to 10 min
@@ -64,7 +65,7 @@ test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% r
   const t = out.trades[0];
   assert.equal(t.side, "LONG");
   assert.equal(t.entryPrice, 1026, "fill = last closed 1m close at the GO's 10m close");
-  assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
+  assert.equal(t.stop, strategy1StopPrice("LONG", { low: 1000, high: 1040 }), "the shared Strategy 1 stop rule (owner Dec 21), past the far edge (1000)");
   assert.equal(t.contracts, 3);
   assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
   assert.equal(t.p2, 1120);
@@ -248,5 +249,46 @@ test("zones route: versions in effect per session, same rule as the job, low/hig
   try {
     const j = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/engine20/backtest/zones`)).json();
     assert.equal(j.ok, true); assert.equal(j.versions.length, 3); assert.equal(j.priceBasis, "RAW_CONTRACT");
+  } finally { srv.close(); }
+});
+
+test("Gate 0 (Dec 21): Engine 6 gets the harness journal like live — one valid GO gives one trade; the same GO again is GO_ALREADY_TRADED", async () => {
+  const { harnessJournal } = await import("../logic/engine20/chain.js");
+  const { decideEngine6V2 } = await import("../logic/engine6/v2/engine6V2.js");
+  // one valid GO in the synthetic day -> exactly one trade, and no GO died on missing trade history
+  const out = run(scenario());
+  assert.equal(out.trades.length, 1);
+  assert.ok(!out.visits.some((v) => (v.saidNo?.reasons ?? []).includes("TRADE_HISTORY_UNAVAILABLE")));
+  // the journal Engine 6 sees: every trade the harness opened, with direction and entry time
+  const t = out.trades[0];
+  const j = harnessJournal(out.trades, null);
+  assert.deepEqual(j.map((x) => [x.tradeId, x.direction, x.entry.entryTime, x.status]), [[t.tradeId, t.side, t.entryTimeUtc, "CLOSED"]]);
+  const openRow = { tradeId: "E20T-open", side: "SHORT", entryTimeUtc: "2099-01-20T10:00:00.000Z" };
+  assert.equal(harnessJournal(out.trades, { row: openRow }).at(-1).status, "OPEN");
+  // the same GO again: a journal entry at/after the GO's start = GO_ALREADY_TRADED (the live rule)
+  const goStart = Date.parse(t.entryTimeUtc) - 10 * 60000;
+  const v8 = { go: { active: true, side: "LONG", key: t.goKey, startMs: goStart }, identity: { contract: "ESH7", candidateId: "c", zoneId: "z", visitId: "v" } };
+  const again = decideEngine6V2({ engine3V8: v8, engine4V8: {}, strategyTrades: j, openTradeDirection: null, nowMs: Date.parse(t.entryTimeUtc) + 3600e3 });
+  assert.deepEqual(again.reasons, ["GO_ALREADY_TRADED"]);
+  // no journal at all is still refused (the bug this gate fixes would have looked like this on every GO)
+  assert.deepEqual(decideEngine6V2({ engine3V8: v8, engine4V8: {}, strategyTrades: null, nowMs: goStart }).reasons, ["TRADE_HISTORY_UNAVAILABLE"]);
+});
+
+test("Gate 0: runs carry a validity status; the Dec 21 go-live-check run is INVALID, unlisted runs are NOT_VERIFIED", async () => {
+  const { runValidity, RUN_VALIDITY_FILE, makeEngine20BacktestRouter } = await import("../routes/engine20Backtest.js");
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const doc = JSON.parse(fs.readFileSync(RUN_VALIDITY_FILE, "utf8"));
+  assert.equal(runValidity("E20R-20261221T153507-go-live-check", doc).status, "INVALID");
+  assert.equal(runValidity("E20R-29991231T000000", doc).status, "NOT_VERIFIED");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e20v-"));
+  fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify({ runs: [{ runId: "E20R-20261221T153507-go-live-check" }] }));
+  fs.writeFileSync(path.join(dir, "E20R-20261221T153507-go-live-check.json"), JSON.stringify({ runId: "x" }));
+  const express = (await import("express")).default;
+  const app = express(); app.use("/api/v1", makeEngine20BacktestRouter({ env: { ENGINE20_RUNS_DIR: dir } }));
+  const srv = app.listen(0);
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}/api/v1/engine20/backtest/runs`;
+    assert.equal((await (await fetch(base)).json()).runs[0].validity.status, "INVALID");
+    assert.equal((await (await fetch(`${base}/E20R-20261221T153507-go-live-check`)).json()).validity.status, "INVALID");
   } finally { srv.close(); }
 });
