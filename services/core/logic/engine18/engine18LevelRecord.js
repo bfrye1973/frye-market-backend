@@ -35,6 +35,8 @@ export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
    vote:l.vote??null,warnings:arr(l.voteWarnings),strength:num(l.strength),strengthExOwnerZone:num(l.strengthExOwnerZone),
    sources:arr(l.sources),independentSourceTypes:arr(l.independentSourceTypes),underTest:!!l.underTest,
    firstSeenT:num(l.firstSeenT),lastProofT:num(l.lastProofT),sweepsCounted:num(l.sweepsCounted),pokes:num(l.pokes),
+   // Owner Dec 16 2026 (Engine 3 pictures): "defended N×" = the most touches in the line's defense history (same as the dashboard).
+   defendedTouches:(()=>{const t=arr(l.defenseHistory).map(h=>Number(h?.touches)).filter(Number.isFinite);return t.length?Math.max(...t):null})(),
    distancePts:num(l.distancePts),insideOwnerZones:arr(l.insideOwnerZones),
    break5At:num(l.voteEvidence?.break5At),defenseFailingAt:num(l.voteEvidence?.defenseFailingAt)})),
   watched:arr(s.watchedLevels).map(w=>({id:w.id,price:w.price,side:w.side,source:w.source??null,state:w.state??null,
