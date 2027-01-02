@@ -40,3 +40,13 @@ Both ask for a confirm first. Nothing is sent without it.
 - Orders go out one at a time. The first refused or unclear answer stops the rest. The ones already sent stay, and each is protected. The page says "PARTLY_SENT" with how many went out, or "may have been sent".
 - The 3-contract cap counts every 1-contract order, including any not yet confirmed.
 - **A target can't be added to a position that's already open** through the API. Ironbeam only links a target to a stop at entry. For those positions, set the target in Ironbeam's own platform, or close by hand.
+
+## Close ONE contract by its own bracket (owner Dec 22 2026, 08:31 AZ)
+"if I make a trade for 3 contracts, I can independently change each one of those contracts, profit taking, stop losses, all that."
+- Each contract shows as **Contract 1, 2, 3**. Each has its own stop **Move**, its own target **Move**, and **Close this one**.
+- **Close this one** cancels only that contract's stop and target, waits until both are really gone, then re-reads the position.
+  - If the position changed meanwhile (that contract's own stop or target filled), nothing is sent.
+  - Otherwise it closes 1 at market. The other contracts' stops and targets are never touched.
+- **If Ironbeam clearly refuses the close (4xx),** that contract's stop goes back on at the same price. Its target is removed.
+- **If the answer is unclear,** no extra stop is placed (an extra stop could flip the position). Instead a loud alert says to check, and to use Protect position if a contract has no stop.
+- **Close N and Split** show only when one stop covers more than one contract (older positions). On positions where every contract has its own bracket they would remove the other contracts' targets, so they are hidden there.

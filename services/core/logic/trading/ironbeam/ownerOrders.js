@@ -1026,3 +1026,111 @@ async function closePartNow(req, { env = process.env, send = sendPushover, fetch
     return { ok: false, error: touched ? "POSITION_MAY_HAVE_NO_STOP_CHECK_IRONBEAM" : "OWNER_CLOSE_PART_EXCEPTION", cancelled };
   }
 }
+
+// Close ONE contract by its own bracket (owner Dec 22 2026 08:31: "if I make a trade for 3
+// contracts, I can independently change each one ... profit taking, stop losses, all that").
+// Cancels only that contract's stop + target, closes 1 at market, and leaves every other
+// contract's stop and target exactly as they are. Rule sheet: docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md
+export async function ownerCloseOne(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => closeOneNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function closeOneNow(req, { env = process.env, send = sendPushover, fetchImpl, pollMs = 1200, polls = 5 } = {}) {
+  let touched = false, acc = null;
+  try {
+    acc = account(req.account);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+    const id = String(req.orderId || "").trim();
+    if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
+    const MIRROR_ACTIVE = new Set(["PLACING", "OPEN", "PARTIAL", "ATTENTION"]);
+    if (Object.values(readMirrorState(env, acc).trades || {}).some((t) => MIRROR_ACTIVE.has(String(t?.status)))) return { ok: false, error: "ENGINE8_MIRROR_TRADE_OPEN_ON_THIS_ACCOUNT_NOTHING_CHANGED" };
+    const c = client(env, acc, fetchImpl);
+    const ex = await exposure(c, env, acc);
+    if (!ex.ok) return { ok: false, error: ex.error };
+    if (ex.positions.length !== 1) return { ok: false, error: ex.positions.length ? "MORE_THAN_ONE_MES_POSITION_NOTHING_CHANGED" : "NO_OPEN_POSITION" };
+    const pos = ex.positions[0];
+    if (!pos.side) return { ok: false, error: "POSITION_SIDE_UNKNOWN_NOTHING_CHANGED" };
+    const stopSide = pos.side === "LONG" ? "SELL" : "BUY";
+    const group = ex.working.filter((x) => String(x.orderId) === id || String(x.parentOrderId ?? "") === id);
+    if (group.some((x) => isEntry(x) && isLive(x))) return { ok: false, error: "ENTRY_NOT_FILLED_USE_CANCEL_NOTHING_CHANGED" };
+    const prot = new Set(protectingStops(ex.working, stopSide, pos.exchSym).map((x) => String(x.orderId)));
+    const stops = group.filter((x) => prot.has(String(x.orderId)));
+    if (stops.length !== 1 || Math.abs(num(stops[0].quantity) || 0) !== 1) return { ok: false, error: "NOT_A_ONE_CONTRACT_BRACKET_USE_CLOSE_N_NOTHING_CHANGED" };
+    if (group.some((x) => String(x.side).toUpperCase() !== stopSide)) return { ok: false, error: "GROUP_HAS_WRONG_SIDE_ORDER_NOTHING_CHANGED" };
+    const stopPrice = num(stops[0].stopPrice);
+
+    touched = true;
+    for (const w of group.filter((x) => !isCancelling(x))) await c.cancelOrder(w.orderId);
+    // Only this group's orders must be gone (not live, not still cancelling).
+    const ids = new Set(group.map((x) => String(x.orderId)));
+    let gone = false;
+    for (let i = 0; i < polls && !gone; i++) {
+      if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs));
+      const o2 = await readOrders(c);
+      if (!o2.ok) continue;
+      const mine = o2.orders.filter((x) => ids.has(String(x.orderId)));
+      gone = !mine.some((x) => isLive(x) || isCancelling(x));
+    }
+    if (!gone) {
+      await notify(send, `Ironbeam ${acc}: close 1 NOT done — CHECK THAT CONTRACT'S STOP`, `Its stop/target could not be confirmed cancelled. Nothing was bought or sold. Check Ironbeam now.`);
+      return { ok: false, error: "OLD_STOP_NOT_GONE_NOTHING_SENT_CHECK_IRONBEAM" };
+    }
+    const readPos = async () => {
+      const p = await c.getPositions();
+      if (!p.ok) return null;
+      const mine = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0);
+      if (mine.length > 1) return { many: true };
+      return mine.length ? { qty: Math.abs(Number(mine[0].quantity)), side: posSide(mine[0]), exchSym: mine[0].exchSym } : { qty: 0, side: null };
+    };
+    let now = null;
+    for (let i = 0; i < polls && !now; i++) { if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs)); now = await readPos(); }
+    if (!now || now.many || (now.qty > 0 && (now.side !== pos.side || now.exchSym !== pos.exchSym))) {
+      await notify(send, `Ironbeam ${acc}: close 1 stopped — CHECK NOW`, "The position could not be read or changed after cancelling that contract's stop. Nothing was bought or sold.");
+      return { ok: false, error: "POSITION_UNCLEAR_NOTHING_SENT_CHECK_IRONBEAM" };
+    }
+    if (now.qty !== pos.quantity) {
+      // Review Dec 22: only call it "already closed" when THIS contract's own stop or target shows FILLED.
+      const o3 = await readOrders(c);
+      const ownFilled = o3.ok && o3.orders.some((x) => ids.has(String(x.orderId)) && /FILL/i.test(String(x.status || "")) && !/PART/i.test(String(x.status || "")));
+      if (ownFilled && now.qty === pos.quantity - 1) {
+        await notify(send, `Ironbeam ${acc}: that contract already closed`, `Its own stop/target filled before the close was sent (${pos.quantity} -> ${now.qty}). Nothing was sent.`);
+        return { ok: true, alreadyClosed: true, left: now.qty };
+      }
+      // Something else changed (another contract's stop/target filled). This contract is still open
+      // and its stop was cancelled: put it back, but never more stops than uncovered contracts.
+      let putBack = null;
+      if (now.qty > 0 && o3.ok && stopPrice !== null) {
+        const working = o3.orders.filter((x) => x.orderId && isMes(x) && isWorking(x));
+        const covered = protectingStops(working, stopSide, pos.exchSym).reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+        if (now.qty - covered >= 1) putBack = await c.placeProtectiveStop({ exchSym: pos.exchSym, side: stopSide, quantity: 1, stopPrice }).catch(() => ({ ok: false }));
+      }
+      await notify(send, `Ironbeam ${acc}: close 1 NOT sent — CHECK STOPS NOW`, `Position changed ${pos.quantity} -> ${now.qty} while cancelling (another order filled). ${putBack?.ok ? `That contract's stop was put back at ${stopPrice} (target removed).` : "That contract may have NO STOP: use Protect position."}`);
+      return { ok: false, error: putBack?.ok ? "POSITION_CHANGED_NOTHING_SENT_STOP_PUT_BACK_CHECK" : "POSITION_CHANGED_NOTHING_SENT_CHECK_MAY_HAVE_NO_STOP", left: now.qty };
+    }
+    const fill = await c.placeFlattenOrder({ exchSym: pos.exchSym, side: stopSide, quantity: 1 }).catch(() => ({ ok: false, unclear: true, error: "FLATTEN_EXCEPTION" }));
+    let left = null;
+    for (let i = 0; i < polls; i++) {
+      if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs));
+      const r = await readPos();
+      if (!r || r.many) continue;
+      left = r;
+      if (r.qty === pos.quantity - 1 || !(fill.ok || fill.unclear)) break;
+    }
+    if (left && left.qty === pos.quantity - 1) {
+      await notify(send, `Ironbeam ${acc}: closed 1 contract`, `${pos.side} ${pos.quantity} -> ${left.qty}. The other contracts keep their own stops and targets.`);
+      return { ok: true, account: acc, closed: 1, left: left.qty };
+    }
+    if (!fill.ok && !fill.unclear && left && left.qty === pos.quantity) {
+      // Clearly refused: put that contract's stop back (target is not put back).
+      const r = stopPrice !== null ? await c.placeProtectiveStop({ exchSym: pos.exchSym, side: stopSide, quantity: 1, stopPrice }).catch(() => ({ ok: false })) : { ok: false };
+      await notify(send, `Ironbeam ${acc}: close 1 REFUSED${r.ok ? " — stop put back" : " — CONTRACT HAS NO STOP"}`, `${fill.error || "refused"}. ${r.ok ? `Stop ${stopPrice} put back on that contract; its target was removed.` : "Use Protect position now."}`);
+      return { ok: false, error: r.ok ? "CLOSE_REFUSED_STOP_PUT_BACK" : "CLOSE_REFUSED_CONTRACT_HAS_NO_STOP_USE_PROTECT", detail: fill.error ?? null };
+    }
+    await notify(send, `Ironbeam ${acc}: close 1 UNCLEAR — CHECK NOW`, `Ironbeam did not confirm the close (${fill.error || "position unchanged"}). If that contract is still open it has NO STOP: use Protect position.`);
+    return { ok: false, error: "CLOSE_UNCLEAR_CHECK_POSITION_MAY_HAVE_NO_STOP", detail: fill.error ?? null };
+  } catch {
+    if (touched) await notify(send, `Ironbeam ${acc}: close 1 stopped part-way — CHECK NOW`, "One contract may have no stop. Check Ironbeam.");
+    return { ok: false, error: touched ? "CLOSE_ONE_STOPPED_PART_WAY_CHECK_IRONBEAM" : "OWNER_CLOSE_ONE_EXCEPTION" };
+  }
+}
