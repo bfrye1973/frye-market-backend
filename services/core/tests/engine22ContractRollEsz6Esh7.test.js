@@ -475,3 +475,14 @@ test("roll 12/14: the live file translates Minute for display too (owner 11:09 A
   const real = loadOwnerAnchors();
   assert.deepEqual(real.contractRoll.translateDegrees, ["micro", "submicro", "subminute", "minute", "minor"]);
 });
+
+// Owner 12/17 10:37 AZ ("submicro are still not lining up on chart"): the chart nodes of a translated card use the bar-contract price.
+import {cardInBarFrameV1} from "../logic/engine22/wave/buildEngine22WorkingWaveNodesV1.js";
+test("E2: chart nodes of a TRANSLATED card use displayPrice (ESH7); untranslated cards unchanged", () => {
+  const c = {contractRoll: {status: "TRANSLATED"}, waves: [{from: {price: 100, displayPrice: 163.75}}], levels: [{price: 50, displayPrice: 113.75}]};
+  const o = cardInBarFrameV1(c);
+  assert.deepEqual([o.waves[0].from.price, o.waves[0].from.sourcePrice, o.levels[0].price], [163.75, 100, 113.75]);
+  assert.equal(c.waves[0].from.price, 100); // input not changed
+  const u = {levels: [{price: 50, displayPrice: 113.75}]};
+  assert.equal(cardInBarFrameV1(u).levels[0].price, 50);
+});

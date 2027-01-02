@@ -145,9 +145,18 @@ function azPoint(p){
   const marketAtUtc=arizonaMarketTimeUtc(raw);
   return marketAtUtc?{price:p.price,marketAtUtc,ownerArizonaTime:raw}:null;
 }
+// E2 one price frame (owner 12/17 10:37 AZ: "submicro are still not lining up on chart"): a card the roll layer translated
+// (contractRoll.status TRANSLATED) carries displayPrice = the bar contract (ESH7) price next to every stored (ESZ6) price. The chart
+// draws on ESH7 candles, so its nodes and lines use displayPrice. Cards that were not translated are unchanged.
+export function cardInBarFrameV1(card){
+  if(!card||typeof card!=="object"||card.contractRoll?.status!=="TRANSLATED")return card;
+  const walk=o=>Array.isArray(o)?o.map(walk):o&&typeof o==="object"?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,walk(v)]).concat(
+    typeof o.price==="number"&&typeof o.displayPrice==="number"&&Number.isFinite(o.displayPrice)?[["price",o.displayPrice],["sourcePrice",o.price]]:[])):o;
+  return walk(card);
+}
 function nov29W3Model(currentWavelength,degree){
   const root=currentWavelength?.ownerNov29LowerDegree;
-  const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
+  const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?cardInBarFrameV1(root[degree]):null;
   if(!w||w.degree!==degree||w.noExecution!==true)return null;
   // Nested sequence (owner rule 12/01: 5 Submicro = 1 Micro): the new W1 origin inside the parent wave.
   const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
